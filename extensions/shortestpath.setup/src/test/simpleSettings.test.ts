@@ -325,6 +325,15 @@ test('toolchain diagnostics is a settings subpage and returns to its compiler ca
 	assert.match(host.panel.webview.html, /scrollTop = 70/);
 });
 
+test('repair from diagnostics closes settings before opening the toolchain wizard', async () => {
+	const host = createSettingsHost();
+	await host.receive({ type: 'toolchainDiagnostics', category: 'compiler' });
+	await host.receive({ type: 'repair' });
+	assert.ok(host.commands.includes('shortestpath.repairToolchain'));
+	assert.equal(host.handlers.size, 1);
+	assert.ok(host.disposedListeners() > 0);
+});
+
 test('tab width in the font settings saves globally and refreshes after external changes', async () => {
 	const host = createSettingsHost();
 	const state = () => {

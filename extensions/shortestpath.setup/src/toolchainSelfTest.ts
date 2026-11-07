@@ -25,7 +25,7 @@ export const runToolchainCommand: ToolchainCommand = (executable, args, report, 
 });
 
 /** Use explicit includes so an ordinary file works without a project .clangd. */
-export async function compilerFallbackFlags(compiler: string, run: ToolchainCommand = runToolchainCommand, cppStandard = 'c++20'): Promise<string[]> {
+export async function compilerFallbackFlags(compiler: string, run: ToolchainCommand = runToolchainCommand, cppStandard = 'c++23'): Promise<string[]> {
 	let output = '';
 	await run(compiler, [...getCompilerPathFlags(compiler), '-E', '-x', 'c++', '-v', '-'], message => { output += message; });
 	const search = output.match(/#include <\.\.\.> search starts here:\s*([\s\S]*?)End of search list\./)?.[1];
@@ -39,7 +39,8 @@ export async function compilerFallbackFlags(compiler: string, run: ToolchainComm
 		// allow-any-unicode-next-line
 		throw new Error('无法读取编译器的目标平台。');
 	}
-	return [`-std=${cppStandard}`, `--target=${target}`, '-Wall', '-Wextra', '-DDEBUG', '-Drsize_t=size_t', '-D__STDC_WANT_LIB_EXT1__=1', ...float128WorkaroundFlags(target),
+	return [`-std=${cppStandard}`, `--target=${target}`, '-Wall', '-Wextra', '-Drsize_t=size_t', '-D__STDC_WANT_LIB_EXT1__=1', ...float128WorkaroundFlags(target),
+	...(/apple|darwin/i.test(target) ? ['-I/opt/homebrew/include'] : []),
 	...paths.flatMap(directory => directory.endsWith(' (framework directory)')
 		? ['-iframework', directory.replace(/ \(framework directory\)$/, '')]
 		: ['-isystem', directory])];
@@ -48,18 +49,18 @@ export async function compilerFallbackFlags(compiler: string, run: ToolchainComm
 const legacyFloat128Flags = ['-D__float128=long double', '-U__SIZEOF_FLOAT128__'] as const;
 
 /**
- * MinGW's clang target does not support __float128, so alias it to long double
- * and hide the feature macros. On Linux and macOS clang supports __float128
- * natively; aliasing it makes GCC 15's libstdc++ specializations collide
- * (`numeric_limits<long double>` redefined).
+ * MinGW and Apple ARM need the original __float128 compatibility flags when
+ * clangd reads GCC's builtin headers. Keep other targets unchanged to avoid
+ * duplicate libstdc++ numeric_limits specializations.
  */
 function float128WorkaroundFlags(target: string): readonly string[] {
-	return /mingw|windows/i.test(target) ? legacyFloat128Flags : [];
+	return /mingw|windows|^(?:aarch64|arm64)-apple-/i.test(target) ? legacyFloat128Flags : [];
 }
 
-/** Drop the legacy MinGW workaround from flag lists written by older versions. */
+/** Remove legacy aliases only on targets that do not need them. */
 export function stripLegacyFloat128Flags(flags: readonly string[], platform: NodeJS.Platform = process.platform): string[] {
-	return platform === 'win32' ? [...flags] : flags.filter(flag => flag !== legacyFloat128Flags[0] && flag !== legacyFloat128Flags[1]);
+	const target = flags.find(flag => flag.startsWith('--target='))?.slice('--target='.length) ?? '';
+	return platform === 'win32' || float128WorkaroundFlags(target).length ? [...flags] : flags.filter(flag => flag !== legacyFloat128Flags[0] && flag !== legacyFloat128Flags[1]);
 }
 
 export const selfTestSamples = [

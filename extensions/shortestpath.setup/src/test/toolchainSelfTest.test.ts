@@ -36,13 +36,13 @@ test('extracts C++ system headers including paths with spaces and frameworks', a
 		report('#include <...> search starts here:\n /toolchain folder/include/c++\n /SDK/Frameworks (framework directory)\nEnd of search list.\n');
 		return '';
 	});
-	assert.equal(flags[0], '-std=c++20');
+	assert.equal(flags[0], '-std=c++23');
 	assert.ok(flags.includes('--target=x86_64-w64-mingw32'));
 	assert.deepEqual(flags.slice(-4), ['-isystem', '/toolchain folder/include/c++', '-iframework', '/SDK/Frameworks']);
 	await assert.rejects(compilerFallbackFlags('g++', async () => ''), /系统头文件/);
 });
 
-test('only MinGW fallback flags use the __float128 workaround', async () => {
+test('MinGW and Apple ARM preserve the original __float128 compatibility flags', async () => {
 	const discover = (target: string) => compilerFallbackFlags('g++', async (_executable, args, report) => {
 		if (args[0] === '-dumpmachine') { return `${target}\n`; }
 		report('#include <...> search starts here:\n /usr/include/c++/15\nEnd of search list.\n');
@@ -50,6 +50,12 @@ test('only MinGW fallback flags use the __float128 workaround', async () => {
 	});
 	const mingw = await discover('x86_64-w64-mingw32');
 	const linux = await discover('x86_64-linux-gnu');
+	const mac = await discover('aarch64-apple-darwin25');
+	assert.ok(mac.includes('-D__float128=long double'));
+	assert.ok(mac.includes('-U__SIZEOF_FLOAT128__'));
+	assert.ok(mac.includes('-I/opt/homebrew/include'));
+	assert.ok(!mac.includes('-DDEBUG'));
+	assert.deepEqual(stripLegacyFloat128Flags(mac, 'darwin'), mac);
 	assert.ok(mingw.includes('-D__float128=long double'));
 	assert.ok(mingw.includes('-U__SIZEOF_FLOAT128__'));
 	assert.ok(!linux.includes('-D__float128=long double'));

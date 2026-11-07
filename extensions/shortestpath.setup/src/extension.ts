@@ -101,17 +101,6 @@ const shortestPathOjMapping = {
 };
 
 function clangdArgumentsForCompiler(compiler: string): string[] {
-	// Homebrew exposes GCC through multiple symlinked paths, for example both
-	// /opt/homebrew/bin/g++-16 and /opt/homebrew/opt/gcc/bin/g++-16. clangd
-	// matches --query-driver against the path in its CompileFlags config before
-	// resolving that symlink, so allowing only the selected path can leave GCC's
-	// libstdc++ headers (including bits/stdc++.h) undiscovered.
-	if (process.platform === 'darwin') {
-		return [
-			'--background-index', '--header-insertion=never',
-			'--query-driver=/opt/homebrew/**/g++-*,/usr/local/**/g++-*'
-		];
-	}
 	return ['--background-index', '--header-insertion=never', `--query-driver=${compiler}`];
 }
 
@@ -126,23 +115,18 @@ async function ensureGlobalClangdConfiguration(context: vscode.ExtensionContext)
 	if (!compiler) { return; }
 	const standard = findCppStandard(globalValue<string>('judger.language.cpp.Args') ?? '');
 	const signature = JSON.stringify([compiler, standard]);
-	const previousSignature = context.globalState.get<string>('shortestpath.clangdDefaults.v1');
-	if (previousSignature === signature && globalValue<string[]>('clangd.fallbackFlags')?.length) { return; }
+	if (context.globalState.get<string>('shortestpath.clangdDefaults.v3') === signature && globalValue<string[]>('clangd.fallbackFlags')?.length) { return; }
 	const flags = await compilerFallbackFlags(compiler, runToolchainCommand, standard);
 	// The compiler may have changed while probing its headers.
 	if (compiler !== globalValue<string>('judger.language.cpp.Command') || standard !== findCppStandard(globalValue<string>('judger.language.cpp.Args') ?? '')) { return; }
 	const argumentsValue = globalValue<string[]>('clangd.arguments') ?? [];
-	const args = [...argumentsValue];
-	const previousCompiler = previousSignature ? (JSON.parse(previousSignature) as [string, string])[0] : undefined;
-	const previousQueryDriver = previousCompiler && clangdArgumentsForCompiler(previousCompiler).find(argument => argument.startsWith('--query-driver='));
+	const args = argumentsValue.filter(argument => !argument.startsWith('--query-driver='));
 	for (const argument of clangdArgumentsForCompiler(compiler)) {
 		const option = argument.split('=')[0];
-		const index = args.findIndex(existing => existing.split('=')[0] === option);
-		if (index === -1) { args.push(argument); }
-		else if (option === '--query-driver' && args[index] === previousQueryDriver) { args[index] = argument; }
+		if (!args.some(existing => existing.split('=')[0] === option)) { args.push(argument); }
 	}
 	await updateGlobalSettings({ 'clangd.fallbackFlags': flags, 'clangd.arguments': args });
-	await context.globalState.update('shortestpath.clangdDefaults.v1', signature);
+	await context.globalState.update('shortestpath.clangdDefaults.v3', signature);
 	if (vscode.extensions.getExtension('llvm-vs-code-extensions.vscode-clangd')?.isActive) {
 		await vscode.commands.executeCommand('clangd.restart');
 	}
@@ -198,7 +182,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.prepareFirstRunStage', (options?: SetupEnvironmentOptions) => prepareFirstRunStage(context, options)));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.selfTestEnvironment', (options?: SetupEnvironmentOptions) => selfTestEnvironment(options)));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.applyFirstRunSetup', (selection: unknown) => isFirstRunSelection(selection) ? configure(context, { ...selection, completeSetup: false }) : false));
-	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.repairToolchain', () => repairToolchain(context)));
+	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.repairToolchain', repairToolchain));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.rerunFirstRunSetup', () => rerunFirstRunSetup()));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.pickWorkspaceFolder', pickWorkspaceFolder));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.initializeOiWorkspace', updateClangdDefaults));
@@ -305,42 +289,8 @@ async function rerunFirstRunSetup(repair = false): Promise<void> {
 	}
 }
 
-async function repairToolchain(context: vscode.ExtensionContext): Promise<void> {
-	const preset = loadPreset(context);
-	if (preset.portableToolchain) {
-		const configuration = vscode.workspace.getConfiguration('shortestpath.setup');
-		await configuration.update('pending', undefined, vscode.ConfigurationTarget.Global);
-		await configuration.update('repair', true, vscode.ConfigurationTarget.Global);
-		await configuration.update('completed', false, vscode.ConfigurationTarget.Global);
-		await vscode.window.showInformationMessage(localize('正在进入工具链修复。请在开箱页继续，ShortestPath IDE 会重新下载缺失的组件。'));
-		await vscode.commands.executeCommand('workbench.action.reloadWindow');
-		return;
-	}
-	const compiler = await findPreferredCompiler(preset.compilerCandidates);
-	const clangd = await findFirstExecutable(preset.clangdCandidates);
-	if (compiler && clangd && !await isAppleClang(compiler)) {
-		// Repair only toolchain-related settings; do not overwrite the user's editor
-		// and Judger preferences with the first-run preset.
-		const configuration = vscode.workspace.getConfiguration(undefined, null);
-		const flags = configuration.get<string>('judger.language.cpp.Args')
-			?? configuration.get<string>('c-cpp-compile-run.cpp-flags')
-			?? '';
-		const settings: Record<string, unknown> = {
-			'judger.language.cpp.Command': compiler,
-			'c-cpp-compile-run.cpp-compiler': compiler,
-			'clangd.path': clangd,
-			'clangd.arguments': clangdArgumentsForCompiler(compiler)
-		};
-		if (flags) {
-			settings['judger.language.cpp.Args'] = flags;
-			settings['c-cpp-compile-run.cpp-flags'] = flags;
-		}
-		await updateGlobalSettings(settings);
-		return;
-	}
-	// A configured Apple Clang fallback is usable, but "repair" means install
-	// Homebrew GCC rather than treating that fallback as already complete.
-	await offerInstaller(context, preset, !compiler || await isAppleClang(compiler), !clangd, true);
+async function repairToolchain(): Promise<void> {
+	await vscode.commands.executeCommand('shortestpath.openGettingStarted');
 }
 
 async function runSetup(context: vscode.ExtensionContext): Promise<boolean> {
@@ -379,7 +329,7 @@ async function configure(context: vscode.ExtensionContext, firstRunSelection?: F
 			{ modal: true },
 			localize('修复工具链'),
 			localize('继续使用 Apple Clang')
-		).then(action => action === localize('修复工具链') ? repairToolchain(context) : undefined);
+		).then(action => action === localize('修复工具链') ? repairToolchain() : undefined);
 	}
 
 	const settings: Record<string, unknown> = {
@@ -388,7 +338,7 @@ async function configure(context: vscode.ExtensionContext, firstRunSelection?: F
 	if (firstRunSelection?.mode === 'recommended') {
 		Object.assign(settings, loadCphDefaultSettings(context), loadRecommendedSettings(context));
 	}
-	const cppStandard = firstRunSelection?.cppStandard ?? 'c++20';
+	const cppStandard = firstRunSelection?.cppStandard ?? 'c++23';
 	if (compiler) {
 		if (process.platform === 'win32' && preset.portableToolchain) {
 			compiler = getSafePortableCompilerPath(context, compiler);

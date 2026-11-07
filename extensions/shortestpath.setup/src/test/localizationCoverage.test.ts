@@ -131,7 +131,7 @@ test('keeps first-run preparation in the editor-tab setup flow', () => {
 	assert.match(gettingStarted, /type: 'startEnvironment'/);
 	assert.match(gettingStarted, /type: 'complete'/);
 	assert.match(gettingStarted, /environmentRunner\?\.snapshot.ready/);
-	assert.match(gettingStarted, /completed \? findCppStandard\(compilerFlags\) : 'c\+\+20'/);
+	assert.match(gettingStarted, /completed \? findCppStandard\(compilerFlags\) : 'c\+\+23'/);
 	assert.doesNotMatch(gettingStarted, /pickWorkspaceFolder|configureLocale|type: 'skip'/);
 	assert.match(gettingStarted, /globalState\.update\(GETTING_STARTED_VERSION/);
 	assert.doesNotMatch(gettingStarted, /workbench\.action\.reloadWindow/);

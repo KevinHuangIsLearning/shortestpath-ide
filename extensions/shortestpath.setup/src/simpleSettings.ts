@@ -24,7 +24,7 @@ export type ThemeOption = {
 	label: string;
 };
 
-export const defaultCompilerFlags = '-std=c++20 -O2 -g -Wall -Wextra -DDEBUG';
+export const defaultCompilerFlags = '-std=c++23 -O2 -g -Wall -Wextra -DDEBUG';
 const fontPreviewSource = [
 	'#include <bits/stdc++.h>',
 	'',
@@ -497,7 +497,7 @@ function openSimpleSettings(context: vscode.ExtensionContext): void {
 		panel.webview.html = mainHtml();
 		void getSystemFonts().then(value => { if (!isDisposed && !navigation.active) { void panel.webview.postMessage({ type: 'systemFonts', value }); } });
 	};
-	const navigation = new SettingsNavigation(panel.webview, (html, title) => decorateSettingsSubpage(html, mainHtml(), title, returnCategory), restore);
+	const navigation = new SettingsNavigation(panel.webview, (html, title) => decorateSettingsSubpage(html, mainHtml(), title, returnCategory), restore, () => panel.dispose());
 	panel.webview.html = mainHtml();
 	void getSystemFonts().then(async result => {
 		if (isDisposed) {
@@ -737,7 +737,7 @@ export function getThemeOptions(currentTheme: string): ThemeOption[] {
 
 export function findCppStandard(flags: string): CppStandard {
 	const match = /-std=(?:gnu\+\+|c\+\+)(11|14|17|20|23)\b/.exec(flags);
-	return match ? `c++${match[1]}` as CppStandard : 'c++20';
+	return match ? `c++${match[1]}` as CppStandard : 'c++23';
 }
 
 export function applyCppStandard(flags: string, cppStandard: CppStandard): string {
@@ -749,7 +749,7 @@ async function saveState(value: Partial<SimpleSettingsState>): Promise<void> {
 	if (typeof value.cppTemplate === 'string' && value.cppTemplate.length > 100_000) {
 		throw new Error(localize('模版内容无效或过长。'));
 	}
-	const cppStandard = isCppStandard(value.cppStandard) ? value.cppStandard : 'c++20';
+	const cppStandard = isCppStandard(value.cppStandard) ? value.cppStandard : 'c++23';
 	const compilerFlags = applyCppStandard(typeof value.compilerFlags === 'string' ? value.compilerFlags : '', cppStandard);
 	const executableCleanupDelaySeconds = typeof value.executableCleanupDelaySeconds === 'number'
 		? Math.max(0, Math.min(86_400, Math.floor(value.executableCleanupDelaySeconds)))

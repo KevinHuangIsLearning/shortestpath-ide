@@ -19,8 +19,9 @@ function createHost(folder?: string) {
 	const workspaceSettings = new Map<string, string | string[]>();
 	const probes: string[] = [];
 	const updates: string[] = [];
-	const source = fs.readFileSync(path.join(__dirname, '../../src/extension.ts'), 'utf8') + '\nexport const testApi = { ensureGlobalClangdConfiguration };';
-	const exports: { testApi?: { ensureGlobalClangdConfiguration(context: object): Promise<void> } } = {};
+	const commands: string[] = [];
+	const source = fs.readFileSync(path.join(__dirname, '../../src/extension.ts'), 'utf8') + '\nexport const testApi = { ensureGlobalClangdConfiguration, repairToolchain };';
+	const exports: { testApi?: { ensureGlobalClangdConfiguration(context: object): Promise<void>; repairToolchain(): Promise<void> } } = {};
 	vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
 		exports, process, console,
 		require(id: string) {
@@ -28,6 +29,7 @@ function createHost(folder?: string) {
 				return {
 					ConfigurationTarget: { Global: 1 },
 					extensions: { getExtension: () => undefined },
+					commands: { executeCommand: async (command: string) => { commands.push(command); } },
 					workspace: {
 						workspaceFolders: folder ? [{ uri: { scheme: 'file', fsPath: folder } }] : undefined,
 						getConfiguration: () => ({
@@ -52,10 +54,19 @@ function createHost(folder?: string) {
 		}
 	});
 	return {
-		settings, workspaceSettings, probes, updates,
+		settings, workspaceSettings, probes, updates, commands,
+		repair: () => exports.testApi!.repairToolchain(),
 		run: () => exports.testApi!.ensureGlobalClangdConfiguration({ globalState: { get: (key: string) => state.get(key), update: async (key: string, value: string) => { state.set(key, value); } } })
 	};
 }
+
+test('repair opens the first-run wizard without changing preferences or probing compilers', async () => {
+	const host = createHost();
+	await host.repair();
+	assert.deepEqual(host.commands, ['shortestpath.openGettingStarted']);
+	assert.deepEqual(host.updates, []);
+	assert.deepEqual(host.probes, []);
+});
 
 test('sets global defaults for standalone files and avoids repeated compiler probes', async () => {
 	const host = createHost();
@@ -66,7 +77,7 @@ test('sets global defaults for standalone files and avoids repeated compiler pro
 	const args = host.settings.get('clangd.arguments') as string[];
 	assert.ok(args.includes('--header-insertion=never'));
 	assert.ok(args.includes('--background-index'));
-	assert.ok(args.some(argument => argument.startsWith('--query-driver=')));
+	assert.ok(args.includes('--query-driver=/tools/g++'));
 	assert.ok(!args.some(argument => /--compile-commands-dir|--enable-config=false/.test(argument)));
 	assert.deepEqual(host.probes, ['/tools/g++']);
 	assert.equal(host.updates.length, updates);
@@ -84,7 +95,15 @@ test('refreshes defaults when compiler or standard changes and keeps custom star
 	assert.ok(args.includes('--log=verbose'));
 	assert.ok(args.includes('--header-insertion=iwyu'));
 	assert.ok(!args.includes('--header-insertion=never'));
-	if (process.platform !== 'darwin') { assert.ok(args.includes('--query-driver=/new/g++')); }
+	assert.ok(args.includes('--query-driver=/new/g++'));
+});
+
+test('replaces old generated wildcard and keeps header insertion disabled', async () => {
+	const host = createHost();
+	host.settings.set('clangd.arguments', ['--query-driver=/opt/homebrew/**/g++-*,/usr/local/**/g++-*', '--header-insertion=never', '--log=verbose']);
+	await host.run();
+	const args = Array.from(host.settings.get('clangd.arguments') as string[]);
+	assert.deepEqual(args, ['--header-insertion=never', '--log=verbose', '--background-index', '--query-driver=/tools/g++']);
 });
 
 test('does not promote workspace compiler settings into global defaults', async () => {

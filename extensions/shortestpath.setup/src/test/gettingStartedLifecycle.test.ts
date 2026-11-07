@@ -194,7 +194,7 @@ test('first-run environment checks apply the recommended defaults', async () => 
 	const host = createHost();
 	host.open();
 	await host.panels[0].receive({ type: 'startEnvironment' });
-	assert.deepEqual(host.setupSelections, [{ mode: 'recommended', installToolchain: false, cppStandard: 'c++20', completeSetup: false }]);
+	assert.deepEqual(host.setupSelections, [{ mode: 'recommended', installToolchain: false, cppStandard: 'c++23', completeSetup: false }]);
 	assert.equal(host.settings.get('editor.fontSize'), 14);
 });
 
