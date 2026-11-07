@@ -7,6 +7,7 @@ import type * as vscode from 'vscode';
 export interface SettingsPageHost {
 	readonly webview: Pick<vscode.Webview, 'html' | 'postMessage' | 'onDidReceiveMessage'>;
 	readonly onDidDispose: vscode.Event<void>;
+	close?(): void;
 	openSubpage?(title: string, render: (host: SettingsPageHost) => void | Promise<void>): Promise<void>;
 }
 
@@ -19,7 +20,7 @@ export class SettingsNavigation {
 	private disposedCallbacks = new Set<() => void>();
 	private generation = 0;
 	private pending: Promise<unknown> = Promise.resolve();
-	constructor(private readonly webview: vscode.Webview, private readonly decorate: (html: string, title: string) => string, private readonly restore: () => void) { }
+	constructor(private readonly webview: vscode.Webview, private readonly decorate: (html: string, title: string) => string, private readonly restore: () => void, private readonly close?: () => void) { }
 	get active(): boolean { return this.routes.length > 0; }
 	async open(title: string, render: Route['render']): Promise<void> {
 		await this.pending;
@@ -46,6 +47,7 @@ export class SettingsNavigation {
 		const owner = this;
 		let assigned = false;
 		const host: SettingsPageHost = {
+			close: () => { if (generation === this.generation) { this.close?.(); } },
 			webview: {
 				get html() { return owner.webview.html; },
 				set html(value) { if (generation === owner.generation) { assigned = true; owner.webview.html = owner.decorate(value, route.title); } },

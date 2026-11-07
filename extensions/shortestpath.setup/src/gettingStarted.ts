@@ -275,7 +275,7 @@ function createEnvironmentRunner(info: FirstRunSetupInfo): EnvironmentSetupRunne
 	const mode = completed ? 'repair' : 'recommended';
 	const compilerFlags = vscode.workspace.getConfiguration('judger.language.cpp', null).get<string>('Args')
 		|| vscode.workspace.getConfiguration('c-cpp-compile-run', null).get<string>('cpp-flags') || '';
-	const cppStandard = completed ? findCppStandard(compilerFlags) : 'c++20';
+	const cppStandard = completed ? findCppStandard(compilerFlags) : 'c++23';
 	return new EnvironmentSetupRunner([
 		...info.stages.map(stage => ({
 			id: stage.id, title: stage.title, description: stage.text, async run(report: (message: string) => void) {

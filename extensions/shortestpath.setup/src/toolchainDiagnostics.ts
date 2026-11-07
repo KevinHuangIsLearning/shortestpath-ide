@@ -7,7 +7,7 @@ import * as path from 'path';
 import { execFile } from 'child_process';
 import * as vscode from 'vscode';
 import { localize, localizeFormat, localizeWebviewHtml } from './localization';
-import { diagnoseClangdSystemHeaders } from './clangdSystemHeaders';
+import { checkClangdSystemHeaders, diagnoseClangdSystemHeaders } from './clangdSystemHeaders';
 import type { SettingsPageHost } from './settingsNavigation';
 
 type DiagnosticStatus = 'ok' | 'warning' | 'error';
@@ -22,9 +22,11 @@ export async function openToolchainDiagnostics(context: vscode.ExtensionContext,
 	const standalone = host ? undefined : vscode.window.createWebviewPanel('shortestpath.toolchainDiagnostics', localize('工具链诊断'), { viewColumn: vscode.ViewColumn.Active, preserveFocus: true }, { enableScripts: true, modal: true, retainContextWhenHidden: true });
 	const panel = host ?? standalone!;
 	let active = true;
+	let refreshGeneration = 0;
 	const refresh = async () => {
+		const generation = ++refreshGeneration;
 		const items = await collectDiagnostics(getActiveCppSourcePath() ?? sourcePath);
-		if (!active) { return; }
+		if (!active || generation !== refreshGeneration) { return; }
 		await panel.webview.postMessage({ type: 'state', value: { items, needsRepair: items.some(item => item.status === 'error' || (item.status === 'warning' && item.repairable !== false)) } });
 	};
 	panel.webview.onDidReceiveMessage(async message => {
@@ -34,15 +36,16 @@ export async function openToolchainDiagnostics(context: vscode.ExtensionContext,
 			await vscode.commands.executeCommand('shortestpath.redetectToolchain');
 			await refresh();
 		} else if (message?.type === 'repair') {
+			host?.close?.();
+			standalone?.dispose();
 			await vscode.commands.executeCommand('shortestpath.repairToolchain');
-			await refresh();
 		} else if (message?.type === 'openPath' && typeof message.path === 'string') {
 			const target = fs.existsSync(message.path) && fs.statSync(message.path).isDirectory() ? message.path : path.dirname(message.path);
 			await vscode.env.openExternal(vscode.Uri.file(target));
 		}
 	}, undefined, context.subscriptions);
 	const configurationListener = vscode.workspace.onDidChangeConfiguration(event => {
-		if (active && (!standalone || standalone.visible) && (event.affectsConfiguration('clangd.arguments') || event.affectsConfiguration('clangd.path') || event.affectsConfiguration('judger.language.cpp.Command') || event.affectsConfiguration('c-cpp-compile-run.cpp-compiler'))) {
+		if (active && (!standalone || standalone.visible) && (event.affectsConfiguration('clangd.arguments') || event.affectsConfiguration('clangd.fallbackFlags') || event.affectsConfiguration('clangd.path') || event.affectsConfiguration('judger.language.cpp.Command') || event.affectsConfiguration('c-cpp-compile-run.cpp-compiler'))) {
 			void refresh();
 		}
 	});
@@ -57,7 +60,7 @@ export async function openToolchainDiagnostics(context: vscode.ExtensionContext,
 }
 
 async function collectDiagnostics(sourcePath: string | undefined): Promise<DiagnosticItem[]> {
-	const configuration = vscode.workspace.getConfiguration(undefined, null);
+	const configuration = vscode.workspace.getConfiguration(undefined, sourcePath ? vscode.Uri.file(sourcePath) : null);
 	const compiler = configuration.get<string>('judger.language.cpp.Command') ?? '';
 	const compileRunCompiler = configuration.get<string>('c-cpp-compile-run.cpp-compiler') ?? '';
 	const clangd = configuration.get<string>('clangd.path') ?? '';
@@ -78,18 +81,13 @@ async function collectDiagnostics(sourcePath: string | undefined): Promise<Diagn
 		status: cphFlags === compileRunFlags && !!cphFlags ? 'ok' : 'warning',
 		detail: cphFlags === compileRunFlags && !!cphFlags ? localizeFormat('Judger 与 Compile Run 一致：{0}', cphFlags) : localizeFormat('Judger：{0}；Compile Run：{1}', cphFlags || localize('未配置'), compileRunFlags || localize('未配置'))
 	});
-	const queryDriver = Array.isArray(clangdArguments) && clangdArguments.some(argument =>
-		typeof argument === 'string' && (
-			argument === `--query-driver=${compiler}` ||
-			(process.platform === 'darwin' && argument === '--query-driver=/opt/homebrew/**/g++-*,/usr/local/**/g++-*')
-		)
-	);
+	const queryDriver = Array.isArray(clangdArguments) && clangdArguments.includes(`--query-driver=${compiler}`);
 	items.push({
 		label: 'clangd Query Driver',
 		status: compiler && queryDriver ? 'ok' : 'warning',
-		detail: compiler && queryDriver ? (process.platform === 'darwin' ? localize('已允许 Homebrew GCC 的所有稳定链接路径。') : localizeFormat('已指向 {0}', compiler)) : localize('clangd 未配置与当前 C++ 编译器匹配的 --query-driver。')
+		detail: compiler && queryDriver ? localizeFormat('已指向 {0}', compiler) : localize('clangd 未配置与当前 C++ 编译器匹配的 --query-driver。')
 	});
-	items.push(await clangdSystemHeadersDiagnostic(clangd, Array.isArray(clangdArguments) ? clangdArguments.filter((argument): argument is string => typeof argument === 'string') : [], sourcePath));
+	items.push(await clangdSystemHeadersDiagnostic(clangd, Array.isArray(clangdArguments) ? clangdArguments.filter((argument): argument is string => typeof argument === 'string') : [], sourcePath, configuration.get<string[]>('clangd.fallbackFlags') ?? []));
 	for (const extension of [
 		{ id: 'shortestpath.judger', label: 'ShortestPath Judger' },
 		{ id: 'danielpinto8zz6.c-cpp-compile-run', label: 'C/C++ Compile Run' },
@@ -101,23 +99,22 @@ async function collectDiagnostics(sourcePath: string | undefined): Promise<Diagn
 	return items;
 }
 
-async function clangdSystemHeadersDiagnostic(clangd: string, clangdArguments: string[], sourcePath: string | undefined): Promise<DiagnosticItem> {
+async function clangdSystemHeadersDiagnostic(clangd: string, clangdArguments: string[], sourcePath: string | undefined, fallbackFlags: string[]): Promise<DiagnosticItem> {
 	if (!sourcePath) {
 		return {
 			label: localize('clangd 系统头文件'),
 			status: 'warning',
-			detail: localize('请先打开一个 C/C++ 源文件，再重新检测。诊断会使用该文件的工作区 .clangd 与当前 clangd 配置，不会直接读取或修改用户全局 clangd 配置。'),
+			detail: localize('请先打开一个 C/C++ 源文件，再重新检测。诊断会使用当前 clangd 默认编译参数，并保留项目配置优先。'),
 			repairable: false
 		};
 	}
 	if (!clangd || !fs.existsSync(clangd)) {
 		return { label: localize('clangd 系统头文件'), status: 'error', detail: localize('clangd 未配置或路径不存在，无法检查系统头文件。'), path: clangd || undefined };
 	}
-	const argumentsForCheck = clangdArguments.filter(argument => !argument.startsWith('--background-index') && !argument.startsWith('--check=') && !argument.startsWith('--log='));
 	try {
-		const result = await runAllowFailure(clangd, [...argumentsForCheck, `--check=${sourcePath}`, '--log=error']);
+		const result = await checkClangdSystemHeaders(clangd, clangdArguments, sourcePath, fallbackFlags);
 		const diagnostic = diagnoseClangdSystemHeaders(result.output, result.succeeded);
-		return { label: 'clangd 系统头文件', ...diagnostic, path: clangd };
+		return { label: localize('clangd 系统头文件'), ...diagnostic, detail: localize(diagnostic.detail), path: clangd };
 	} catch (error) {
 		return { label: localize('clangd 系统头文件'), status: 'error', detail: localizeFormat('无法运行检查：{0}', error instanceof Error ? error.message : String(error)), path: clangd };
 	}
@@ -147,16 +144,6 @@ async function executableDiagnostic(label: string, executable: string, args: str
 
 function run(executable: string, args: string[]): Promise<string> {
 	return new Promise((resolve, reject) => execFile(executable, args, { timeout: 8000, windowsHide: true }, (error, stdout, stderr) => error ? reject(error) : resolve(`${stdout}\n${stderr}`)));
-}
-
-function runAllowFailure(executable: string, args: string[]): Promise<{ output: string; succeeded: boolean }> {
-	return new Promise((resolve, reject) => execFile(executable, args, { timeout: 10_000, windowsHide: true }, (error, stdout, stderr) => {
-		if (error && !stdout && !stderr) {
-			reject(error);
-			return;
-		}
-		resolve({ output: `${stdout}\n${stderr}${error ? `\n${error.message}` : ''}`, succeeded: !error });
-	}));
 }
 
 function getHtml(): string {
