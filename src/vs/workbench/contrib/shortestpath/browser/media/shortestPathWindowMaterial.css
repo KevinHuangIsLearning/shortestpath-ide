@@ -65,12 +65,10 @@ body.shortestpath-native-window-material {
 	background: color-mix(in srgb, var(--vscode-input-background) 65%, transparent) !important;
 }
 
-/* Theme variables cross Shadow DOM boundaries; menu interaction colors remain unchanged. */
-.monaco-workbench.shortestpath-dual-mode.shortestpath-native-window-material {
-	--shortestpath-menu-background: color-mix(in srgb, var(--vscode-menu-background) 65%, transparent);
-	--vscode-menu-backdrop-filter: blur(16px);
-}
-
-.monaco-workbench.shortestpath-dual-mode.shortestpath-native-window-material .context-view {
-	--vscode-menu-background: var(--shortestpath-menu-background);
+/* Inherit the menu surface into editor context menus hosted in Shadow DOM. */
+@supports (backdrop-filter: blur(1px)) {
+	.monaco-workbench.shortestpath-dual-mode.shortestpath-native-window-material:not(.hc-black, .hc-light) {
+		--vscode-menu-surface-background: color-mix(in srgb, var(--vscode-menu-background) 65%, transparent);
+		--vscode-menu-backdrop-filter: blur(10px);
+	}
 }

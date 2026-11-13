@@ -243,7 +243,7 @@ export const defaultMenuStyles: IMenuStyles = {
 	shadowColor: asCssVariable(widgetShadow),
 	borderColor: asCssVariableWithDefault(menuBorder, editorWidgetBorder),
 	foregroundColor: asCssVariable(menuForeground),
-	backgroundColor: asCssVariable(menuBackground),
+	backgroundColor: `var(--vscode-menu-surface-background, ${asCssVariable(menuBackground)})`,
 	selectionForegroundColor: asCssVariable(listHoverForeground),
 	selectionBackgroundColor: asCssVariable(listHoverBackground),
 	selectionBorderColor: asCssVariable(menuSelectionBorder),

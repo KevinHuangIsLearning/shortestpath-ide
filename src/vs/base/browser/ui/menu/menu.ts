@@ -260,6 +260,7 @@ export class Menu extends ActionBar {
 		}));
 
 		const scrollElement = this.scrollableElement.getDomNode();
+		scrollElement.classList.add('monaco-menu-surface');
 		scrollElement.style.position = '';
 
 		this.styleScrollElement(scrollElement, menuStyles);
@@ -330,9 +331,6 @@ export class Menu extends ActionBar {
 
 		const fgColor = style.foregroundColor ?? '';
 		const bgColor = style.backgroundColor ?? '';
-		const borderRadius = 'var(--vscode-cornerRadius-large)';
-
-		scrollElement.style.borderRadius = borderRadius;
 		scrollElement.style.color = fgColor;
 		scrollElement.style.backgroundColor = bgColor;
 	}
@@ -1032,10 +1030,14 @@ export function getMenuWidgetCSS(style: IMenuStyles, isForShadowDom: boolean): s
 	const borderColor = style.borderColor ?? 'var(--vscode-menu-border)';
 	const menuShadow = `var(--vscode-shadow-lg${style.shadowColor ? `, 0 0 12px ${style.shadowColor}` : ''})`;
 	let result = /* css */`
+.monaco-menu-surface {
+	backdrop-filter: var(--vscode-menu-backdrop-filter, none);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
+}
+
 .monaco-menu {
 	font-size: 13px;
-	backdrop-filter: var(--vscode-menu-backdrop-filter, none);
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 	border: var(--vscode-strokeThickness) solid ${borderColor};
 	min-width: 160px;
 }
@@ -1254,11 +1256,21 @@ ${formatRule(Codicon.menuSubmenu)}
 	${CONTEXT_VIEW_MENU_MOTION_SHADOW_VARIABLE}: ${menuShadow};
 	outline: 0;
 	border: none;
-	animation: fadeIn 0.083s linear;
 	-webkit-app-region: no-drag;
 	box-shadow: var(${CONTEXT_VIEW_MENU_MOTION_SHADOW_VARIABLE});
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 	overflow: hidden;
+}
+
+.monaco-enable-motion .context-view.monaco-menu-container > .monaco-menu-surface,
+:host-context(.monaco-enable-motion) .context-view.monaco-menu-container > .monaco-menu-surface {
+	animation: menu-surface-enter 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+	transform-origin: top left;
+}
+
+@keyframes menu-surface-enter {
+	from { opacity: 0; transform: scale(0.98); }
+	to { opacity: 1; transform: scale(1); }
 }
 
 .context-view.monaco-menu-container :focus,
