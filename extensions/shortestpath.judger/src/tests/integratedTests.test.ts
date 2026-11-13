@@ -46,14 +46,20 @@ test('snapshots identify bulk and single runs for card expansion behavior', asyn
 	expect(single).toMatchObject({ runMode: 'single', runId: 2, runTestId: 1 });
 });
 
-test('reimport preserves edited and deleted tests, settings and IDs while refreshing remote metadata and source path', () => {
+test('reimport refreshes official samples and metadata while preserving custom cases, settings and IDs', () => {
 	const { problems } = setup();
-	const previous = { ...problems.get('/A.cpp')!, tests: [{ id: 42, input: 'user case', output: 'answer' }], customCheckerPath: '/checker.py', largeSampleDirectory: '/samples' };
-	const incoming = { ...problems.get('/A.cpp')!, srcPath: '/new/A.cpp', name: 'updated title', timeLimit: 2000 };
+	const problem = problems.get('/A.cpp')!;
+	const custom = { id: 1, input: 'user case', output: 'answer', origin: 'custom' as const };
+	const previous = { ...problem, tests: [
+		{ id: 42, input: '', inputPath: '/old.in', output: 'old', origin: 'sample' as const, sampleIndex: 0 },
+		{ id: 2, input: 'removed', output: 'removed', origin: 'sample' as const, sampleIndex: 1 },
+		custom,
+	], customCheckerPath: '/checker.py', largeSampleDirectory: '/samples' };
+	const incoming = { ...problem, tests: [{ id: 9, input: '', output: 'new', origin: 'sample' as const, sampleIndex: 0 }],
+		srcPath: '/new/A.cpp', name: 'updated title', timeLimit: 2000 };
 	const merged = preserveIntegratedTests(incoming, previous);
-	expect(merged).toEqual({ ...previous, ...incoming, tests: previous.tests });
-	expect(preserveIntegratedTests(incoming, { ...previous, tests: [] }).tests).toEqual([]);
-	expect(preserveIntegratedTests({ ...incoming, url: 'https://shortestpath.cn/problem/DSU/found/B' }, previous)).toBeDefined();
+	expect(merged).toEqual({ ...previous, ...incoming, tests: [{ ...incoming.tests[0], id: 42 }, custom] });
+	expect(preserveIntegratedTests({ ...incoming, tests: [] }, previous).tests).toEqual([custom]);
 	expect(preserveIntegratedTests({ ...incoming, url: 'https://shortestpath.cn/problem/DSU/found/B' }, previous).tests).toEqual(incoming.tests);
 });
 
@@ -80,7 +86,7 @@ test('sample provenance is migrated once and enforced across edits, runs and rei
 	await service.request({ sourcePath: '/A.cpp', action: 'update', id: copy.id, input: '1', output: '1' });
 	expect(service.snapshot('/A.cpp').tests[2].origin).toBe('custom');
 	const current = problems.get('/A.cpp')!;
-	expect(preserveIntegratedTests({ ...current, tests: [] }, current).tests).toEqual(current.tests);
+	expect(preserveIntegratedTests({ ...current, tests: current.tests.filter(test => test.origin === 'sample') }, current).tests).toEqual(current.tests);
 	await service.request({ sourcePath: '/A.cpp', action: 'delete', id: copy.id });
 });
 
@@ -114,6 +120,26 @@ test('loads missing official samples from legacy SPJ imports without losing cust
 	expect(deps.write).toHaveBeenCalledTimes(2);
 	await service.request({ sourcePath: '/B.cpp', action: 'runAll' });
 	expect((deps.execute as jest.Mock).mock.calls.map(([, test]) => test.id)).toEqual([1, 2]);
+});
+
+test('loading the current statement repairs stale official samples and keeps matching custom cases', async () => {
+	const { service, deps, problems } = setup();
+	const sourcePath = '/A.cpp';
+	const custom = { id: 1, input: 'new', output: 'answer', origin: 'custom' as const };
+	problems.get(sourcePath)!.tests = [
+		{ id: 42, input: 'old', output: 'old', origin: 'sample', sampleIndex: 0 },
+		custom,
+	];
+	const samples = [{ input: 'new', output: 'answer' }, { input: 'extra', output: '2' }];
+	const first = await service.request({ sourcePath, action: 'load', samples });
+	const repeated = await service.request({ sourcePath, action: 'load', samples });
+	expect(first.tests).toEqual([
+		{ id: 42, ...samples[0], origin: 'sample', sampleIndex: 0 },
+		custom,
+		{ id: 2, ...samples[1], origin: 'sample', sampleIndex: 1 },
+	]);
+	expect(repeated.tests).toEqual(first.tests);
+	expect(deps.write).toHaveBeenCalledTimes(1);
 });
 
 test('run all saves draft edits before compiling once and executes each test with its source owner', async () => {
