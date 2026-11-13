@@ -1,3 +1,6 @@
+import {realpath} from 'fs/promises';
+import {tmpdir} from 'os';
+import {relative, sep} from 'path';
 import * as vscode from 'vscode';
 import * as vscodelc from 'vscode-languageclient/node';
 
@@ -102,6 +105,17 @@ export class ClangdContext implements vscode.Disposable {
     }
     const serverOptions: vscodelc.ServerOptions = clangd;
 
+    // clangd may report the real path even when Setup opened a temporary
+    // file through a symlink (for example, /var on macOS).
+    const tempDirectory = tmpdir();
+    const realTempDirectory = await realpath(tempDirectory).catch(() => tempDirectory);
+    const isSetupPreview = (uri: vscode.Uri) =>
+        uri.scheme === 'file' &&
+        [tempDirectory, realTempDirectory].some(directory => {
+          const path = relative(directory, uri.fsPath).split(sep).join('/');
+          return /^shortestpath-editor-preview-[a-zA-Z0-9]{6}\/\d+\/(?:preview|formatted)-\d+\.cpp$/.test(path);
+        });
+
     // clangd ignores LSP tabSize unless a .clang-format is present. Use
     // ShortestPath's temporary rule file for documents without project rules.
     const formatDefault = async (
@@ -145,6 +159,9 @@ export class ClangdContext implements vscode.Disposable {
       // We also mark the list as incomplete to force retrieving new rankings.
       // See https://github.com/microsoft/language-server-protocol/issues/898
       middleware: {
+        handleDiagnostics: (uri, diagnostics, next) => {
+          next(uri, isSetupPreview(uri) ? [] : diagnostics);
+        },
         provideDocumentFormattingEdits: async (document, options, token, next) => {
           const edits = await formatDefault(document, options, token);
           return edits !== undefined ? edits : next(document, options, token);
