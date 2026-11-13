@@ -16,7 +16,55 @@ export function areTokenOutputsEqual(expected: string, actual: string): boolean 
 	return left.length === right.length && left.every((token, index) => token === right[index]);
 }
 
-/** A website reimport refreshes remote metadata without resetting the user's local test set. */
+type OfficialSample = Pick<TestCase, 'input' | 'output'>;
+
+/** Keep custom cases and stable sample IDs while applying the current official samples. */
+function syncOfficialSamples(tests: TestCase[], samples: readonly OfficialSample[], fileContentsLoaded: boolean): TestCase[] {
+	const used = new Set<number>();
+	const knownSamples = new Set(tests.filter(test => test.origin === 'sample').map(test => test.sampleIndex));
+	const synced: TestCase[] = [];
+	let changed = false;
+	for (const test of tests) {
+		if (test.origin === 'custom') {
+			synced.push(test);
+			continue;
+		}
+		const matchesInput = (sample: OfficialSample) => (fileContentsLoaded || !test.inputPath) && sample.input === test.input;
+		const matchesOutput = (sample: OfficialSample) => (fileContentsLoaded || !test.outputPath) && sample.output === test.output;
+		const sampleIndex = test.origin === 'sample' ? test.sampleIndex : samples.findIndex((sample, index) =>
+			!knownSamples.has(index) && !used.has(index) && matchesInput(sample) && matchesOutput(sample));
+		const sample = sampleIndex === undefined ? undefined : samples[sampleIndex];
+		if (!sample || sampleIndex === undefined || used.has(sampleIndex)) {
+			// Legacy cases without provenance may be user edits.
+			if (!test.origin) { synced.push({ ...test, origin: 'custom' }); }
+			changed = true;
+			continue;
+		}
+		used.add(sampleIndex);
+		const sameInput = matchesInput(sample);
+		const sameOutput = matchesOutput(sample);
+		if (test.origin === 'sample' && sameInput && sameOutput) {
+			synced.push(test);
+			continue;
+		}
+		const updated: TestCase = { ...test, input: sample.input, output: sample.output, origin: 'sample', sampleIndex };
+		if (!sameInput) { delete updated.inputPath; }
+		if (!sameOutput) { delete updated.outputPath; }
+		synced.push(updated);
+		changed = true;
+	}
+	const ids = new Set(tests.map(test => test.id));
+	let id = 1;
+	for (const [sampleIndex, sample] of samples.entries()) {
+		if (used.has(sampleIndex)) { continue; }
+		while (ids.has(id)) { id++; }
+		synced.push({ id: id++, input: sample.input, output: sample.output, origin: 'sample', sampleIndex });
+		changed = true;
+	}
+	return changed ? synced : tests;
+}
+
+/** A website reimport refreshes official samples and preserves the user's own cases. */
 export function preserveIntegratedTests(incoming: Problem, previous: Problem | null): Problem {
 	if (!usesIntegratedTests(incoming) || !usesIntegratedTests(previous) || !previous) { return incoming; }
 	try {
@@ -24,7 +72,7 @@ export function preserveIntegratedTests(incoming: Problem, previous: Problem | n
 		const newUrl = new URL(incoming.url);
 		if (oldUrl.hostname !== newUrl.hostname || oldUrl.pathname.replace(/\/$/, '') !== newUrl.pathname.replace(/\/$/, '')) { return incoming; }
 	} catch { return incoming; }
-	return { ...previous, ...incoming, tests: previous.tests.map(test => ({ ...test })) };
+	return { ...previous, ...incoming, tests: syncOfficialSamples(previous.tests, incoming.tests, false) };
 }
 
 export type IntegratedTestRequest = {
@@ -35,7 +83,7 @@ export type IntegratedTestRequest = {
 	output?: string;
 	deduplicate?: boolean;
 	edits?: TestCase[];
-	samples?: Array<{ input: string; output: string }>;
+	samples?: OfficialSample[];
 };
 export type IntegratedTestsSnapshot = {
 	runMode?: 'all' | 'single';
@@ -98,28 +146,9 @@ export class IntegratedTestService {
 		const problem = this.problem(sourcePath);
 		if (action === 'load') {
 			if (request.samples && (!Array.isArray(request.samples) || !request.samples.every(sample => sample && typeof sample.input === 'string' && typeof sample.output === 'string'))) { throw new Error('invalid-test'); }
-			// Legacy files did not record provenance. Classify them once, then
-			// persist the identity so later edits or duplicate content cannot change it.
 			if (request.samples) {
-				let changed = false;
-				const used = new Set(problem.tests.filter(test => test.origin === 'sample').map(test => test.sampleIndex));
-				for (const test of problem.tests) {
-					if (test.origin) { continue; }
-					const index = request.samples.findIndex((sample, index) => !used.has(index) && sample.input === test.input && sample.output === test.output);
-					test.origin = index < 0 ? 'custom' : 'sample';
-					if (index >= 0) { test.sampleIndex = index; used.add(index); }
-					changed = true;
-				}
-				// Older SPJ imports omitted their samples entirely. Restore missing
-				// official samples without replacing custom tests or existing IDs.
-				let id = 1;
-				for (const [sampleIndex, sample] of request.samples.entries()) {
-					if (used.has(sampleIndex)) { continue; }
-					while (problem.tests.some(test => test.id === id)) { id++; }
-					problem.tests.push({ id: id++, input: sample.input, output: sample.output, origin: 'sample', sampleIndex });
-					changed = true;
-				}
-				if (changed) { this.dependencies.write(problem); }
+				const tests = syncOfficialSamples(problem.tests, request.samples, true);
+				if (tests !== problem.tests) { this.dependencies.write({ ...problem, tests }); }
 			}
 			return this.snapshot(sourcePath);
 		}
@@ -143,7 +172,7 @@ export class IntegratedTestService {
 					const test = problem.tests.find(test => test.id === edit.id)!;
 					if (test.origin === 'sample') { continue; }
 					test.input = edit.input; test.output = edit.output;
-                    delete test.inputPath; delete test.outputPath;
+					delete test.inputPath; delete test.outputPath;
 				}
 				this.dependencies.write(problem);
 			}
