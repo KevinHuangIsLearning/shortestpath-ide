@@ -420,7 +420,7 @@ export const handleNewProblem = async (problem: Problem, preferredSourcePath?: s
         );
         return { created: false };
     }
-    const fixedProblemPath = getShortestPathProblemPath(problem.url, problem.name, getShortestPathImportPrefix(), getShortestPathImportCategoryEnabled(), process.env.SHORTESTPATH_OJ_DEV_ORIGIN);
+    const fixedProblemPath = getShortestPathProblemPath(problem.url, problem.name, getShortestPathImportPrefix(), getShortestPathImportCategoryEnabled(), process.env.SHORTESTPATH_OJ_DEV_ORIGIN, problem.shortestPathImportContext);
     const defaultLanguage = fixedProblemPath ? 'cpp' : getDefaultLangPref();
     let extn: string;
 

@@ -479,7 +479,7 @@
                 },
                 "judger.general.shortestPathImportCategoryEnabled": {
                     "type": "boolean",
-                    "default": false,
+                    "default": true,
                     "description": "%judger.general.shortestPathImportCategoryEnabled.description%",
                     "scope": "resource"
                 },

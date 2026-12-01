@@ -123,6 +123,7 @@ export type Problem = {
     browserProblemUrl?: string;
     workspaceRelativeSourcePath?: string;
     shortestPath?: boolean;
+    shortestPathImportContext?: import('./shortestpathProblemPath').ShortestPathImportContext;
     timeSpentMs?: number;
     dashboardTimeCapped?: boolean;
     dashboardCreatedAtUnixMs?: number;
