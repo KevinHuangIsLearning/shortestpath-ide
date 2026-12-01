@@ -542,9 +542,9 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 			if (mode === pageMode) { this.showPage(input); }
 			else if (pageMode !== 'draw') { input.webview.release(this); }
 		}
-		for (const part of [Parts.EDITOR_PART, Parts.SIDEBAR_PART, Parts.PANEL_PART, Parts.ACTIVITYBAR_PART, Parts.AUXILIARYBAR_PART, Parts.STATUSBAR_PART]) {
+		for (const part of [Parts.EDITOR_PART, Parts.SIDEBAR_PART, Parts.PANEL_PART, Parts.ACTIVITYBAR_PART, Parts.AUXILIARYBAR_PART]) {
 			const element = this.layoutService.getContainer(mainWindow, part);
-			if (element) { element.inert = mode !== 'solve' && !(mode === 'browse' && (part === Parts.EDITOR_PART || part === Parts.STATUSBAR_PART)) && !(mode === 'draw' && (part === Parts.SIDEBAR_PART || part === Parts.ACTIVITYBAR_PART)); }
+			if (element) { element.inert = mode !== 'solve' && !(mode === 'browse' && part === Parts.EDITOR_PART) && !(mode === 'draw' && (part === Parts.SIDEBAR_PART || part === Parts.ACTIVITYBAR_PART)); }
 		}
 		this.storage.store(modeKey, mode, StorageScope.PROFILE, StorageTarget.MACHINE);
 		this.changeActive.fire();
@@ -1142,6 +1142,8 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		const top = this.layoutService.mainContainerOffset.top;
 		// Auxiliary pages retain their own bounds. Browsing shares Solve's grid cell.
 		this.pageSurface.style.top = `${top === 0 ? FLOATING_PANEL_MARGIN : top}px`;
+		const statusBarHeight = this.layoutService.getContainer(mainWindow, Parts.STATUSBAR_PART)?.offsetHeight ?? 0;
+		this.pageSurface.style.bottom = statusBarHeight ? `calc(${statusBarHeight}px + var(--vscode-spacing-size40, 4px))` : '';
 		const editorContainer = this.layoutService.getContainer(mainWindow, Parts.EDITOR_PART);
 		const editor = editorContainer?.getBoundingClientRect();
 		const content = this.solveContent?.getBoundingClientRect();

@@ -517,8 +517,8 @@
 	display: none;
 }
 
-.monaco-workbench.shortestpath-page-mode:not(.shortestpath-draw-mode) .part:not(.titlebar):not(.banner):not(.embedded-editor-part):not(.modal-editor-part),
-.monaco-workbench.shortestpath-draw-mode .part:not(.titlebar):not(.banner):not(.sidebar):not(.activitybar):not(.embedded-editor-part):not(.modal-editor-part) {
+.monaco-workbench.shortestpath-page-mode:not(.shortestpath-draw-mode) .part:not(.titlebar):not(.banner):not(.statusbar):not(.embedded-editor-part):not(.modal-editor-part),
+.monaco-workbench.shortestpath-draw-mode .part:not(.titlebar):not(.banner):not(.statusbar):not(.sidebar):not(.activitybar):not(.embedded-editor-part):not(.modal-editor-part) {
 	visibility: hidden;
 }
 
