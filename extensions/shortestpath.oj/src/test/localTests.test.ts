@@ -39,7 +39,7 @@ test('SPJ import sends the official samples to Judger and explains the limits of
 	problem.localTest = { enabled: false, reason: 'Local judging is unavailable' };
 	problem.publicContent = { title: problem.title } as NonNullable<typeof problem.publicContent>;
 	const compiled = fs.readFileSync(path.resolve(__dirname, '../extension.js'), 'utf8');
-	let payload: { tests: Array<{ input: string; output: string }> } | undefined;
+	let payload: { tests: Array<{ input: string; output: string }>; shortestPathImportContext: { ref: string; topic: { slug: string; title: string } } } | undefined;
 	const server = http.createServer(async (request, response) => {
 		const chunks: Buffer[] = [];
 		for await (const chunk of request) { chunks.push(Buffer.from(chunk)); }
@@ -61,6 +61,7 @@ test('SPJ import sends the official samples to Judger and explains the limits of
 	try {
 		assert.equal((await context.forward(problem, undefined, new AbortController().signal)).succeeded, true);
 		assert.deepEqual(payload?.tests, problem.samples.map(({ input, output }) => ({ input, output })));
+		assert.deepEqual(payload?.shortestPathImportContext, { ref: problem.ref, topic: problem.topic });
 		assert.match(context.renderNotice(problem), /SPJ 本地测试按期望输出比较，结果仅供参考，请以网站评测为准。/);
 		assert.doesNotMatch(context.renderNotice(problem), /Local judging is unavailable/);
 	} finally {

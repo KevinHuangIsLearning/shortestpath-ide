@@ -219,7 +219,7 @@ export const doTemplateFileVariableReplacement = (): boolean => {
 };
 
 export const getShortestPathImportCategoryEnabled = (): boolean =>
-    getPreference('general.shortestPathImportCategoryEnabled') ?? false;
+    getPreference('general.shortestPathImportCategoryEnabled') ?? true;
 
 export const getShortestPathImportPrefix = (): string =>
     getPreference('general.shortestPathImportPrefixEnabled') === true

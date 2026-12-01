@@ -129,7 +129,7 @@ describe('code template cursor placeholders', () => {
 
 
 describe('ShortestPath OJ source paths with an optional directory prefix', () => {
-	const importedProblem = (): Problem => ({ name: '字母互换', group: 'dsu', url: 'https://shortestpath.cn/problem/dsu/found/A', tests: [], shortestPath: true, interactive: false, memoryLimit: 256, timeLimit: 1000, srcPath: '' });
+	const importedProblem = (): Problem => ({ name: '字母互换', group: 'dsu', url: 'https://shortestpath.cn/problem/12345', shortestPathImportContext: { ref: 'dsu/found/A', topic: { slug: 'dsu', title: '并查集' } }, tests: [], shortestPath: true, interactive: false, memoryLimit: 256, timeLimit: 1000, srcPath: '' });
 	beforeEach(() => {
 		jest.spyOn(fs, 'existsSync').mockImplementation(file => String(file) === '/template.cpp');
 		jest.spyOn(fs, 'mkdirSync').mockReturnValue(undefined);
@@ -137,6 +137,16 @@ describe('ShortestPath OJ source paths with an optional directory prefix', () =>
 		jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {});
 	});
 	afterEach(() => { (getShortestPathImportPrefix as jest.Mock).mockReturnValue(''); });
+
+	test.each([
+		['dsu/found/A', { slug: 'dsu', title: '并查集' }, 'dsu/found/A_字母互换.cpp'],
+		['dsu/found/A', { slug: '', title: '并查集' }, '并查集/found/A_字母互换.cpp'],
+		['contest/agc078/B', { slug: '', title: '比赛' }, 'contest/agc078/B_字母互换.cpp'],
+		['upsolving/id/260', { slug: '', title: '补题' }, 'upsolving/260_字母互换.cpp'],
+	])('imports an ID-based URL using bridge context %s instead of empty URL captures', async (ref, topic, relativePath) => {
+		const problem = { ...importedProblem(), url: 'https://shortestpath.cn/problem/12345', shortestPathImportContext: { ref, topic } };
+		expect(await handleNewProblem(problem)).toEqual({ created: true, sourcePath: path.resolve(`/workspace/${relativePath}`) });
+	});
 
 	test.each([
 		['/problem/dsu/found/A', 'dsu/found/A_字母互换.cpp'],
@@ -153,9 +163,11 @@ describe('ShortestPath OJ source paths with an optional directory prefix', () =>
 		(getOjMapping as jest.Mock).mockReturnValue(mapping);
 		(getFileNameTemplateOverrides as jest.Mock).mockReturnValue({ ShortestPath: '{ojName}/{contestId}/{problemId}.{ext}' });
 		try {
-			const result = await handleNewProblem({ ...importedProblem(), url: `https://shortestpath.cn${route}` }, undefined, 'a'.repeat(64));
+			const parts = route.split('/').filter(Boolean);
+			const ref = parts[0] === 'problem' ? parts.slice(1).join('/') : parts[1] === 'id' ? parts.join('/') : `contest/${parts[2]}/${parts[3]}`;
+			const result = await handleNewProblem({ ...importedProblem(), shortestPathImportContext: { ...importedProblem().shortestPathImportContext!, ref }, url: 'https://shortestpath.cn/problem/12345' }, undefined, 'a'.repeat(64));
 			expect(result).toEqual({ created: true, sourcePath: path.resolve(`/workspace/${relativePath}`) });
-			expect(saveProblem).toHaveBeenCalledWith(result.sourcePath, expect.objectContaining({ url: `https://shortestpath.cn${route}`, srcPath: result.sourcePath }));
+			expect(saveProblem).toHaveBeenCalledWith(result.sourcePath, expect.objectContaining({ url: 'https://shortestpath.cn/problem/12345', srcPath: result.sourcePath }));
 		} finally {
 			(getOjMapping as jest.Mock).mockReturnValue(null);
 			(getFileNameTemplateOverrides as jest.Mock).mockReturnValue(null);
@@ -182,7 +194,7 @@ describe('ShortestPath OJ source paths with an optional directory prefix', () =>
 	});
 
 	test('ShortestPath browser imports keep their path even without an OJ mapping', async () => {
-		const problem = { ...importedProblem(), url: 'https://shortestpath.cn/upsolving/cf/2078/A' };
+		const problem = { ...importedProblem(), shortestPathImportContext: { ref: 'contest/2078/A', topic: { slug: '', title: '比赛' } } };
 		expect(await handleNewProblem(problem, undefined, undefined, true, true)).toEqual({ created: true, sourcePath: path.resolve('/workspace/contest/2078/A_字母互换.cpp') });
 		expect(vscode.window.showSaveDialog).not.toHaveBeenCalled();
 		expect(vscode.window.showInputBox).not.toHaveBeenCalled();
@@ -190,7 +202,7 @@ describe('ShortestPath OJ source paths with an optional directory prefix', () =>
 
 	test('ShortestPath special-evaluation imports outside fixed URL patterns do not gain a suffix', async () => {
 		(getFileNameTemplate as jest.Mock).mockReturnValueOnce('solutions/{group}/{name}.{ext}');
-		const problem = { ...importedProblem(), name: 'A', url: 'https://shortestpath.cn/problem/dsu/template/A', tests: [] };
+		const problem = { ...importedProblem(), shortestPathImportContext: undefined, name: 'A', url: 'https://shortestpath.cn/problem/dsu/template/A', tests: [] };
 		expect(await handleNewProblem(problem, undefined, 'a'.repeat(64))).toEqual({ created: true, sourcePath: path.resolve('/workspace/solutions/dsu/A.cpp') });
 	});
 

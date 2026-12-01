@@ -2498,6 +2498,7 @@ function forwardSamplesToCph(problem: ImportedProblem, sourcePath: string | unde
 	const payload = JSON.stringify({
 		name: problem.title,
 		url: problem.url,
+		shortestPathImportContext: { ref: problem.ref, topic: problem.topic },
 		interactive: Boolean(problem.publicContent?.interaction),
 		memoryLimit: problem.limits.memoryMB,
 		timeLimit: problem.limits.timeMs,

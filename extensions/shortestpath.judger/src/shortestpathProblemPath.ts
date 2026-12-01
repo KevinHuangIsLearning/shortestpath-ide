@@ -5,26 +5,31 @@
 
 import path from 'path';
 
+export type ShortestPathImportContext = {
+	ref: string;
+	topic: { slug: string; title: string };
+};
+
 /** Fixed workspace-relative C++ paths for supported ShortestPath pages. */
-export function getShortestPathProblemPath(problemUrl: string, title: string, prefix = '', includeCategory = true, developmentOrigin?: string): string | undefined {
+export function getShortestPathProblemPath(problemUrl: string, title: string, prefix = '', includeCategory = true, developmentOrigin?: string, context?: ShortestPathImportContext): string | undefined {
 	let url: URL;
 	try { url = new URL(problemUrl); } catch { return undefined; }
 	const isDevelopmentOrigin = url.origin === developmentOrigin && ['http:', 'https:'].includes(url.protocol)
 		&& ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
 	if (url.origin !== 'https://shortestpath.cn' && !isDevelopmentOrigin) { return undefined; }
-	let parts: string[];
-	try { parts = url.pathname.replace(/\/$/, '').split('/').slice(1).map(decodeURIComponent); } catch { return undefined; }
+	// New page URLs identify problems by ID; the bridge carries their logical location.
+	const refParts = typeof context?.ref === 'string' ? context.ref.split('/') : [];
+	if (refParts.length !== 3 || !refParts.every(part => part.trim())) { return undefined; }
 	let directories: string[];
-	let label: string;
-	if (parts.length === 4 && parts[0] === 'problem' && ['found', 'adv', 'chal', 'past'].includes(parts[2])) {
-		directories = includeCategory ? [parts[1], parts[2]] : [parts[1]];
-		label = parts[3];
-	} else if (parts.length === 4 && parts[0] === 'upsolving' && ['at', 'cf'].includes(parts[1])) {
-		directories = ['contest', parts[2]];
-		label = parts[3];
-	} else if (parts.length === 3 && parts[0] === 'upsolving' && parts[1] === 'id' && /^[1-9]\d*$/.test(parts[2])) {
+	const label = refParts[2];
+	if (refParts[0] === 'contest') {
+		directories = ['contest', refParts[1]];
+	} else if (refParts[0] === 'upsolving' && refParts[1] === 'id' && /^[1-9]\d*$/.test(label)) {
 		directories = ['upsolving'];
-		label = parts[2];
+	} else if (['found', 'adv', 'chal', 'past'].includes(refParts[1])) {
+		const topic = typeof context?.topic?.slug === 'string' && context.topic.slug.trim()
+			|| typeof context?.topic?.title === 'string' && context.topic.title.trim() || refParts[0];
+		directories = includeCategory ? [topic, refParts[1]] : [topic];
 	} else {
 		return undefined;
 	}

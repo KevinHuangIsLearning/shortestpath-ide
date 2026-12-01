@@ -549,13 +549,13 @@ test('Dark Reader controls serialize hostnames and restore values without treati
 });
 
 
-test('ShortestPath category import defaults off, saves globally and refreshes external changes', async () => {
+test('ShortestPath category import defaults on, saves globally and refreshes external changes', async () => {
 	const host = createSettingsHost();
 	const state = () => {
 		host.onConfiguration({ affectsConfiguration: key => key === 'judger.general.shortestPathImportCategoryEnabled' });
 		return host.messages.at(-1)!.value as Record<string, unknown>;
 	};
-	assert.equal(state().shortestPathImportCategoryEnabled, false);
+	assert.equal(state().shortestPathImportCategoryEnabled, true);
 	for (const shortestPathImportCategoryEnabled of [false, true]) {
 		await host.receive({ type: 'save', value: { ...state(), shortestPathImportCategoryEnabled } });
 		assert.equal(host.savedValues['judger.general.shortestPathImportCategoryEnabled'], shortestPathImportCategoryEnabled);
