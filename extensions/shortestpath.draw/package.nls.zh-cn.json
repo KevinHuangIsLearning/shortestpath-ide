@@ -1,6 +1,6 @@
 {
 	"displayName": "ShortestPath 草稿",
-	"description": "离线 Excalidraw 草稿板，用于推演编程题思路。",
+	"description": "离线画图，推演编程题思路。",
 	"command.open": "打开草稿",
 	"view.files": "草稿文件",
 	"command.newFile": "新建画图",

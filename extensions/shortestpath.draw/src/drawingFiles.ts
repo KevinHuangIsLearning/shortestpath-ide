@@ -10,7 +10,7 @@ import { DraftStorage } from './draftStorage';
 import { DraftSnapshot, DrawingEntry, DrawingFileState, isDraftSnapshot } from './protocol';
 
 interface StoredEntry extends DrawingEntry { readonly snapshot?: DraftSnapshot }
-interface Catalog { readonly version: 1; readonly active: string; readonly entries: readonly StoredEntry[] }
+interface Catalog { readonly version: 1; readonly revision?: string; readonly active: string; readonly entries: readonly StoredEntry[] }
 
 /** An atomic catalog keeps folder operations and drawings together inside IDE storage. */
 export class DrawingFiles {
@@ -22,7 +22,11 @@ export class DrawingFiles {
 			try {
 				const data = JSON.parse(await fs.readFile(path.join(this.folder, 'files.json'), 'utf8')) as Catalog;
 				this.validate(data);
-				this.catalog = data;
+				const selection = await fs.readFile(path.join(this.folder, 'active.json'), 'utf8')
+					.then(content => JSON.parse(content) as { revision?: string; id?: string } | null)
+					.catch(() => undefined);
+				this.catalog = selection && selection.revision === data.revision && data.entries.some(entry => entry.id === selection.id && entry.kind === 'file')
+					? { ...data, active: selection.id! } : data;
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { throw error; }
 				// Read the legacy draft before writing anything; damaged drafts remain recoverable.
@@ -52,7 +56,10 @@ export class DrawingFiles {
 	async open(id: string): Promise<DraftSnapshot | undefined> {
 		const entry = this.entry(id);
 		if (entry.kind !== 'file') { throw new Error('Invalid drawing'); }
-		await this.commit({ ...this.catalog!, active: id });
+		if (id !== this.catalog!.active) {
+			await this.write('active.json', { revision: this.catalog!.revision, id });
+			this.catalog = { ...this.catalog!, active: id };
+		}
 		return entry.snapshot;
 	}
 
@@ -134,12 +141,17 @@ export class DrawingFiles {
 		if (!data.entries.some(entry => entry.id === data.active && entry.kind === 'file')) { throw new Error('Invalid drawing catalog'); }
 	}
 	private async commit(catalog: Catalog): Promise<void> {
+		const next = { ...catalog, revision: randomUUID() };
+		await this.write('files.json', next);
+		this.catalog = next;
+	}
+
+	private async write(name: string, value: object): Promise<void> {
 		await fs.mkdir(this.folder, { recursive: true });
 		const temporary = path.join(this.folder, `files-${randomUUID()}.tmp`);
 		try {
-			await fs.writeFile(temporary, JSON.stringify(catalog), 'utf8');
-			await fs.rename(temporary, path.join(this.folder, 'files.json'));
-			this.catalog = catalog;
+			await fs.writeFile(temporary, JSON.stringify(value), 'utf8');
+			await fs.rename(temporary, path.join(this.folder, name));
 		} finally { await fs.rm(temporary, { force: true }); }
 	}
 }

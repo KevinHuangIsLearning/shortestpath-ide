@@ -13,7 +13,8 @@ import { DrawStrings, getDrawStrings } from '../strings';
 import { SaveSession, SaveStatus } from './saveSession';
 
 declare function acquireVsCodeApi(): { postMessage(message: ClientMessage): void; setState(state: { fileId?: string }): void };
-const vscode = acquireVsCodeApi();
+const bridge = (window as typeof window & { shortestpathDrawBridge?: ReturnType<typeof acquireVsCodeApi> }).shortestpathDrawBridge;
+const vscode = bridge ?? acquireVsCodeApi();
 const post = (message: ClientMessage) => vscode.postMessage(message);
 
 function Canvas({ snapshot, language, theme, session, onApi, onReady }: { snapshot?: DraftSnapshot; language: string; theme: 'light' | 'dark'; session: SaveSession; onApi: (api: ExcalidrawImperativeAPI, getSnapshot: () => DraftSnapshot) => void; onReady?: () => void }) {
@@ -91,6 +92,8 @@ function Sketchpad({ container }: { container: HTMLElement }) {
 				if (!message.error) { api.current = undefined; getSnapshot.current = undefined; session.accept(message.snapshot ?? { scene: '{"type":"excalidraw","elements":[]}', library: '{"type":"excalidrawlib","libraryItems":[]}' }); session.fileId = message.fileId; vscode.setState({ fileId: message.fileId }); setStatus('saved'); setDocument(previous => ({ snapshot: message.snapshot, generation: (previous?.generation ?? 0) + 1 })); }
 			}
 		};
+		const flushEmbedded = () => session.flush();
+		const receiveEmbedded = (event: Event) => receive({ data: (event as CustomEvent<HostMessage>).detail } as MessageEvent<HostMessage>);
 		const pointers = new Set<number>();
 		const releasePointers = () => { pointers.clear(); session.activity(false); };
 		const flush = () => { releasePointers(); session.flush(); };
@@ -104,7 +107,9 @@ function Sketchpad({ container }: { container: HTMLElement }) {
 		container.addEventListener('keydown', activity, true);
 		container.addEventListener('input', activity, true);
 		container.addEventListener('wheel', activity, true);
-		window.addEventListener('message', receive);
+		if (!bridge) { window.addEventListener('message', receive); }
+		window.addEventListener('shortestpath-draw-flush', flushEmbedded);
+		window.addEventListener('shortestpath-draw-message', receiveEmbedded);
 		window.addEventListener('pagehide', flush);
 		globalThis.document.addEventListener('visibilitychange', flush);
 		post({ type: 'ready' });
@@ -116,7 +121,9 @@ function Sketchpad({ container }: { container: HTMLElement }) {
 			container.removeEventListener('keydown', activity, true);
 			container.removeEventListener('input', activity, true);
 			container.removeEventListener('wheel', activity, true);
-			window.removeEventListener('message', receive);
+			if (!bridge) { window.removeEventListener('message', receive); }
+			window.removeEventListener('shortestpath-draw-flush', flushEmbedded);
+			window.removeEventListener('shortestpath-draw-message', receiveEmbedded);
 			window.removeEventListener('pagehide', flush);
 			globalThis.document.removeEventListener('visibilitychange', flush);
 			session.dispose();
@@ -147,7 +154,7 @@ function Sketchpad({ container }: { container: HTMLElement }) {
 				reader.onload = () => post({ type: 'export', format, data: String(reader.result).split(',')[1] });
 				reader.readAsDataURL(blob);
 			}
-		} catch { setError(strings.actionFailed.replace('{0}', strings.exportTitle)); }
+		} catch { setError(strings.exportFailed); }
 	};
 	return <main className={'sketchpad'}>
 		{!document && !error && <div role={'status'} className={'sketchpad-loading'}>{strings.loading}</div>}

@@ -11,13 +11,20 @@ const container = document.getElementById('root')!;
 // Set the local font base before evaluating Excalidraw's font modules.
 window.EXCALIDRAW_ASSET_PATH = container.dataset.assets!;
 const strings = getDrawStrings(container.dataset.language!);
-container.textContent = strings.loading;
+const loading = document.createElement('p');
+loading.className = 'sketchpad-loading';
+loading.setAttribute('role', 'status');
+loading.textContent = strings.loading;
+container.append(loading);
 void import('./canvas').then(({ mount }) => mount(container)).catch(() => {
-	container.replaceChildren();
+	const status = document.createElement('div');
+	status.className = 'sketchpad-error';
+	status.setAttribute('role', 'alert');
 	const message = document.createElement('p');
 	message.textContent = strings.loadFailed;
 	const retry = document.createElement('button');
 	retry.textContent = strings.retry;
 	retry.addEventListener('click', () => location.reload());
-	container.append(message, retry);
+	status.append(message, retry);
+	container.replaceChildren(status);
 });
