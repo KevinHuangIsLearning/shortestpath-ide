@@ -490,6 +490,7 @@ export class SideBySideEditor extends AbstractEditorWithViewState<ISideBySideEdi
 			this.secondaryHiddenRatio = this.getSplitViewRatio();
 		}
 		this.splitview.setViewVisible(this.input?.primaryOnLeft ? 1 : 0, visible);
+		this.updateStyles();
 		if (visible && this.secondaryHiddenRatio !== undefined) {
 			const size = this.orientation === Orientation.HORIZONTAL ? this.dimension.width : this.dimension.height;
 			this.splitview.resizeView(0, Math.round(size * this.secondaryHiddenRatio));
@@ -554,22 +555,23 @@ export class SideBySideEditor extends AbstractEditorWithViewState<ISideBySideEdi
 	override updateStyles(): void {
 		super.updateStyles();
 
-		const borderContainer = this.input?.primaryOnLeft ? this.secondaryEditorContainer : this.primaryEditorContainer;
-		if (borderContainer) {
-			if (this.orientation === Orientation.HORIZONTAL) {
-				borderContainer.style.borderLeftWidth = '1px';
-				borderContainer.style.borderLeftStyle = 'solid';
-				borderContainer.style.borderLeftColor = this.getColor(SIDE_BY_SIDE_EDITOR_VERTICAL_BORDER) ?? '';
-
-				borderContainer.style.borderTopWidth = '0';
-			} else {
-				borderContainer.style.borderTopWidth = '1px';
-				borderContainer.style.borderTopStyle = 'solid';
-				borderContainer.style.borderTopColor = this.getColor(SIDE_BY_SIDE_EDITOR_HORIZONTAL_BORDER) ?? '';
-
-				borderContainer.style.borderLeftWidth = '0';
-			}
+		const leadingContainer = this.input?.primaryOnLeft ? this.primaryEditorContainer : this.secondaryEditorContainer;
+		const trailingContainer = this.input?.primaryOnLeft ? this.secondaryEditorContainer : this.primaryEditorContainer;
+		if (!leadingContainer || !trailingContainer) {
+			return;
 		}
+
+		// Split views reuse both containers when the input swaps their order.
+		leadingContainer.style.removeProperty('border-left');
+		leadingContainer.style.removeProperty('border-top');
+
+		const horizontal = this.orientation === Orientation.HORIZONTAL;
+		trailingContainer.style.borderLeft = horizontal && this.isSecondaryVisible
+			? `1px solid ${this.getColor(SIDE_BY_SIDE_EDITOR_VERTICAL_BORDER) ?? 'currentColor'}`
+			: '';
+		trailingContainer.style.borderTop = !horizontal && this.isSecondaryVisible
+			? `1px solid ${this.getColor(SIDE_BY_SIDE_EDITOR_HORIZONTAL_BORDER) ?? 'currentColor'}`
+			: '';
 	}
 
 	override dispose(): void {

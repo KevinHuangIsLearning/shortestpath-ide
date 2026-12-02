@@ -81,7 +81,7 @@
 	height: 22px;
 	padding: 3px;
 	border: 0;
-	border-radius: var(--vscode-cornerRadius-medium);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 	color: inherit;
 	background: transparent;
 	cursor: pointer;
@@ -214,7 +214,7 @@
 	border: 1px solid var(--vscode-commandCenter-border);
 	overflow: hidden;
 	margin: 0 6px;
-	border-radius: var(--vscode-cornerRadius-medium);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 	height: var(--titlebar-control-height);
 	width: 38vw;
 	max-width: 600px;

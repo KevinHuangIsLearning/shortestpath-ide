@@ -21,7 +21,9 @@
 }
 
 .monaco-workbench .part.sidebar > .title > .title-label h2 {
-	text-transform: uppercase;
+	text-transform: none;
+	font-size: 13px;
+	font-weight: 600;
 }
 
 .monaco-workbench .viewlet .collapsible.header .title {

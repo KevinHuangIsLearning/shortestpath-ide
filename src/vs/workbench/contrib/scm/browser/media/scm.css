@@ -219,7 +219,7 @@
 .scm-view .monaco-list-row .history-item > .label-container > .label {
 	display: flex;
 	align-items: center;
-	border-radius: 10px;
+	border-radius: var(--vscode-cornerRadius-circle, 999px);
 	line-height: 18px;
 }
 
@@ -391,12 +391,9 @@
 	color: var(--vscode-icon-foreground) !important;
 }
 
-.scm-view .scm-editor-container .monaco-editor {
-	border-radius: 4px;
-}
-
+.scm-view .scm-editor-container .monaco-editor,
 .scm-view .scm-editor-container .monaco-editor .overflow-guard {
-	border-radius: 4px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .scm-view .scm-editor {
@@ -407,7 +404,7 @@
 	box-sizing: border-box;
 	border: 1px solid var(--vscode-input-border, transparent);
 	background-color: var(--vscode-input-background);
-	border-radius: 4px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .scm-view .button-container {

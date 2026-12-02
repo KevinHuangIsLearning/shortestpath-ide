@@ -9,12 +9,12 @@
  * Applies a disciplined, three-tier corner-radius system across the workbench
  * based on the role each surface plays:
  *
- *   - Outer radius (8px): overlays / anything floating above the rest of the UI
+ *   - Outer radius (16px): overlays / anything floating above the rest of the UI
  *     (quick input, hovers, suggest, context menus, toasts, dialogs, find,
  *     rename, color picker, ...).
- *   - Inner radius (6px): non-control containers that sit within the UI
- *     (notification center surfaces, ...).
- *   - Controls (4px): all interactable UI controls (text inputs, selects,
+ *   - Inner radius (12px): non-control containers that sit within the UI
+ *     (settings rows and content panels).
+ *   - Controls (8px): all interactable UI controls (text inputs, selects,
  *     list/tree rows, ...).
  *
  * All rules are gated behind the `.modern-ui` class, which
@@ -24,35 +24,34 @@
  */
 
 /* =============================================================================
- * Controls (4px) — inputs, selects, list/tree rows, anything interactable.
+ * Controls (8px) — inputs, selects, list/tree rows, anything interactable.
  * ========================================================================== */
 
 /* Text inputs and find inputs */
 .modern-ui .monaco-inputbox,
 .modern-ui .monaco-findInput,
 .modern-ui .monaco-findInput .monaco-inputbox {
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .modern-ui .browser-root .browser-url-container {
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 /* Select / dropdown controls */
-.modern-ui .monaco-select-box,
-.modern-ui .monaco-select-box-dropdown-container {
-	border-radius: var(--vscode-cornerRadius-small);
+.modern-ui .monaco-select-box {
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 /* List / tree rows (including the notification center list rows) */
 .modern-ui .monaco-list .monaco-list-row:not(.separator) {
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 /* Action bar labels / keybindings (toolbar icon buttons) */
 .modern-ui .monaco-action-bar .action-label,
 .modern-ui .monaco-action-bar .action-item .keybinding {
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 /*
@@ -64,21 +63,20 @@
  * on the primary label, right corners on the chevron — so the seam stays flat.
  */
 .modern-ui .monaco-action-bar .action-item.action-dropdown-item > .action-label {
-	border-radius: var(--vscode-cornerRadius-small) 0 0 var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px) 0 0 var(--vscode-cornerRadius-large, 8px);
 }
 
 .modern-ui .monaco-action-bar .action-item.action-dropdown-item > .monaco-dropdown .action-label {
-	border-radius: 0 var(--vscode-cornerRadius-small) var(--vscode-cornerRadius-small) 0;
+	border-radius: 0 var(--vscode-cornerRadius-large, 8px) var(--vscode-cornerRadius-large, 8px) 0;
 }
 
 .modern-ui .monaco-action-bar .action-item.action-dropdown-item.empty > .action-label {
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
-/* Update indicator (title-bar "Update" button — base CSS uses medium, but as a
- * control it belongs to the controls tier). */
+/* Title bar update action */
 .modern-ui .monaco-action-bar .update-indicator {
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-circle, 999px);
 }
 
 /*
@@ -94,7 +92,7 @@
 .modern-ui .agent-status-badge-section:only-child,
 .modern-ui .agent-status-esc-button,
 .modern-ui .agent-status-enter-button {
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 /* Leading-edge segments (rounded left, flat right) */
@@ -102,13 +100,13 @@
 .modern-ui .agent-status-command-center-toolbar,
 .modern-ui .agent-status-badge-section:first-child,
 .modern-ui .agent-status-badge-section.sparkle .action-container {
-	border-radius: var(--vscode-cornerRadius-small) 0 0 var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px) 0 0 var(--vscode-cornerRadius-large, 8px);
 }
 
 /* Trailing-edge segments (flat left, rounded right) */
 .modern-ui .agent-status-badge-section:last-child,
 .modern-ui .agent-status-badge-section.sparkle:last-child .dropdown-action-container {
-	border-radius: 0 var(--vscode-cornerRadius-small) var(--vscode-cornerRadius-small) 0;
+	border-radius: 0 var(--vscode-cornerRadius-large, 8px) var(--vscode-cornerRadius-large, 8px) 0;
 }
 
 /* Intentional flat seams where a segment butts up against its neighbour */
@@ -162,7 +160,7 @@
 }
 
 /* =============================================================================
- * Inner (6px) — non-control containers that live within the UI.
+ * Inner (12px) — non-control containers that live within the UI.
  * ========================================================================== */
 
 /*
@@ -181,16 +179,16 @@
  * inner tier to match.
  */
 .modern-ui .settings-editor .settings-tree-container .setting-item-contents.settings-row-inner-container {
-	border-radius: var(--vscode-cornerRadius-medium);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 }
 
 /* =============================================================================
- * Outer (8px) — overlays / floating UI above the rest of the workbench.
+ * Outer (16px) — overlays / floating UI above the rest of the workbench.
  * ========================================================================== */
 
 /* Quick input (command palette, quick open) */
 .modern-ui .quick-input-widget {
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 	overflow: hidden;
 }
 
@@ -198,43 +196,43 @@
 .modern-ui .monaco-hover,
 .modern-ui .editor-widget.suggest-widget,
 .modern-ui .monaco-editor .parameter-hints-widget {
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 	overflow: hidden;
 }
 
 /* Only boundary rows adopt the overlay's outer corners; interior rows keep the Control radius. */
 .modern-ui .editor-widget.suggest-widget .monaco-list .monaco-list-row:not(.separator):first-child {
-	border-radius: var(--vscode-cornerRadius-large) var(--vscode-cornerRadius-large) 0 0;
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px) calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px) 0 0;
 }
 .modern-ui .editor-widget.suggest-widget .monaco-list .monaco-list-row:not(.separator):last-child {
-	border-radius: 0 0 var(--vscode-cornerRadius-large) var(--vscode-cornerRadius-large);
+	border-radius: 0 0 calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px) calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 }
 
 /* Context menus and general menu surfaces */
 .modern-ui .monaco-menu .monaco-action-bar.vertical {
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 }
 
 /* Modal dialogs */
 .modern-ui .monaco-dialog-box {
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 	overflow: hidden;
 }
 
 /* Editor find / replace widget */
 .modern-ui .monaco-editor .find-widget {
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 }
 
 /* Rename input widget */
 .modern-ui .monaco-editor .rename-box {
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 	overflow: hidden;
 }
 
 /* Color picker widget */
 .modern-ui .colorpicker-widget {
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 	overflow: hidden;
 }
 
@@ -283,5 +281,5 @@
 }
 
 .modern-ui.monaco-workbench .part.panel .scm-view .scm-editor-container {
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }

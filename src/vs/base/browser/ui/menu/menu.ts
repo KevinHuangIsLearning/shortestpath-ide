@@ -1070,8 +1070,12 @@ ${formatRule(Codicon.menuSubmenu)}
 .monaco-menu .monaco-action-bar .action-item {
 	cursor: pointer;
 	display: inline-block;
-	transition: transform 50ms ease;
 	position: relative;  /* DO NOT REMOVE - this is the key to preventing the ghosting icon bug in Chrome 42 */
+}
+
+.monaco-enable-motion .monaco-menu .monaco-action-bar .action-item,
+:host-context(.monaco-enable-motion) .monaco-menu .monaco-action-bar .action-item {
+	transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .monaco-menu .monaco-action-bar .action-item.disabled {
@@ -1157,7 +1161,7 @@ ${formatRule(Codicon.menuSubmenu)}
 	align-items: center;
 	position: relative;
 	margin: 0 4px;
-	border-radius: var(--vscode-cornerRadius-medium);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .monaco-menu .monaco-action-bar.vertical .action-menu-item:hover .keybinding,

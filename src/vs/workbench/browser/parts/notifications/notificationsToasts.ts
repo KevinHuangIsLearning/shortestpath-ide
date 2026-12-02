@@ -352,7 +352,10 @@ export class NotificationsToasts extends Themable implements INotificationsToast
 
 		// Animate in
 		notificationToast.classList.add('notification-fade-in');
-		itemDisposables.add(addDisposableListener(notificationToast, 'transitionend', () => {
+		itemDisposables.add(addDisposableListener(notificationToast, 'transitionend', event => {
+			if (event.target !== notificationToast || !notificationToast.classList.contains('notification-fade-in')) {
+				return;
+			}
 			notificationToast.classList.remove('notification-fade-in');
 			notificationToast.classList.add('notification-fade-in-done');
 		}));

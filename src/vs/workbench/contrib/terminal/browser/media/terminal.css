@@ -294,7 +294,7 @@
 }
 
 .monaco-workbench.mac .part.sidebar > .title > .title-actions .switch-terminal {
-	border-radius: 4px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .monaco-workbench .part.sidebar > .title > .title-actions .switch-terminal > .monaco-select-box {
@@ -561,7 +561,7 @@
 	cursor: pointer;
 }
 .monaco-workbench .terminal .terminal-command-decoration:not(.default):hover::before {
-	border-radius: 5px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 	background-color: var(--vscode-toolbar-hoverBackground);
 }
 .monaco-workbench .terminal .terminal-command-decoration {

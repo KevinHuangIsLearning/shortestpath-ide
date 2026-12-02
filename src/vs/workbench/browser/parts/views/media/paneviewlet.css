@@ -43,10 +43,15 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	overflow: hidden;
-	font-size: 11px;
+	font-size: 12px;
+	text-transform: none;
 	min-width: 3ch;
 	-webkit-margin-before: 0;
 	-webkit-margin-after: 0;
+}
+
+.monaco-workbench .monaco-pane-view .pane > .pane-body .monaco-list-row {
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .monaco-pane-view .pane > .pane-header .description {

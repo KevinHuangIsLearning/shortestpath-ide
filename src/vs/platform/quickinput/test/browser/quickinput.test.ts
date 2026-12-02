@@ -154,7 +154,9 @@ suite('QuickInput', () => { // https://github.com/microsoft/vscode/issues/147543
 		recordState();
 
 		quickpick.hide();
-		clock.tick(150);
+		clock.tick(199);
+		assert.strictEqual(widget.style.display, '');
+		clock.tick(1);
 		recordState();
 
 		assert.deepStrictEqual(states, [

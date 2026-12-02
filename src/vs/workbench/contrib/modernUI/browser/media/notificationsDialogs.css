@@ -47,7 +47,6 @@
 .modern-ui-notifications-dialogs.monaco-workbench > .notifications-center {
 	right: var(--modern-ui-notifications-inline-inset, var(--vscode-spacing-size80));
 	bottom: var(--modern-ui-notifications-block-end-inset, var(--vscode-spacing-size360));
-	border-radius: var(--vscode-cornerRadius-large);
 }
 
 .modern-ui-notifications-dialogs.monaco-workbench.nostatusbar > .notifications-center:not(.top-right) {
@@ -96,19 +95,6 @@
 
 .modern-ui-notifications-dialogs.monaco-workbench > .notifications-center > .notifications-center-header {
 	padding-right: var(--vscode-spacing-size20);
-}
-
-.modern-ui-notifications-dialogs.monaco-workbench > .notifications-center .notifications-list-container .monaco-list-row:last-child {
-	border-radius: 0 0 var(--vscode-cornerRadius-large) var(--vscode-cornerRadius-large);
-}
-
-.modern-ui-notifications-dialogs.monaco-workbench > .notifications-toasts,
-.modern-ui-notifications-dialogs.monaco-workbench > .notifications-toasts .notifications-list-container,
-.modern-ui-notifications-dialogs.monaco-workbench > .notifications-toasts .notification-toast-container > .notification-toast,
-.modern-ui-notifications-dialogs.monaco-workbench > .notifications-toasts .notification-toast-container > .notification-toast .monaco-scrollable-element,
-.modern-ui-notifications-dialogs.monaco-workbench > .notifications-toasts .notification-toast-container > .notification-toast .monaco-list:not(.element-focused):focus::before,
-.modern-ui-notifications-dialogs.monaco-workbench > .notifications-toasts .notification-toast-container > .notification-toast .monaco-list-row {
-	border-radius: var(--vscode-cornerRadius-large);
 }
 
 .modern-ui-notifications-dialogs .monaco-dialog-box {
