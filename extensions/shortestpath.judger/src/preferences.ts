@@ -106,8 +106,6 @@ export const getRemoteServerAddressPref = (): string =>
 export const getLiveUserCountPref = (): boolean =>
     getPreference('general.showLiveUserCount') || false;
 
-export const getHideOutputDifferencePref = (): boolean =>
-    getPreference('general.hideOutputDifference') || false;
 
 export const getCollectProblemsInRoot = (): boolean =>
     getPreference('general.collectProblemsInRoot') || false;

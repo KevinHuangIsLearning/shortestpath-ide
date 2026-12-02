@@ -63,7 +63,6 @@ export type prefSection =
     | 'general.fileNameTemplateOverrides'
     | 'general.remoteServerAddress'
     | 'general.showLiveUserCount'
-    | 'general.hideOutputDifference'
     | 'general.collectProblemsInRoot'
     | 'general.ojMapping'
     | 'general.defaultProblemSource'
@@ -196,6 +195,7 @@ export type TokenDiff = {
 
 export type DiffResult = {
     preview?: boolean;
+    timedOut?: boolean;
     isMatch: boolean;
     lines: DiffLine[];
     summary: string;
@@ -321,10 +321,6 @@ export type GetExtLogs = {
     command: 'get-ext-logs';
 };
 
-export type SetHideOutputDiff = {
-    command: 'set-hide-output-diff';
-    value: boolean;
-};
 
 export type OpenSettings = {
     command: 'open-settings';
@@ -355,6 +351,7 @@ export type CaseAction =
 export type CaseMode = 'choose' | 'toggle' | 'open' | 'empty';
 
 export type WebviewToVSEvent =
+    | { command: 'compile-source'; srcPath: string }
     | { command: 'open-dashboard' }
     | { command: 'problem-actions'; problem: Problem }
     | { command: 'problem-patch'; srcPath: string; patch: Partial<Problem> }
@@ -386,7 +383,6 @@ export type WebviewToVSEvent =
     | SubmitWithChoice
     | OpenUrl
     | GetExtLogs
-    | SetHideOutputDiff
     | OpenSettings
     | OpenFile;
 
@@ -437,6 +433,7 @@ export type BrowserSubmissionAvailabilityCommand = {
 };
 
 export type NewProblemCommand = {
+    freopenTargets?: import('./freopen').FreopenTarget[];
     onlyIfActive?: boolean;
     command: 'new-problem';
     problem: Problem | undefined;
@@ -531,6 +528,7 @@ export type GetStressStateCommand = {
 };
 
 export type VSToWebViewMessage =
+    | { command: 'freopen-detected'; srcPath: string; targets: import('./freopen').FreopenTarget[] }
     | { command: 'oj-timer'; srcPath: string; url: string; requestId: string; timer?: OjTimer }
     | { command: 'problem-options'; srcPath: string; patch?: Partial<Problem>; clear?: boolean; completion?: 'none' | 'partial' | 'accepted' }
     | { command: 'testcase-changed'; srcPath: string; action: CaseAction; testcase: TestCase }

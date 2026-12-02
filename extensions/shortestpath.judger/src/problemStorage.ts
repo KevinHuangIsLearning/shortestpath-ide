@@ -1,6 +1,6 @@
 /*---------------------------------------------------------------------------------------------
- * Part of ShortestPath Judger.
- * Licensed under GPL-3.0-or-later. See LICENSE for license information.
+ *  Copyright (c) 2026 ShortestPath IDE contributors.
+ *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 import fs from 'fs';
 import path from 'path';
@@ -17,16 +17,16 @@ type StoredProblem = {
 const MAX_INLINE_BYTES = 65536;
 
 function storeLargeText(directory: string, text: string, suffix: string): string {
-    const file = path.join(directory, 'files', `${crypto.createHash('sha256').update(text).digest('hex')}.${suffix}`);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    if (!fs.existsSync(file)) {
-        const temporary = `${file}.${crypto.randomBytes(16).toString('hex')}.tmp`;
-        try {
-            fs.writeFileSync(temporary, text, 'utf8');
-            fs.renameSync(temporary, file);
-        } finally { fs.rmSync(temporary, { force: true }); }
-    }
-    return file;
+	const file = path.join(directory, 'files', `${crypto.createHash('sha256').update(text).digest('hex')}.${suffix}`);
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	if (!fs.existsSync(file)) {
+		const temporary = `${file}.${crypto.randomBytes(16).toString('hex')}.tmp`;
+		try {
+			fs.writeFileSync(temporary, text, 'utf8');
+			fs.renameSync(temporary, file);
+		} finally { fs.rmSync(temporary, { force: true }); }
+	}
+	return file;
 }
 
 /** The original .prob stays untouched as a migration backup. */
@@ -45,7 +45,7 @@ export function readStoredProblem(legacyPath: string): Problem | null {
 		}
 		return legacy;
 	}
-	for (;;) {
+	for (; ;) {
 		const contents = fs.readFileSync(manifest, 'utf8');
 		try {
 			const stored = JSON.parse(contents) as StoredProblem;
@@ -68,13 +68,15 @@ export function readStoredProblem(legacyPath: string): Problem | null {
 			return {
 				...stored.problem,
 				tests: stored.tests.map(test => {
-                    const input = test.inputPath ? '' : read(test.input);
-                    const output = test.outputPath ? '' : read(test.output);
-                    const inputPath = test.inputPath || (Buffer.byteLength(input) > MAX_INLINE_BYTES ? storeLargeText(directory, input, 'in') : undefined);
-                    const outputPath = test.outputPath || (Buffer.byteLength(output) > MAX_INLINE_BYTES ? storeLargeText(directory, output, 'out') : undefined);
-                    return { id: test.id, ...(test.origin ? { origin: test.origin } : {}), ...(test.sampleIndex !== undefined ? { sampleIndex: test.sampleIndex } : {}), ...(test.disabled !== undefined ? { disabled: test.disabled } : {}), input: inputPath ? '' : input, output: outputPath ? '' : output,
-                        ...(inputPath ? { inputPath } : {}), ...(outputPath ? { outputPath } : {}) };
-                }),
+					const input = test.inputPath ? '' : read(test.input);
+					const output = test.outputPath ? '' : read(test.output);
+					const inputPath = test.inputPath || (Buffer.byteLength(input) > MAX_INLINE_BYTES ? storeLargeText(directory, input, 'in') : undefined);
+					const outputPath = test.outputPath || (Buffer.byteLength(output) > MAX_INLINE_BYTES ? storeLargeText(directory, output, 'out') : undefined);
+					return {
+						id: test.id, ...(test.origin ? { origin: test.origin } : {}), ...(test.sampleIndex !== undefined ? { sampleIndex: test.sampleIndex } : {}), ...(test.disabled !== undefined ? { disabled: test.disabled } : {}), input: inputPath ? '' : input, output: outputPath ? '' : output,
+						...(inputPath ? { inputPath } : {}), ...(outputPath ? { outputPath } : {})
+					};
+				}),
 			};
 		} catch (error) {
 			if (fs.readFileSync(manifest, 'utf8') === contents) {
@@ -100,25 +102,39 @@ export function writeStoredProblem(legacyPath: string, problem: Problem): void {
 	}
 	const generation = crypto.randomBytes(16).toString('hex');
 	const snapshot = path.join(directory, generation);
-	fs.mkdirSync(snapshot, { recursive: true });
 	const { tests, ...metadata } = problem;
+	const reuseSamples = previous && Array.isArray(previous.tests) && previous.tests.length === tests.length && tests.every((test, index) => {
+		const stored = previous.tests[index];
+		if (!stored || stored.input !== `${index}.in` || stored.output !== `${index}.out`
+			|| (stored.inputPath || undefined) !== (test.inputPath || undefined)
+			|| (stored.outputPath || undefined) !== (test.outputPath || undefined)) { return false; }
+		try {
+			const previousSnapshot = path.join(directory, previous.generation);
+			return (!!test.inputPath || fs.readFileSync(path.join(previousSnapshot, stored.input), 'utf8') === test.input)
+				&& (!!test.outputPath || fs.readFileSync(path.join(previousSnapshot, stored.output), 'utf8') === test.output);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ENOENT') { return false; }
+			throw error;
+		}
+	});
 	const manifest: StoredProblem = {
 		version: 1,
-		generation,
+		generation: reuseSamples ? previous.generation : generation,
 		problem: metadata,
 		tests: [],
 	};
 	let published = false;
 	const temporaryManifest = path.join(directory, `${generation}.json`);
 	try {
+		if (!reuseSamples) { fs.mkdirSync(snapshot, { recursive: true }); }
 		for (const [index, source] of tests.entries()) {
-            const test = { ...source };
-            if (!test.inputPath && Buffer.byteLength(test.input) > MAX_INLINE_BYTES) { test.inputPath = storeLargeText(directory, test.input, 'in'); }
-            if (!test.outputPath && Buffer.byteLength(test.output) > MAX_INLINE_BYTES) { test.outputPath = storeLargeText(directory, test.output, 'out'); }
+			const test = { ...source };
+			if (!test.inputPath && Buffer.byteLength(test.input) > MAX_INLINE_BYTES) { test.inputPath = storeLargeText(directory, test.input, 'in'); }
+			if (!test.outputPath && Buffer.byteLength(test.output) > MAX_INLINE_BYTES) { test.outputPath = storeLargeText(directory, test.output, 'out'); }
 			const input = `${index}.in`,
 				output = `${index}.out`;
-			if (!test.inputPath) { fs.writeFileSync(path.join(snapshot, input), test.input, 'utf8'); }
-			if (!test.outputPath) { fs.writeFileSync(path.join(snapshot, output), test.output, 'utf8'); }
+			if (!reuseSamples && !test.inputPath) { fs.writeFileSync(path.join(snapshot, input), test.input, 'utf8'); }
+			if (!reuseSamples && !test.outputPath) { fs.writeFileSync(path.join(snapshot, output), test.output, 'utf8'); }
 			manifest.tests.push({ id: test.id, origin: test.origin, sampleIndex: test.sampleIndex, disabled: test.disabled, input, output, inputPath: test.inputPath, outputPath: test.outputPath });
 		}
 		fs.writeFileSync(
@@ -136,7 +152,7 @@ export function writeStoredProblem(legacyPath: string, problem: Problem): void {
 	}
 	// Reclaim only the previously published snapshot. Other directories can belong
 	// to another window's in-flight save and must never be swept here.
-	if (previous) {
+	if (previous && !reuseSamples) {
 		try {
 			fs.rmSync(path.join(directory, previous.generation), {
 				recursive: true,

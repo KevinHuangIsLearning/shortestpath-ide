@@ -585,7 +585,7 @@ export const handleNewProblem = async (problem: Problem, preferredSourcePath?: s
         ...testcase,
         // Pass in index to avoid generating duplicate id
         id: randomId(index),
-        ...(usesIntegratedTests(problem) ? { origin: 'sample' as const, sampleIndex: index } : {}),
+        origin: 'sample' as const, sampleIndex: index,
     }));
     problem = preserveIntegratedTests(problem, getProblem(srcPath) ?? (previousSourcePath ? getProblem(previousSourcePath) : null));
 
