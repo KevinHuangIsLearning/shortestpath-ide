@@ -2,7 +2,6 @@
  * Copyright (c) 2026 ShortestPath IDE contributors. Licensed under GPL-3.0-or-later.
  *--------------------------------------------------------------------------------------------*/
 import fs from 'fs';
-import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawnSync } from 'child_process';
