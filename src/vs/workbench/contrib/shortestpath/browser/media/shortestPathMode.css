@@ -3,10 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.monaco-workbench.shortestpath-dual-mode {
-	--vscode-cornerRadius-large: var(--vscode-cornerRadius-xLarge, 12px);
-}
-
 /* The title bar sets an inline theme background; keep all window chrome in the same tier. */
 .monaco-workbench.shortestpath-dual-mode,
 .monaco-workbench.shortestpath-dual-mode > .monaco-grid-view,
@@ -34,7 +30,7 @@
 	--compact-navigation-column: calc(100cqw + var(--compact-navigation-gutter));
 	--compact-navigation-control: calc(var(--compact-navigation-column) - 2 * var(--compact-navigation-inset));
 	--compact-navigation-icon: min(18px, 60cqw);
-	--compact-navigation-radius: min(var(--vscode-cornerRadius-medium, 6px), 20cqw);
+	--compact-navigation-radius: min(var(--vscode-cornerRadius-large, 8px), 25cqw);
 	align-items: flex-start;
 	padding: var(--compact-navigation-inset) 0;
 }
@@ -123,29 +119,29 @@
 .monaco-workbench.shortestpath-dual-mode .part.sidebar.floating-part-outer-left.floating-part-outer-top,
 .monaco-workbench.shortestpath-dual-mode .part.panel.floating-part-outer-left.floating-part-outer-top,
 .monaco-workbench.shortestpath-dual-mode .part.editor.floating-editor-outer-left.floating-editor-outer-top:not(.modal-editor-part) {
-	border-top-left-radius: var(--vscode-cornerRadius-large, 12px) !important;
+	border-top-left-radius: var(--vscode-cornerRadius-xLarge, 12px) !important;
 }
 
 .monaco-workbench.shortestpath-dual-mode .part.sidebar.floating-part-outer-left.floating-part-outer-bottom,
 .monaco-workbench.shortestpath-dual-mode .part.panel.floating-part-outer-left.floating-part-outer-bottom,
 .monaco-workbench.shortestpath-dual-mode .part.editor.floating-editor-outer-left.floating-editor-outer-bottom:not(.modal-editor-part) {
-	border-bottom-left-radius: var(--vscode-cornerRadius-large, 12px) !important;
+	border-bottom-left-radius: var(--vscode-cornerRadius-xLarge, 12px) !important;
 }
 
 .monaco-workbench.shortestpath-dual-mode .part.sidebar.floating-part-outer-right.floating-part-outer-top,
 .monaco-workbench.shortestpath-dual-mode .part.panel.floating-part-outer-right.floating-part-outer-top,
 .monaco-workbench.shortestpath-dual-mode .part.editor.floating-editor-outer-right.floating-editor-outer-top:not(.modal-editor-part) {
-	border-top-right-radius: var(--vscode-cornerRadius-large, 12px) !important;
+	border-top-right-radius: var(--vscode-cornerRadius-xLarge, 12px) !important;
 }
 
 .monaco-workbench.shortestpath-dual-mode .part.sidebar.floating-part-outer-right.floating-part-outer-bottom,
 .monaco-workbench.shortestpath-dual-mode .part.panel.floating-part-outer-right.floating-part-outer-bottom,
 .monaco-workbench.shortestpath-dual-mode .part.editor.floating-editor-outer-right.floating-editor-outer-bottom:not(.modal-editor-part) {
-	border-bottom-right-radius: var(--vscode-cornerRadius-large, 12px) !important;
+	border-bottom-right-radius: var(--vscode-cornerRadius-xLarge, 12px) !important;
 }
 
 .monaco-workbench.shortestpath-dual-mode .webview-overlay-content:not(.webview-overlay-modal) {
-	border-radius: var(--vscode-cornerRadius-large, 12px);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 }
 
 .monaco-workbench.shortestpath-dual-mode .part.sidebar,
@@ -214,7 +210,7 @@
 
 .monaco-workbench.shortestpath-dual-mode .part.editor:not(.modal-editor-part) > .content .editor-group-container > .title.tabs .tabs-container > .tab:not(.active):hover > .tab-fill {
 	inset: var(--vscode-spacing-size20, 2px);
-	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 	background-color: var(--vscode-tab-hoverBackground, var(--vscode-toolbar-hoverBackground)) !important;
 }
 
@@ -358,7 +354,7 @@
 	min-height: 36px;
 	padding: var(--vscode-spacing-size60, 6px) var(--vscode-spacing-size40, 4px);
 	border: var(--vscode-strokeThickness, 1px) solid transparent;
-	border-radius: var(--vscode-cornerRadius-medium, 6px);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 	background: transparent;
 	color: inherit;
 	font: inherit;
@@ -369,6 +365,10 @@
 .shortestpath-navigation-actions .codicon {
 	font-size: 22px;
 	opacity: .7;
+}
+
+.monaco-workbench.monaco-enable-motion :is(.shortestpath-mode-switch, .shortestpath-navigation-actions) button {
+	transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .shortestpath-mode-switch button[aria-pressed="true"],
@@ -497,11 +497,11 @@
 }
 
 .monaco-workbench .monaco-hover.shortestpath-navigation-hover {
-	border: 0;
-	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
-	background: #35363d;
-	color: #fff;
-	box-shadow: 0 2px 8px #0002;
+	border: 1px solid var(--vscode-editorHoverWidget-border, transparent);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
+	background: var(--vscode-editorHoverWidget-background);
+	color: var(--vscode-editorHoverWidget-foreground);
+	box-shadow: 0 2px 8px var(--vscode-widget-shadow);
 }
 
 .monaco-workbench .monaco-hover.shortestpath-navigation-hover .hover-contents {
@@ -529,7 +529,7 @@
 /* Standalone pages keep the full workspace perimeter even in compact layouts.
  * The overlay directly hosts and clips the iframe, outside the page surface. */
 .monaco-workbench.shortestpath-dual-mode .webview-overlay-content.shortestpath-page-webview {
-	border-radius: var(--vscode-cornerRadius-large, 12px) !important;
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px) !important;
 }
 
 .shortestpath-page-space {
@@ -537,7 +537,7 @@
 	right: var(--vscode-spacing-size40, 4px);
 	bottom: var(--vscode-spacing-size40, 4px);
 	margin-left: var(--vscode-spacing-size40, 4px);
-	border-radius: var(--vscode-cornerRadius-large, 12px);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 	overflow: hidden;
 	z-index: 100;
 	background: var(--vscode-editor-background);
@@ -560,7 +560,7 @@
 
 .shortestpath-browser-space {
 	/* Native web content and its placeholder must use the same radius tier as this surface. */
-	--browser-container-corner-radius: var(--vscode-cornerRadius-large, 12px);
+	--browser-container-corner-radius: var(--vscode-cornerRadius-xLarge, 12px);
 	position: absolute;
 	border-radius: inherit;
 	overflow: hidden;
@@ -623,11 +623,11 @@
 }
 
 .monaco-workbench.shortestpath-draw-mode .shortestpath-draw-webview.webview-overlay-outer-left.webview-overlay-outer-bottom {
-	border-bottom-left-radius: var(--vscode-cornerRadius-large, 12px) !important;
+	border-bottom-left-radius: var(--vscode-cornerRadius-xLarge, 12px) !important;
 }
 
 .monaco-workbench.shortestpath-draw-mode .shortestpath-draw-webview.webview-overlay-outer-right.webview-overlay-outer-bottom {
-	border-bottom-right-radius: var(--vscode-cornerRadius-large, 12px) !important;
+	border-bottom-right-radius: var(--vscode-cornerRadius-xLarge, 12px) !important;
 }
 
 .monaco-workbench.shortestpath-draw-mode .shortestpath-page-space {

@@ -108,7 +108,7 @@ export class ShortestPathBrowserNewTabOverlay extends Disposable {
 			for (const entry of entries) { this.row(entry, entry.navigate ?? false); }
 		}
 		this.selected = Math.max(0, selectedId ? this.buttons.findIndex(button => button.dataset.entryId === selectedId) : 0);
-		if (!this.buttons.length) { append(this.results, $('.browser-new-tab-empty')).textContent = browserTabBarLabels.search; }
+		if (!this.buttons.length && text) { append(this.results, $('.browser-new-tab-empty', { role: 'status' })).textContent = browserTabBarLabels.noResults; }
 		this.updateSelection();
 		if (focused) { (this.buttons.find(button => button.dataset.entryId === focusedId) ?? this.input).focus(); }
 	}

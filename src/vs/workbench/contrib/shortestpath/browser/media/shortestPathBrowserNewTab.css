@@ -16,68 +16,54 @@
 
 .shortestpath-browser-new-tab-content {
 	width: min(100%, 560px);
-	padding: 32px;
+	padding: clamp(16px, 5vw, 24px);
 	box-sizing: border-box;
 }
 
-.shortestpath-browser-new-tab-brand {
-	color: var(--vscode-descriptionForeground);
-	margin: 0 0 12px;
-}
-
 .shortestpath-browser-new-tab h1 {
-	font-size: 28px;
-	font-weight: 500;
-	margin: 0 0 12px;
-}
-
-.shortestpath-browser-new-tab-description {
-	color: var(--vscode-descriptionForeground);
-	line-height: 1.6;
-	margin: 0 0 24px;
+	font-size: 20px;
+	font-weight: 600;
+	margin: 0 0 16px;
 }
 
 .shortestpath-browser-new-tab button {
 	font: inherit;
 	cursor: pointer;
-	border-radius: var(--vscode-cornerRadius-medium, 6px);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
-.shortestpath-browser-new-tab-shortcut {
+.shortestpath-browser-new-tab button.shortestpath-browser-new-tab-shortcut {
 	display: flex;
 	align-items: center;
-	gap: 20px;
+	gap: 12px;
 	width: 100%;
-	min-height: 128px;
-	padding: 24px;
+	min-height: 44px;
+	padding: 8px 12px;
 	box-sizing: border-box;
-	border: 1px solid var(--vscode-widget-border, transparent);
+	border: 1px solid var(--vscode-contrastBorder, transparent);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 	color: var(--vscode-foreground);
-	background: var(--vscode-editorWidget-background);
+	background: color-mix(in srgb, var(--vscode-editorWidget-background) 35%, var(--vscode-editor-background));
 	text-align: left;
 }
 
-.shortestpath-browser-new-tab-shortcut:hover {
+.shortestpath-browser-new-tab button.shortestpath-browser-new-tab-shortcut:hover {
 	background: var(--vscode-list-hoverBackground);
 }
 
 .shortestpath-browser-new-tab-shortcut > .codicon {
-	font-size: 36px;
+	font-size: 20px;
 }
 
 .shortestpath-browser-new-tab-shortcut-label {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	min-width: 0;
 }
 
 .shortestpath-browser-new-tab-shortcut-title {
-	font-size: 22px;
 	font-weight: 600;
-}
-
-.shortestpath-browser-new-tab-shortcut-description {
-	color: var(--vscode-descriptionForeground);
+	overflow-wrap: anywhere;
 }
 
 .shortestpath-browser-new-tab :focus-visible {
@@ -90,7 +76,7 @@
 }
 
 .shortestpath-browser-new-tab-favorites h2 {
-	font-size: 14px;
+	font-size: 13px;
 	font-weight: 600;
 	margin: 0 0 12px;
 }
@@ -98,17 +84,23 @@
 .shortestpath-browser-new-tab-favorites-list {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: 4px;
+	padding: 4px;
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
+	background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-editor-background)) 35%, var(--vscode-editor-background));
 }
 
 .shortestpath-browser-new-tab-favorite {
 	display: flex;
 	align-items: center;
-	gap: 12px;
-	padding: 12px;
-	border: 1px solid var(--vscode-widget-border, transparent);
+	gap: 8px;
+	flex: 1;
+	min-width: 0;
+	min-height: 32px;
+	padding: 6px 8px;
+	border: 0;
 	color: var(--vscode-foreground);
-	background: var(--vscode-editorWidget-background);
+	background: transparent;
 	text-align: left;
 }
 
@@ -126,7 +118,8 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 16px;
+	gap: 8px;
+	flex-wrap: wrap;
 	margin-bottom: 12px;
 }
 
@@ -151,12 +144,9 @@
 	align-items: center;
 	position: relative;
 	min-width: 0;
-	border-radius: var(--vscode-cornerRadius-medium, 6px);
-	background: var(--vscode-editorWidget-background);
-	border: 1px solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 .shortestpath-browser-new-tab-favorite-row.drop-target { outline: 2px solid var(--vscode-focusBorder); }
-.shortestpath-browser-new-tab-favorite { flex: 1; min-width: 0; border: 0; background: transparent; }
 .shortestpath-browser-new-tab-favorite-icon { position: relative; flex: 0 0 20px; width: 20px; height: 20px; font-size: 20px; }
 .shortestpath-browser-new-tab-favorite-icon img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--vscode-editorWidget-background); }
 .shortestpath-browser-new-tab-favorite-icon:has(img)::before { visibility: hidden; }
@@ -168,7 +158,7 @@
 .shortestpath-browser-new-tab-favorite-more { border: 0; background: transparent; color: var(--vscode-descriptionForeground); padding: 6px; flex-shrink: 0; }
 .shortestpath-browser-new-tab-favorite-edit:hover,
 .shortestpath-browser-new-tab-favorite-more:hover { background: var(--vscode-toolbar-hoverBackground); }
-.shortestpath-browser-new-tab-favorite-rename { position: absolute; inset: 4px; width: calc(100% - 8px); box-sizing: border-box; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-focusBorder); padding: 6px; font: inherit; z-index: 1; }
+.shortestpath-browser-new-tab-favorite-rename { position: absolute; inset: 4px; width: calc(100% - 8px); box-sizing: border-box; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-focusBorder); border-radius: var(--vscode-cornerRadius-large, 8px); padding: 6px; font: inherit; z-index: 1; }
 .shortestpath-browser-new-tab-favorites.compact .shortestpath-browser-new-tab-favorites-list { display: grid; grid-template-columns: repeat(auto-fill, 48px); gap: 12px; }
 .shortestpath-browser-new-tab-favorites.compact .shortestpath-browser-new-tab-favorite { width: 46px; height: 46px; justify-content: center; padding: 12px; }
 .shortestpath-browser-new-tab-favorites.compact .shortestpath-browser-new-tab-favorite-label,
@@ -176,4 +166,4 @@
 .shortestpath-browser-new-tab-favorites.compact .shortestpath-browser-new-tab-favorite-more { position: absolute; right: -6px; bottom: -6px; padding: 2px; background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-widget-border, transparent); opacity: 0; }
 .shortestpath-browser-new-tab-favorites.compact .shortestpath-browser-new-tab-favorite-row:hover .shortestpath-browser-new-tab-favorite-more,
 .shortestpath-browser-new-tab-favorites.compact .shortestpath-browser-new-tab-favorite-row:focus-within .shortestpath-browser-new-tab-favorite-more { opacity: 1; }
-.shortestpath-browser-new-tab-favorites.compact .shortestpath-browser-new-tab-favorite-row:has(input) { grid-column: span 4; }
+.shortestpath-browser-new-tab-favorites.compact .shortestpath-browser-new-tab-favorite-row:has(input) { grid-column: 1 / -1; }

@@ -18,11 +18,13 @@ const chinese = getNLSLanguage()?.toLowerCase().startsWith('zh');
 /** Labels shared by the strip and its native menus. Site metadata stays untranslated. */
 export const browserTabBarLabels = {
 	// allow-any-unicode-next-line
-	dismiss: chinese ? '关闭浮动输入' : localize('sp.tabs.dismiss', "Dismiss New Tab"),
+	dismiss: chinese ? '关闭' : localize('sp.tabs.dismiss', "Close"),
 	// allow-any-unicode-next-line
 	open: chinese ? '打开网页' : localize('sp.tabs.open', "Open Page"),
 	// allow-any-unicode-next-line
 	search: chinese ? '搜索或输入网址…' : localize('sp.tabs.search', "Search or Enter URL…"),
+	// allow-any-unicode-next-line
+	noResults: chinese ? '没有匹配的网页或标签页' : localize('sp.tabs.noResults', "No matching pages or tabs"),
 	// allow-any-unicode-next-line
 	switchTab: chinese ? '切换到标签页' : localize('sp.tabs.switchTab', "Switch to Tab"),
 	// allow-any-unicode-next-line

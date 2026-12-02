@@ -30,18 +30,13 @@ body.shortestpath-native-window-material {
 
 .monaco-workbench.shortestpath-dual-mode.shortestpath-native-window-material :is(.notifications-center, .notification-toast) {
 	background: color-mix(in srgb, var(--vscode-notifications-background) 55%, transparent) !important;
-	backdrop-filter: blur(16px);
-	border-radius: var(--vscode-cornerRadius-large, 12px);
+	backdrop-filter: blur(10px);
 	overflow: hidden;
 }
 
 /* Each toast owns its own surface; the stack must not become one large card. */
 .monaco-workbench.shortestpath-dual-mode.shortestpath-native-window-material .notifications-toasts {
 	background: transparent;
-}
-
-.monaco-workbench.shortestpath-dual-mode.shortestpath-native-window-material .notification-toast :is(.notifications-list-container, .monaco-scrollable-element, .monaco-list-row) {
-	border-radius: var(--vscode-cornerRadius-large, 12px);
 }
 
 .monaco-workbench.shortestpath-dual-mode.shortestpath-native-window-material :is(.notifications-center, .notification-toast) :is(.notifications-list-container, .monaco-list-rows) {
@@ -54,7 +49,7 @@ body.shortestpath-native-window-material {
 
 .monaco-workbench.shortestpath-dual-mode.shortestpath-native-window-material .quick-input-widget {
 	background: color-mix(in srgb, var(--vscode-quickInput-background) 65%, transparent) !important;
-	backdrop-filter: blur(16px);
+	backdrop-filter: blur(10px);
 }
 
 .monaco-workbench.shortestpath-dual-mode.shortestpath-native-window-material .quick-input-widget .monaco-list-rows {

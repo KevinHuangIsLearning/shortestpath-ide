@@ -7,6 +7,7 @@ import '../browser/media/shortestPathMode.css';
 import '../browser/problemEditorActions.js';
 import './shortestPathHomepage.contribution.js';
 import './shortestPathWindowMaterial.contribution.js';
+import './problemNotes.contribution.js';
 import { ShortestPathNavigation } from '../common/shortestPathNavigation.js';
 import { $, addDisposableListener, append, EventHelper, EventType, isHTMLElement } from '../../../../base/browser/dom.js';
 import { onDidChangeZoomLevel } from '../../../../base/browser/browser.js';
@@ -73,28 +74,38 @@ const browserHiddenParts = [Parts.SIDEBAR_PART, Parts.AUXILIARYBAR_PART, Parts.P
 type BrowserHiddenPart = typeof browserHiddenParts[number];
 const drawingTabsKey = 'shortestpath.draw.tabs';
 const verticalTabsKey = 'shortestpath.browser.verticalTabs';
+const chinese = getNLSLanguage()?.toLowerCase().startsWith('zh');
+
+function modeActionTitle(title: ReturnType<typeof localize2>, chineseTitle: string): ReturnType<typeof localize2> {
+	return chinese ? { ...title, value: chineseTitle } : title;
+}
 // allow-any-unicode-next-line
-const drawLabel = getNLSLanguage()?.toLowerCase().startsWith('zh') ? '草稿' : localize('sp.draw', "Sketchpad");
+const drawLabel = chinese ? '草稿' : localize('sp.draw', "Sketchpad");
 // allow-any-unicode-next-line
-const dashboardLabel = getNLSLanguage()?.toLowerCase().startsWith('zh') ? '做题统计' : localize('sp.dashboard', "Dashboard");
+const dashboardLabel = chinese ? '刷题记录' : localize('sp.dashboard', "Practice History");
 // allow-any-unicode-next-line
-const homeLabel = getNLSLanguage()?.toLowerCase().startsWith('zh') ? '主页' : localize('sp.home', "Home");
-const drawTitle = localize2('sp.switchDraw', "Open Sketchpad");
+const homeLabel = chinese ? '主页' : localize('sp.home', "Home");
 // allow-any-unicode-next-line
-if (getNLSLanguage()?.toLowerCase().startsWith('zh')) { drawTitle.value = '打开草稿'; }
+const browseLabel = chinese ? '浏览' : localize('sp.browse', "Browse");
+// allow-any-unicode-next-line
+const solveLabel = chinese ? '做题' : localize('sp.solve', "Solve");
+// allow-any-unicode-next-line
+const snippetsLabel = chinese ? '代码片段' : localize('sp.snippets', "Code Snippets");
+// allow-any-unicode-next-line
+const settingsLabel = chinese ? '设置' : localize('sp.settings', "Settings");
 
 // allow-any-unicode-next-line
-registerColor('shortestpath.browseModeBackground', 'toolbar.hoverBackground', localize('sp.browseBackground', "浏览模式选中和聚焦时的背景色。"));
+registerColor('shortestpath.browseModeBackground', 'toolbar.hoverBackground', chinese ? '选中或聚焦“浏览”时的背景色。' : localize('sp.browseBackground', "Background of Browse when selected or focused."));
 // allow-any-unicode-next-line
-registerColor('shortestpath.solveModeBackground', 'toolbar.hoverBackground', localize('sp.solveBackground', "做题模式选中和聚焦时的背景色。"));
+registerColor('shortestpath.solveModeBackground', 'toolbar.hoverBackground', chinese ? '选中或聚焦“做题”时的背景色。' : localize('sp.solveBackground', "Background of Solve when selected or focused."));
 // allow-any-unicode-next-line
-registerColor('shortestpath.snippetsModeBackground', 'toolbar.hoverBackground', localize('sp.snippetsBackground', "代码片段选中和聚焦时的背景色。"));
+registerColor('shortestpath.snippetsModeBackground', 'toolbar.hoverBackground', chinese ? '选中或聚焦“代码片段”时的背景色。' : localize('sp.snippetsBackground', "Background of Code Snippets when selected or focused."));
 // allow-any-unicode-next-line
-registerColor('shortestpath.drawModeBackground', 'toolbar.hoverBackground', getNLSLanguage()?.toLowerCase().startsWith('zh') ? '草稿选中和聚焦时的背景色。' : localize('sp.drawBackground', "Background of the sketchpad button when selected or focused."));
+registerColor('shortestpath.drawModeBackground', 'toolbar.hoverBackground', chinese ? '选中或聚焦“草稿”时的背景色。' : localize('sp.drawBackground', "Background of the sketchpad button when selected or focused."));
 // allow-any-unicode-next-line
-registerColor('shortestpath.settingsModeBackground', 'toolbar.hoverBackground', localize('sp.settingsBackground', "设置选中和聚焦时的背景色。"));
+registerColor('shortestpath.settingsModeBackground', 'toolbar.hoverBackground', chinese ? '选中或聚焦“设置”时的背景色。' : localize('sp.settingsBackground', "Background of Settings when selected or focused."));
 // allow-any-unicode-next-line
-registerColor('shortestpath.activeModeForeground', 'titleBar.activeForeground', localize('sp.modeForeground', "工作模式选中和聚焦时的文字颜色。"));
+registerColor('shortestpath.activeModeForeground', 'titleBar.activeForeground', chinese ? '选中或聚焦导航按钮时的文字颜色。' : localize('sp.modeForeground', "Text color of navigation buttons when selected or focused."));
 
 /** Hosts browsing in native editor groups independent from the solving workspace. */
 export class ShortestPathModeService extends Disposable implements IShortestPathModeService {
@@ -234,24 +245,24 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		const root = this.layoutService.mainContainer;
 		root.classList.add('shortestpath-dual-mode');
 		// allow-any-unicode-next-line
-		this.switcher = append(this.layoutService.mainWindowNavigationContainer!, $('.shortestpath-mode-switch', { role: 'group', 'aria-label': localize('sp.mode', "工作模式") }));
+		this.switcher = append(this.layoutService.mainWindowNavigationContainer!, $('.shortestpath-mode-switch', { role: 'group', 'aria-label': chinese ? '导航' : localize('sp.mode', "Navigation") }));
 		this.switcher.parentElement!.prepend(this.switcher);
 		this.homeButton = this.button(this.switcher, homeLabel, () => this.switchMode('home'), 'home');
 		this.homeButton.classList.add('shortestpath-mode-home');
 		this.homeButton.hidden = this.contextKeys.getContextKeyValue<boolean>(homepageEnabledContext.key) !== true;
 		// allow-any-unicode-next-line
-		this.browseButton = this.button(this.switcher, localize('sp.browse', "浏览"), () => this.switchMode('browse'), 'globe');
+		this.browseButton = this.button(this.switcher, browseLabel, () => this.switchMode('browse'), 'globe');
 		this.browseButton.classList.add('shortestpath-mode-browse');
 		const updateSetup = () => { this.browseButton.disabled = !this.configuration.getValue<boolean>('shortestpath.setup.completed'); };
 		updateSetup();
 		this._register(this.configuration.onDidChangeConfiguration(event => { if (event.affectsConfiguration('shortestpath.setup.completed')) { updateSetup(); } }));
 		// allow-any-unicode-next-line
-		this.solveButton = this.button(this.switcher, localize('sp.solve', "做题"), () => this.switchMode('solve'), 'code');
+		this.solveButton = this.button(this.switcher, solveLabel, () => this.switchMode('solve'), 'code');
 		this.solveButton.classList.add('shortestpath-mode-solve');
 		this.resultBadge = append(this.solveButton, $('span.shortestpath-result-badge', { 'aria-hidden': 'true' }));
 		this.resultBadge.hidden = true;
 		// allow-any-unicode-next-line
-		this.snippetsButton = this.button(this.switcher, localize('sp.snippets', "代码片段"), () => this.switchMode('snippets'), 'snippets');
+		this.snippetsButton = this.button(this.switcher, snippetsLabel, () => this.switchMode('snippets'), 'snippets');
 		this.snippetsButton.classList.add('shortestpath-mode-snippets');
 		this.drawButton = this.button(this.switcher, drawLabel, () => this.switchMode('draw'), 'pencil');
 		this.drawButton.classList.add('shortestpath-mode-draw');
@@ -259,7 +270,7 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		this.dashboardButton.classList.add('shortestpath-mode-dashboard');
 		this.navigationActions = append(this.layoutService.mainWindowNavigationContainer!, $('.shortestpath-navigation-actions'));
 		// allow-any-unicode-next-line
-		this.settingsButton = this.button(this.navigationActions, localize('sp.settings', "设置"), () => this.switchMode('settings'), 'settings-gear');
+		this.settingsButton = this.button(this.navigationActions, settingsLabel, () => this.switchMode('settings'), 'settings-gear');
 		this.settingsButton.classList.add('shortestpath-mode-settings');
 		this.solveButton.setAttribute('aria-pressed', 'true');
 	}
@@ -278,7 +289,7 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		const editorContainer = this.layoutService.getContainer(mainWindow, Parts.EDITOR_PART)!;
 		this.solveContent = Array.from(editorContainer.children).find((element): element is HTMLElement => isHTMLElement(element) && element.classList.contains('content'));
 		// allow-any-unicode-next-line
-		this.surface = append(editorContainer, $('section.shortestpath-browser-space', { 'aria-label': localize('sp.browser', "网页浏览") }));
+		this.surface = append(editorContainer, $('section.shortestpath-browser-space', { 'aria-label': chinese ? '网页浏览' : localize('sp.browser', "Web Browser") }));
 		this.surface.hidden = true;
 		this.surface.inert = true;
 		this.favorites = this._register(new BrowserFavoritesStore(this.storage));
@@ -473,7 +484,7 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		} else {
 			this.resultBadge.hidden = true;
 			// allow-any-unicode-next-line
-			this.solveButton.setAttribute('aria-label', localize('sp.solve', "做题"));
+			this.solveButton.setAttribute('aria-label', solveLabel);
 			if (this.returnFocus?.isConnected) { this.returnFocus.focus(); }
 			else { this.layoutService.focusPart(Parts.EDITOR_PART, mainWindow); }
 		}
@@ -530,7 +541,7 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		this.homePart?.setVisible(mode === 'home');
 		this.drawingPart?.setVisible(mode === 'draw');
 		// allow-any-unicode-next-line
-		this.pageSurface.setAttribute('aria-label', mode === 'home' ? homeLabel : mode === 'dashboard' ? dashboardLabel : mode === 'snippets' ? localize('sp.snippets', "代码片段") : mode === 'draw' ? drawLabel : localize('sp.settings', "设置"));
+		this.pageSurface.setAttribute('aria-label', mode === 'home' ? homeLabel : mode === 'dashboard' ? dashboardLabel : mode === 'snippets' ? snippetsLabel : mode === 'draw' ? drawLabel : settingsLabel);
 		this.browseButton.setAttribute('aria-pressed', String(mode === 'browse'));
 		this.homeButton?.setAttribute('aria-pressed', String(mode === 'home'));
 		this.solveButton.setAttribute('aria-pressed', String(mode === 'solve'));
@@ -1192,7 +1203,7 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		if (this.mode === 'browse') {
 			this.resultBadge.hidden = false;
 			// allow-any-unicode-next-line
-			this.solveButton.setAttribute('aria-label', localize('sp.newResult', "做题，有新的评测结果"));
+			this.solveButton.setAttribute('aria-label', chinese ? '做题，有新的评测结果' : localize('sp.newResult', "Solve, new test results"));
 		}
 	}
 
@@ -1225,9 +1236,9 @@ registerWorkbenchContribution2(ShortestPathModeContribution.ID, ShortestPathMode
 const tabNavigationContext = ContextKeyExpr.and(navigationContext, EditorPartModalVisibleContext.toNegated(), IsAuxiliaryWindowFocusedContext.toNegated(), ContextKeyExpr.not('inQuickInput'));
 for (const [id, direction, title] of [
 	// allow-any-unicode-next-line
-	['nextTab', 1, localize2('sp.nextTab', "下一个标签页")],
+	['nextTab', 1, modeActionTitle(localize2('sp.nextTab', "Next Tab"), '下一个标签页')],
 	// allow-any-unicode-next-line
-	['previousTab', -1, localize2('sp.previousTab', "上一个标签页")],
+	['previousTab', -1, modeActionTitle(localize2('sp.previousTab', "Previous Tab"), '上一个标签页')],
 ] as const) {
 	registerAction2(class extends Action2 {
 		constructor() {
@@ -1245,17 +1256,20 @@ for (const [id, direction, title] of [
 }
 
 const modeTitles = {
-	home: { ...localize2('sp.switchHome', "Open Home"), value: homeLabel },
-	dashboard: { ...localize2('sp.switchDashboard', "Open Dashboard"), value: dashboardLabel },
 	// allow-any-unicode-next-line
-	browse: localize2('sp.switchBrowse', "切换到浏览模式"),
+	home: modeActionTitle(localize2('sp.switchHome', "Open Home"), '打开主页'),
 	// allow-any-unicode-next-line
-	solve: localize2('sp.switchSolve', "切换到做题模式"),
+	dashboard: modeActionTitle(localize2('sp.switchDashboard', "Open Practice History"), '打开刷题记录'),
 	// allow-any-unicode-next-line
-	snippets: localize2('sp.switchSnippets', "打开代码片段"),
-	draw: drawTitle,
+	browse: modeActionTitle(localize2('sp.switchBrowse', "Browse Pages"), '浏览网页'),
 	// allow-any-unicode-next-line
-	settings: localize2('sp.switchSettings', "打开设置"),
+	solve: modeActionTitle(localize2('sp.switchSolve', "Open Solving Workspace"), '打开做题区'),
+	// allow-any-unicode-next-line
+	snippets: modeActionTitle(localize2('sp.switchSnippets', "Open Code Snippets"), '打开代码片段'),
+	// allow-any-unicode-next-line
+	draw: modeActionTitle(localize2('sp.switchDraw', "Open Sketchpad"), '打开草稿'),
+	// allow-any-unicode-next-line
+	settings: modeActionTitle(localize2('sp.switchSettings', "Open Settings"), '打开设置'),
 };
 for (const mode of ['home', 'browse', 'solve', 'snippets', 'draw', 'settings', 'dashboard'] as const) {
 	registerAction2(class extends Action2 {
@@ -1265,7 +1279,7 @@ for (const mode of ['home', 'browse', 'solve', 'snippets', 'draw', 'settings', '
 }
 registerAction2(class extends Action2 {
 	// allow-any-unicode-next-line
-	constructor() { super({ id: 'shortestpath.mode.toggle', title: localize2('sp.toggleMode', "切换浏览 / 做题模式"), f1: true, keybinding: { primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Space, weight: KeybindingWeight.WorkbenchContrib } }); }
+	constructor() { super({ id: 'shortestpath.mode.toggle', title: modeActionTitle(localize2('sp.toggleMode', "Switch Between Browsing and Solving"), '切换浏览和做题'), f1: true, keybinding: { primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Space, weight: KeybindingWeight.WorkbenchContrib } }); }
 	run(accessor: ServicesAccessor): Promise<void> { const service = accessor.get(IShortestPathModeService); return service.switchMode(service.mode === 'browse' ? 'solve' : 'browse'); }
 });
 registerAction2(class extends Action2 {
@@ -1273,7 +1287,7 @@ registerAction2(class extends Action2 {
 		super({
 			id: 'shortestpath.page.back',
 			// allow-any-unicode-next-line
-			title: localize2('sp.backToSolve', "返回做题"),
+			title: modeActionTitle(localize2('sp.backToSolve', "Return to Solving"), '返回做题'),
 			precondition: pageContext,
 			keybinding: { primary: KeyMod.CtrlCmd | KeyCode.KeyW, when: pageContext, weight: KeybindingWeight.WorkbenchContrib + 1 },
 		});
@@ -1287,11 +1301,11 @@ CommandsRegistry.registerCommand('_shortestpath.captureBrowserReturn', (accessor
 CommandsRegistry.registerCommand('_shortestpath.returnFromBrowser', (accessor, browserId: string, revision: number) => accessor.get(IShortestPathModeService).returnFromBrowser?.(browserId, revision));
 for (const [id, title, primary, run] of [
 	// allow-any-unicode-next-line
-	['address', localize2('sp.focusAddress', "浏览：聚焦地址栏"), KeyMod.CtrlCmd | KeyCode.KeyL, (service: ShortestPathModeService) => service.focusAddress()],
+	['address', modeActionTitle(localize2('sp.focusAddress', "Go to Address Bar"), '定位到地址栏'), KeyMod.CtrlCmd | KeyCode.KeyL, (service: ShortestPathModeService) => service.focusAddress()],
 	// allow-any-unicode-next-line
-	['newTab', localize2('sp.openTab', "浏览：新建标签页"), KeyMod.CtrlCmd | KeyCode.KeyT, (service: ShortestPathModeService) => service.newBrowserTab()],
+	['newTab', modeActionTitle(localize2('sp.openTab', "New Browser Tab"), '新建浏览器标签页'), KeyMod.CtrlCmd | KeyCode.KeyT, (service: ShortestPathModeService) => service.newBrowserTab()],
 	// allow-any-unicode-next-line
-	['closeTab', localize2('sp.closeActive', "浏览：关闭标签页"), KeyMod.CtrlCmd | KeyCode.KeyW, (service: ShortestPathModeService) => service.closeActiveTab()],
+	['closeTab', modeActionTitle(localize2('sp.closeActive', "Close Browser Tab"), '关闭浏览器标签页'), KeyMod.CtrlCmd | KeyCode.KeyW, (service: ShortestPathModeService) => service.closeActiveTab()],
 ] as const) {
 	registerAction2(class extends Action2 {
 		constructor() { super({ id: `shortestpath.browser.${id}`, title, f1: true, precondition: browsingContext, keybinding: { primary, when: browsingContext, weight: KeybindingWeight.WorkbenchContrib + 1 } }); }
