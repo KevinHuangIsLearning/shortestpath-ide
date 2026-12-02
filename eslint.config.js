@@ -294,12 +294,6 @@ export default defineConfig(
 			'extensions/shortestpath.judger/scripts/test-problem-notes.cjs',
 			'extensions/shortestpath.judger/webpack.config.js',
 			'extensions/shortestpath.judger/webpack.frontend.config.js',
-			'extensions/shortestpath.judger/src/webview/**/*.{ts,tsx}',
-			'extensions/shortestpath.judger/src/tests/judgeLifecycle.test.ts',
-			'extensions/shortestpath.judger/src/tests/luoguSubmissionScript.test.ts',
-			'extensions/shortestpath.judger/src/tests/nativeRunnerPolicy.test.ts',
-			'extensions/shortestpath.judger/src/tests/parityActions.test.ts',
-			'extensions/shortestpath.judger/src/tests/stressRuntime.test.ts',
 		],
 		rules: {
 			'header/header': [
