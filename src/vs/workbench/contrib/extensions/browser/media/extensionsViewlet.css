@@ -108,7 +108,7 @@
 .extensions-viewlet .notification-container .message-action-button {
 	cursor: pointer;
 	padding: 1px 6px;
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-circle, 999px);
 	font-size: 11px;
 	color: var(--vscode-button-foreground);
 	background-color: var(--vscode-button-background);
@@ -130,7 +130,7 @@
 	cursor: pointer;
 	color: var(--vscode-icon-foreground);
 	padding: 2px;
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .extensions-viewlet .notification-container .notification-actions .dismiss-action:hover {

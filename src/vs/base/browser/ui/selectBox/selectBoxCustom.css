@@ -6,7 +6,7 @@
 .monaco-select-box-dropdown-container {
 	display: none;
 	box-sizing: border-box;
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 	box-shadow: var(--vscode-shadow-lg);
 }
 

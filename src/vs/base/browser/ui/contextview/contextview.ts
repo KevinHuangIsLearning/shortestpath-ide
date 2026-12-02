@@ -67,15 +67,15 @@ export interface IContextViewCloseAnimation {
 
 export const CONTEXT_VIEW_MENU_MOTION_CLASS = 'context-view-menu-motion';
 export const CONTEXT_VIEW_MENU_MOTION_CLOSING_CLASS = 'context-view-menu-motion-closing';
-export const CONTEXT_VIEW_MENU_MOTION_CLOSE_ANIMATION_DURATION = 150;
+export const CONTEXT_VIEW_MENU_MOTION_CLOSE_ANIMATION_DURATION = 200;
 export const CONTEXT_VIEW_MENU_MOTION_ANCESTOR_CLASSES = ['modern-ui', 'monaco-enable-motion'] as const;
 export const CONTEXT_VIEW_CLOSE_ANIMATION_DURATION_VARIABLE = '--vscode-context-view-close-animation-duration';
 export const CONTEXT_VIEW_MENU_MOTION_SHADOW_VARIABLE = '--vscode-context-view-menu-motion-shadow';
 const CONTEXT_VIEW_MENU_MOTION_CLOSE_START_OPACITY_VARIABLE = '--vscode-context-view-menu-motion-close-start-opacity';
 const CONTEXT_VIEW_MENU_MOTION_CLOSE_START_TRANSFORM_VARIABLE = '--vscode-context-view-menu-motion-close-start-transform';
 
-const CONTEXT_VIEW_MENU_MOTION_OPEN_DURATION_MS = 250;
-const CONTEXT_VIEW_MENU_MOTION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const CONTEXT_VIEW_MENU_MOTION_OPEN_DURATION_MS = 200;
+const CONTEXT_VIEW_MENU_MOTION_EASING = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
 
 export const contextViewMenuCloseAnimation: IContextViewCloseAnimation = {
 	className: CONTEXT_VIEW_MENU_MOTION_CLOSING_CLASS,
@@ -118,7 +118,7 @@ function getContextViewMenuMotionCss(enabledSelectorPrefix: string): string {
 	@keyframes context-view-menu-motion-open {
 		0% {
 			opacity: 0;
-			transform: scale(0.97);
+			transform: scale(0.98);
 		}
 
 		100% {
@@ -135,7 +135,7 @@ function getContextViewMenuMotionCss(enabledSelectorPrefix: string): string {
 
 		100% {
 			opacity: 0;
-			transform: scale(0.99);
+			transform: scale(0.98);
 		}
 	}`;
 }

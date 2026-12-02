@@ -18,7 +18,7 @@
 	box-shadow: var(--vscode-shadow-lg);
 	color: var(--vscode-editorWidget-foreground);
 	border: 1px solid var(--vscode-widget-border);
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 	background-color: var(--vscode-editorWidget-background);
 }
 
@@ -128,7 +128,7 @@
 	width: 16px;
 	height: 16px;
 	padding: 3px;
-	border-radius: 5px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 	display: flex;
 	flex: initial;
 	margin-left: 3px;
@@ -145,7 +145,7 @@
 	width: 22px;
 	height: 22px;
 	padding: 3px;
-	border-radius: 5px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .monaco-editor .find-widget .button.left {
@@ -164,7 +164,7 @@
 	left: 0;
 	width: 18px;
 	height: -webkit-fill-available;
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 	box-sizing: border-box;
 }
 

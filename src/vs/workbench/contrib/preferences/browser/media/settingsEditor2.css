@@ -89,7 +89,7 @@
 	cursor: pointer;
 	margin-right: 4px;
 	padding: 0px 4px 2px;
-	border-radius: 4px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .settings-editor > .settings-header > .settings-header-controls .settings-target-container {
@@ -225,6 +225,10 @@
 	display: none !important;
 }
 
+.settings-editor > .settings-body .settings-tree-container .settings-row-inner-container {
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
+}
+
 .settings-editor > .settings-body .settings-tree-container .monaco-list-row.focused .settings-row-inner-container {
 	background-color: var(--vscode-settings-focusedRowBackground);
 }
@@ -289,7 +293,8 @@
 	pointer-events: none;
 	z-index: 10;
 	position: absolute;
-	box-shadow: var(--vscode-shadow-sm);
+	box-sizing: border-box;
+	border-inline-end: 1px solid var(--vscode-settings-sashBorder, transparent);
 }
 
 .settings-editor > .settings-body .settings-toc-container .monaco-list {
@@ -307,6 +312,10 @@
 
 .settings-editor > .settings-body .settings-toc-container .monaco-list-row .monaco-tl-contents {
 	display: flex;
+}
+
+.settings-editor > .settings-body .settings-toc-container .monaco-list-row {
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .settings-editor > .settings-body .settings-toc-container .monaco-list-row .settings-toc-entry {
@@ -393,6 +402,7 @@
 .settings-editor > .settings-body .settings-tree-container .settings-group-title-label,
 .settings-editor > .settings-body .settings-tree-container .setting-item-contents {
 	outline-offset: -1px;
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 }
 
 .settings-editor > .settings-body .settings-tree-container .setting-item-contents {

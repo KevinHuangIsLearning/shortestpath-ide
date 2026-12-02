@@ -5,7 +5,7 @@
 
 .suggest-input-container {
 	padding: 2px 6px;
-	border-radius: 4px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .suggest-input-container .monaco-editor-background,

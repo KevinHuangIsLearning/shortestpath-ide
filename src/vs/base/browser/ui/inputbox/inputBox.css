@@ -8,7 +8,7 @@
 	display: block;
 	padding: 0;
 	box-sizing:	border-box;
-	border-radius: 4px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 
 	/* Customizable */
 	font-size: inherit;

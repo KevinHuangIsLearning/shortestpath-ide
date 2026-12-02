@@ -27,7 +27,7 @@
 	left: 0;
 	width: 16px;
 	height: 100%;
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 	color: inherit;
 	box-sizing: border-box;
 	background-position: center center;

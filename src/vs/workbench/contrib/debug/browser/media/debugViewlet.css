@@ -37,7 +37,7 @@
 }
 
 .monaco-workbench.mac .part > .title > .title-actions .start-debug-action-item {
-	border-radius: 5px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 }
 
 .monaco-workbench .part > .title > .title-actions .start-debug-action-item .codicon {
