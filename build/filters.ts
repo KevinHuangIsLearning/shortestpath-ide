@@ -244,6 +244,7 @@ export const copyrightFilter = Object.freeze<string[]>([
 	// These inherited CPH files have no upstream copyright header.
 	'!extensions/shortestpath.judger/src/extension.ts',
 	'!extensions/shortestpath.judger/src/companion.ts',
+	'!extensions/shortestpath.judger/src/webview/frontend/ImportCases.tsx',
 	'!extensions/shortestpath.judger/src/webview/editorChange.ts',
 	'!extensions/shortestpath.judger/src/preferences.ts',
 	'!extensions/shortestpath.judger/src/types.ts',

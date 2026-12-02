@@ -36,7 +36,7 @@ export const excludedForOIDistribution = new Set([
 	'docker', 'emmet', 'extension-editing', 'fsharp', 'git', 'git-base', 'github', 'github-authentication', 'go', 'groovy', 'grunt', 'gulp',
 	'handlebars', 'hlsl', 'html', 'html-language-features', 'ini', 'ipynb', 'jake', 'java', 'javascript',
 	'julia', 'less', 'lua', 'media-preview', 'merge-conflict', 'microsoft-authentication', 'node_modules', 'notebook-renderers', 'npm',
-	'objective-c', 'perl', 'php', 'php-language-features', 'powershell', 'pug', 'r', 'razor',
+	'objective-c', 'perl', 'php', 'php-language-features', 'powershell', 'pug', 'quboliu.flintmark', 'r', 'razor',
 	'references-view', 'restructuredtext', 'ruby', 'rust', 'scss', 'search-result', 'shaderlab', 'simple-browser', 'sql', 'swift',
 	'terminal-suggest', 'tunnel-forwarding', 'typescript-basics', 'typescript-language-features', 'vb', 'vscode-api-tests',
 	'vscode-colorize-perf-tests', 'vscode-colorize-tests', 'vscode-test-resolver', 'xml',
@@ -57,7 +57,6 @@ export const prebuiltOIDistributionExtensions = new Set([
 	'jeff-hykin.better-cpp-syntax',
 	'llvm-vs-code-extensions.vscode-clangd',
 	'mathematic.pdf',
-	'quboliu.flintmark',
 ]);
 
 function minifyExtensionResources(input: Stream): Stream {
