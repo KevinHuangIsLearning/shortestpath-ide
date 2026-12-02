@@ -14,7 +14,7 @@ function run(name: string, url: string, values: Record<string, string>, globals:
 	const source = fs.readFileSync(path.resolve(__dirname, '../../static/userscripts', `${name}.user.js`), 'utf8');
 	vm.runInNewContext(userScriptBootstrap(parseUserScript(source), { code, ...values }, 'status'), {
 		window, URL, location: new URL(url), Date, setTimeout,
-		sessionStorage: { getItem: () => null, setItem: () => {} }, ...globals,
+		sessionStorage: { getItem: () => null, setItem: () => { } }, ...globals,
 	});
 	return window;
 }
@@ -22,7 +22,7 @@ class Control {
 	private currentValue = '';
 	disabled = false;
 	options: { value: string }[] = [];
-	onChange: () => void = () => {};
+	onChange: () => void = () => { };
 	get value() { return this.currentValue; }
 	set value(value: string) { this.currentValue = value; }
 	dispatchEvent() { this.onChange(); }
@@ -38,12 +38,14 @@ describe('submission editor and form state', () => {
 		let aceValue = 'draft';
 		const submitted: string[] = [];
 		const window = run('atcoder', 'https://atcoder.jp/contests/abc001/submit', { autoSubmit }, {
-			HTMLTextAreaElement: Control, HTMLInputElement: Control, Event: class {},
-			document: { querySelector: (selector: string) => {
-				if (selector === '#plain-textarea') { return textarea; }
-				if (selector === '#submit') { return { click: () => submitted.push(aceValue, textarea.value) }; }
-				return null;
-			} },
+			HTMLTextAreaElement: Control, HTMLInputElement: Control, Event: class { },
+			document: {
+				querySelector: (selector: string) => {
+					if (selector === '#plain-textarea') { return textarea; }
+					if (selector === '#submit') { return { click: () => submitted.push(aceValue, textarea.value) }; }
+					return null;
+				}
+			},
 		});
 		window.jQuery = () => ({ data: () => Date.now() >= 500 ? { setValue: (value: string) => { aceValue = value; } } : undefined });
 		await jest.advanceTimersByTimeAsync(700);
@@ -75,16 +77,18 @@ describe('submission editor and form state', () => {
 		const window = run('hydro', 'https://hydro.ac/p/1/submit', {
 			languageValue: layout === 'default' ? '' : layout === 'only-main' ? 'cpp.17' : 'cpp.20', autoSubmit: 'true',
 		}, {
-			HTMLTextAreaElement: Control, HTMLInputElement: Control, HTMLSelectElement: Control, Event: class {},
-			document: { querySelector: (selector: string) => {
-				if (selector === '#codelang-selector') {
-					return Date.now() >= 100 ? { querySelector: () => selectors[0], querySelectorAll: () => selectors } : null;
+			HTMLTextAreaElement: Control, HTMLInputElement: Control, HTMLSelectElement: Control, Event: class { },
+			document: {
+				querySelector: (selector: string) => {
+					if (selector === '#codelang-selector') {
+						return Date.now() >= 100 ? { querySelector: () => selectors[0], querySelectorAll: () => selectors } : null;
+					}
+					if (selector === 'select[name="lang"]') { return hidden; }
+					if (selector === 'textarea[name="code"]') { return textarea; }
+					if (selector === 'input[type="submit"]') { return { click: () => submitted.push(hidden.value, textarea.value) }; }
+					return null;
 				}
-				if (selector === 'select[name="lang"]') { return hidden; }
-				if (selector === 'textarea[name="code"]') { return textarea; }
-				if (selector === 'input[type="submit"]') { return { click: () => submitted.push(hidden.value, textarea.value) }; }
-				return null;
-			} },
+			},
 		});
 		await jest.advanceTimersByTimeAsync(1000);
 		expect({ status: window.status, submitted }).toEqual({
@@ -98,13 +102,15 @@ describe('submission editor and form state', () => {
 		const clicks: number[] = [];
 		let filled = '';
 		const window = run('vjudge', 'https://vjudge.net/problem/POJ-1000', {}, {
-			document: { querySelector: (selector: string) => {
-				if (selector === '#btn-submit') { return { click: () => clicks.push(Date.now()) }; }
-				if (selector === '#submitModal .CodeMirror' && clicks.length >= 3 && Date.now() >= 2300) {
-					return { CodeMirror: { setValue: (value: string) => { filled = value; }, save: () => {} } };
+			document: {
+				querySelector: (selector: string) => {
+					if (selector === '#btn-submit') { return { click: () => clicks.push(Date.now()) }; }
+					if (selector === '#submitModal .CodeMirror' && clicks.length >= 3 && Date.now() >= 2300) {
+						return { CodeMirror: { setValue: (value: string) => { filled = value; }, save: () => { } } };
+					}
+					return null;
 				}
-				return null;
-			} },
+			},
 		});
 		await jest.advanceTimersByTimeAsync(5000);
 		expect({ status: window.status, clicks, filled }).toEqual({ status: { state: 'done' }, clicks: [0, 1000, 2000], filled: code });
@@ -117,17 +123,21 @@ describe('submission editor and form state', () => {
 		let source = '';
 		const submitted: string[] = [];
 		const window = run('vjudge', 'https://vjudge.net/problem/POJ-1000', { autoSubmit: 'true' }, {
-			document: { querySelector: (selector: string) => {
-				if (selector === '#submitModal input[name="submitterType"]:checked') { return { value: method }; }
-				if (selector === '#btn-submit') { return { click: () => {} }; }
-				if (selector === '#submitModal .CodeMirror') {
-					return Date.now() >= 300 ? { CodeMirror: {
-						setValue: (value: string) => { model = value; }, save: () => { source = model; },
-					} } : null;
+			document: {
+				querySelector: (selector: string) => {
+					if (selector === '#submitModal input[name="submitterType"]:checked') { return { value: method }; }
+					if (selector === '#btn-submit') { return { click: () => { } }; }
+					if (selector === '#submitModal .CodeMirror') {
+						return Date.now() >= 300 ? {
+							CodeMirror: {
+								setValue: (value: string) => { model = value; }, save: () => { source = model; },
+							}
+						} : null;
+					}
+					if (selector === '#submitModal #btn-submit') { return { click: () => submitted.push(source) }; }
+					return null;
 				}
-				if (selector === '#submitModal #btn-submit') { return { click: () => submitted.push(source) }; }
-				return null;
-			} },
+			},
 		});
 		await jest.advanceTimersByTimeAsync(500);
 		expect({ status: window.status, submitted }).toEqual(method === '2' ? {

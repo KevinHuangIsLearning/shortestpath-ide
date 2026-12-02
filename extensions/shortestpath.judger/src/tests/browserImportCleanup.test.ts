@@ -37,15 +37,15 @@ test.each([false, true])('migration uses original world and releases session/lis
 	const session = {
 		onDidReceiveMessage: (listener: (message: object) => void) => { listeners.add(listener); return { dispose: () => listeners.delete(listener) }; },
 		onDidClose: (listener: () => void) => { closedListeners.add(listener); return { dispose: () => closedListeners.delete(listener) }; },
-		close: jest.fn(async () => {}),
+		close: jest.fn(async () => { }),
 		async sendMessage(raw: unknown) {
 			const message = raw as { id: number; method: string; sessionId?: string; params: object };
 			methods.push(message.method);
 			if (message.method === 'Page.createIsolatedWorld') { expect(message.params).toEqual({ frameId: 'main', worldName: 'shortestpath-import-button' }); }
 			const result = message.method === 'Target.getTargets' ? { targetInfos: [{ type: 'page', targetId: 'page' }] }
 				: message.method === 'Target.attachToTarget' ? { sessionId: 'attached' }
-				: message.method === 'Page.getFrameTree' ? { frameTree: { frame: { id: 'main' } } }
-				: message.method === 'Page.createIsolatedWorld' ? { executionContextId: 42 } : {};
+					: message.method === 'Page.getFrameTree' ? { frameTree: { frame: { id: 'main' } } }
+						: message.method === 'Page.createIsolatedWorld' ? { executionContextId: 42 } : {};
 			for (const listener of listeners) { listener({ id: message.id, sessionId: message.sessionId, ...(fail && message.method === 'Runtime.evaluate' ? { error: { message: 'navigation' } } : { result }) }); }
 		},
 	};
@@ -62,9 +62,10 @@ test.each([false, true])('migration uses original world and releases session/lis
 test('migration leaves inactive restored tabs suspended and cleans them when selected', async () => {
 	const foreground = { id: 'foreground', startCDPSession: jest.fn(async () => { throw new Error('test session unavailable'); }) };
 	const background = { id: 'background', startCDPSession: jest.fn(async () => { throw new Error('test session unavailable'); }) };
-	let selected: (tab: vscode.BrowserTab | undefined) => void = () => {};
-	const window = { browserTabs: [foreground, background], activeBrowserTab: foreground,
-		onDidChangeActiveBrowserTab: (callback: typeof selected) => { selected = callback; return { dispose() {} }; }
+	let selected: (tab: vscode.BrowserTab | undefined) => void = () => { };
+	const window = {
+		browserTabs: [foreground, background], activeBrowserTab: foreground,
+		onDidChangeActiveBrowserTab: (callback: typeof selected) => { selected = callback; return { dispose() { } }; }
 	};
 	Object.assign(vscode.window, window);
 	registerBrowserImportCleanup({ subscriptions: [] } as unknown as vscode.ExtensionContext);

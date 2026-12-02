@@ -17,7 +17,7 @@
  *   - type comes from one size token (--judger-font-size, the host UI font
  *     size); every other size is a ratio of it
  *   - radii come from the house scale: 3px controls, 7px cards
- *   - transitions are 120ms ease
+ *   - brief control feedback and transient surfaces use the shared timing
  *   - a plain button is a filled secondary button; only the run-all split is
  *     accent-filled, because only one thing on screen may be the primary action
  *   - status is always colour *plus* text or an icon, never colour alone
@@ -149,7 +149,7 @@ code {
 	min-height: var(--judger-control-height);
 	padding: 0 10px;
 	border: 0;
-	border-radius: var(--judger-radius-control);
+	border-radius: var(--judger-radius-pill);
 	background: var(--judger-btn-bg);
 	color: var(--judger-btn-fg);
 	font: inherit;
@@ -397,6 +397,7 @@ textarea::placeholder {
 	border-right-color: transparent;
 	border-radius: 50%;
 	animation: judger-spin 0.8s linear infinite;
+	animation-play-state: var(--judger-loop-state);
 }
 
 @keyframes judger-spin {
@@ -637,7 +638,7 @@ textarea::placeholder {
 
 /*
  * Each testcase is a card, the same shape the problem panel gives a sample:
- * widget background, one hairline border, 7px radius. The verdict is repeated
+ * widget background and a hairline border. The verdict is repeated
  * on the leading edge as an inset stripe (the problem panel does the same for
  * its connection status) so a long list stays scannable.
  */
@@ -912,6 +913,12 @@ textarea::placeholder {
 	color: var(--judger-fg);
 }
 
+.clipboard.copy-success,
+.btn.copy-success {
+	color: var(--judger-pass);
+	border-color: var(--judger-pass);
+}
+
 .truncation-note {
 	display: block;
 	margin-top: 2px;
@@ -971,13 +978,13 @@ textarea::placeholder {
 
 .diff-token-extra {
 	padding: 0 2px;
-	border-radius: 3px;
+	border-radius: var(--judger-radius-compact);
 	background: var(--vscode-diffEditor-insertedTextBackground);
 }
 
 .diff-token-missing {
 	padding: 0 2px;
-	border-radius: 3px;
+	border-radius: var(--judger-radius-compact);
 	background: var(--vscode-diffEditor-removedTextBackground);
 	text-decoration: line-through;
 }
@@ -1075,6 +1082,7 @@ textarea::placeholder {
 .task-spinner .codicon,
 .stress-spinner .codicon {
 	animation: judger-spin 1.2s linear infinite;
+	animation-play-state: var(--judger-loop-state);
 }
 
 .judge-status .stress-progress-track {
@@ -1223,7 +1231,7 @@ textarea::placeholder {
 .split-btn .main-btn {
 	flex: 1 1 auto;
 	min-width: 0;
-	border-radius: var(--judger-radius-control) 0 0 var(--judger-radius-control);
+	border-radius: var(--judger-radius-pill) 0 0 var(--judger-radius-pill);
 	font-weight: 600;
 }
 
@@ -1231,7 +1239,7 @@ textarea::placeholder {
 	padding: 0 6px;
 	border-left: 1px solid
 		color-mix(in srgb, var(--judger-accent-fg) 22%, transparent);
-	border-radius: 0 var(--judger-radius-control) var(--judger-radius-control) 0;
+	border-radius: 0 var(--judger-radius-pill) var(--judger-radius-pill) 0;
 }
 
 .split-btn .action-text {
@@ -1289,11 +1297,12 @@ textarea::placeholder {
 .submit-progress::after {
 	content: '';
 	position: absolute;
+	left: 0;
 	top: 0;
 	bottom: 0;
 	width: 40%;
 	background: var(--judger-accent);
-	animation: judger-indeterminate 1.2s ease-in-out infinite;
+	animation: var(--judger-progress-animation) 1.2s ease-in-out infinite;
 }
 
 @keyframes judger-indeterminate {
@@ -1334,7 +1343,7 @@ textarea::placeholder {
 	max-width: calc(100% - var(--judger-space-4));
 	padding: var(--judger-space-1);
 	border: 1px solid var(--vscode-menu-border, var(--judger-border-strong));
-	border-radius: var(--judger-radius-card);
+	border-radius: var(--judger-radius-float);
 	background: var(--vscode-menu-background, var(--judger-surface));
 	box-shadow: var(--judger-shadow);
 }
@@ -1343,6 +1352,7 @@ textarea::placeholder {
 .menu .btn {
 	justify-content: flex-start;
 	min-height: var(--judger-control-height);
+	border-radius: var(--judger-radius-control);
 	background: transparent;
 	color: var(--vscode-menu-foreground, var(--judger-fg));
 	text-align: left;
@@ -1371,6 +1381,12 @@ textarea::placeholder {
 	position: absolute;
 	top: calc(100% - var(--judger-space-1));
 	right: var(--judger-space-2);
+	min-width: min(190px, calc(100% - var(--judger-space-4)));
+}
+
+.aux-menu .btn {
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 
 /*
@@ -1409,7 +1425,7 @@ textarea::placeholder {
 	padding: var(--judger-space-2);
 	border: 1px solid
 		var(--vscode-editorHoverWidget-border, var(--judger-border-strong));
-	border-radius: var(--judger-radius-control);
+	border-radius: var(--judger-radius-float);
 	background: var(
 		--vscode-editorHoverWidget-background,
 		var(--judger-surface)
@@ -1438,28 +1454,28 @@ textarea::placeholder {
 	padding: 9px 14px;
 	border: 1px solid
 		var(--vscode-notifications-border, var(--judger-border-strong));
-	border-radius: var(--judger-radius-card);
+	border-radius: var(--judger-radius-float);
 	background: var(
 		--vscode-notifications-background,
 		var(--judger-surface)
 	);
-	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+	box-shadow: var(--judger-shadow);
 	color: var(--vscode-notifications-foreground, var(--judger-fg));
 	font-size: var(--judger-font-size-sm);
 	line-height: 1.5;
 	transform: translateX(-50%);
-	animation: judger-notice-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+	animation: judger-notice-enter var(--judger-transient-motion) var(--judger-ease) both;
 	pointer-events: none;
 }
 
 @keyframes judger-notice-enter {
 	from {
 		opacity: 0;
-		transform: translate(-50%, 8px) scale(0.97);
+		transform: translate(-50%, 4px);
 	}
 	to {
 		opacity: 1;
-		transform: translate(-50%, 0) scale(1);
+		transform: translate(-50%, 0);
 	}
 }
 
@@ -1806,6 +1822,7 @@ textarea::placeholder {
 }
 
 .mouse-emoji {
+	display: var(--judger-companion-particles);
 	position: absolute;
 	bottom: 0;
 	font-size: 16px;
@@ -1814,6 +1831,7 @@ textarea::placeholder {
 }
 
 .floating-heart {
+	display: var(--judger-companion-particles);
 	position: absolute;
 	bottom: 20px;
 	font-size: 14px;
@@ -1831,6 +1849,7 @@ textarea::placeholder {
 
 .cat-bounce.bounce-walk {
 	animation: judger-cat-walk 0.5s ease-in-out infinite;
+	animation-play-state: var(--judger-loop-state);
 }
 
 @keyframes judger-cat-walk {
@@ -1910,19 +1929,22 @@ textarea::placeholder {
 
 /* ------------------------------------------------------ reduced motion -- */
 
+body.vscode-reduce-motion .cat-emoji {
+	left: 50% !important;
+	transition: none !important;
+}
+
+body.vscode-reduce-motion .cat-flip {
+	transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-	:root {
-		--judger-motion: 0ms;
+	.cat-emoji {
+		left: 50% !important;
+		transition: none !important;
 	}
 
-	.notification,
-	.loader,
-	.submit-progress::after,
-	.cat-emoji,
-	.mouse-emoji,
-	.floating-heart,
-	.cat-bounce {
-		animation: none !important;
+	.cat-flip {
 		transition: none !important;
 	}
 }
@@ -2057,30 +2079,54 @@ textarea::placeholder {
 	padding: 0 3px;
 }
 
-.output-diff-preview-line {
-	display: grid;
-	grid-template-columns: 2em minmax(0, 1fr) minmax(0, 1fr);
-	gap: var(--judger-space-1);
-	font-family: var(--judger-mono);
-	font-size: var(--judger-font-size-xs);
+.output-diff-preview {
+	min-width: 0;
 }
 
-.output-diff-preview-line pre {
-	margin: 0;
-	padding: 0;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	max-height: 4em;
+.output-diff-lines {
+	border: 1px solid var(--judger-border);
+	background: var(--judger-code-bg);
 	overflow: auto;
 }
 
-.output-diff-preview-line:not(.diff-match) pre:first-of-type {
-	color: var(--judger-fail);
+.output-diff-line {
+	display: grid;
+	grid-template-columns: 3em 1.5em minmax(0, 1fr);
+	font-family: var(--judger-mono);
+	font-size: var(--judger-font-size-xs);
+	line-height: 1.5;
 }
 
-.output-diff-preview-line:not(.diff-match) pre:last-of-type {
-	color: var(--judger-text-link);
+.output-diff-line-number {
+	padding-inline: 4px;
+	color: var(--judger-fg-muted);
+	text-align: right;
+	user-select: none;
 }
+
+.output-diff-sign {
+	text-align: center;
+	user-select: none;
+}
+
+.output-diff-line pre {
+	margin: 0;
+	padding: 0;
+	background: transparent;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.output-diff-line.diff-removed {
+	background: var(--vscode-diffEditor-removedLineBackground, rgba(248, 81, 73, 0.18));
+}
+
+.output-diff-line.diff-added {
+	background: var(--vscode-diffEditor-insertedLineBackground, rgba(46, 160, 67, 0.18));
+}
+
+.diff-removed .output-diff-sign { color: var(--judger-fail); }
+.diff-added .output-diff-sign { color: var(--judger-pass); }
 
 /* Confirmation keeps its warning fill while the pointer stays on Submit. */
 .btn.btn-yellow,
@@ -2088,3 +2134,38 @@ textarea::placeholder {
 	background: var(--vscode-statusBarItem-warningBackground, var(--judger-warn));
 	color: var(--vscode-statusBarItem-warningForeground, #000000);
 }
+/* The problem page scrolls its samples; sidebar layout and filters stay outside it. */
+html.judger-embedded,
+.judger-embedded body,
+.judger-embedded #app,
+.judger-embedded .ui {
+	height: auto;
+	overflow: visible;
+}
+.judger-embedded .results {
+	overflow: visible;
+	padding: 0;
+}
+.judger-embedded .judger-shell:has(> .page) { min-height: 480px; }
+.judger-embedded .judger-shell:has(.sample-judge-menu) { min-height: 340px; }
+.judger-embedded .protected-reader { position: relative; min-height: 1.5em; user-select: none; overflow: hidden; }
+.judger-embedded .protected-reader-stage { display: flow-root; }
+.judger-embedded .protected-reader-stage .katex-mathml { display: none; }
+.sample-judge-toolbar {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 12px 0;
+}
+.sample-judge-toolbar h2 { margin: 0; font-size: 1.5em; font-weight: 600; }
+.sample-judge-actions { display: flex; align-items: center; gap: 4px; }
+.sample-judge-actions .sample-run-all { gap: 6px; font-weight: 600; }
+.sample-judge-menu { position: absolute; right: 0; top: 100%; z-index: 20; }
+.stdio-notice { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); border-left: 2px solid var(--vscode-editorInfo-foreground); font-size: 12px; }
+.stdio-notice .codicon { flex: none; margin-top: 1px; color: var(--vscode-editorInfo-foreground); }
+.judger-embedded .sample-explanation { padding: 12px; border-top: 1px solid var(--judger-border); user-select: text; }
+.judger-embedded .sample-explanation img { max-width: 100%; }
+.judger-embedded .sample-explanation > :first-child { margin-top: 0; }
+.judger-embedded .sample-explanation > :last-child { margin-bottom: 0; }

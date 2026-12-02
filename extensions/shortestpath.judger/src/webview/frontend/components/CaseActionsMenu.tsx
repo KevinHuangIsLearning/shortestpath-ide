@@ -16,17 +16,18 @@ import { CaseAction, CaseMode } from '../../../types';
 
 /** What the menu needs to know about the testcase it belongs to. */
 export type CaseMenuState = {
-    disabled: boolean;
-    hasResult: boolean;
-    inputIsFile: boolean;
-    outputIsFile: boolean;
+	readonlyData?: boolean;
+	disabled: boolean;
+	hasResult: boolean;
+	inputIsFile: boolean;
+	outputIsFile: boolean;
 };
 
 const MODES: { mode: CaseMode; key: string; icon: string }[] = [
-    { mode: 'choose', key: 'caseModeChoose', icon: 'folder-opened' },
-    { mode: 'toggle', key: 'caseModeToggle', icon: 'file-media' },
-    { mode: 'open', key: 'caseModeOpen', icon: 'go-to-file' },
-    { mode: 'empty', key: 'caseModeEmpty', icon: 'clear-all' },
+	{ mode: 'choose', key: 'caseModeChoose', icon: 'folder-opened' },
+	{ mode: 'toggle', key: 'caseModeToggle', icon: 'file-media' },
+	{ mode: 'open', key: 'caseModeOpen', icon: 'go-to-file' },
+	{ mode: 'empty', key: 'caseModeEmpty', icon: 'clear-all' },
 ];
 
 /**
@@ -39,127 +40,127 @@ const MODES: { mode: CaseMode; key: string; icon: string }[] = [
  * a narrow side bar.
  */
 export default function CaseActionsMenu(props: {
-    anchor: MenuAnchor;
-    state: CaseMenuState;
-    onAction: (action: CaseAction, mode?: CaseMode) => void;
-    onClose: () => void;
+	anchor: MenuAnchor;
+	state: CaseMenuState;
+	onAction: (action: CaseAction, mode?: CaseMode) => void;
+	onClose: () => void;
 }) {
-    const [armed, setArmed] = useState(false);
-    const [field, setField] = useState<'input' | 'output' | null>(null);
-    useMenuDismiss(props.onClose, '[data-case-menu-anchor]');
+	const [armed, setArmed] = useState(false);
+	const [field, setField] = useState<'input' | 'output' | null>(null);
+	useMenuDismiss(props.onClose, '[data-case-menu-anchor]');
 
-    const run = (action: CaseAction, mode?: CaseMode) => {
-        props.onAction(action, mode);
-        props.onClose();
-    };
+	const run = (action: CaseAction, mode?: CaseMode) => {
+		props.onAction(action, mode);
+		props.onClose();
+	};
 
-    const row = (key: string, icon: string, onClick: () => void, className = '') => (
-        <button
-            type="button"
-            className={`btn btn-block ${className}`}
-            onClick={onClick}
-        >
-            <i className={`codicon codicon-${icon}`} aria-hidden="true"></i>{' '}
-            {t(key)}
-        </button>
-    );
+	const row = (key: string, icon: string, onClick: () => void, className = '') => (
+		<button
+			type="button"
+			className={`btn btn-block ${className}`}
+			onClick={onClick}
+		>
+			<i className={`codicon codicon-${icon}`} aria-hidden="true"></i>{' '}
+			{t(key)}
+		</button>
+	);
 
-    // Anchored to the button, opening upwards when the row sits in the lower half
-    // of the panel. The height is capped at the room actually left on that side,
-    // so a menu opened from the last visible row scrolls instead of running off
-    // the edge.
-    const style: React.CSSProperties = caseMenuLayout(props.anchor, window.innerWidth, window.innerHeight);
-    // The saved anchor becomes stale when the viewport or testcase list moves.
-    useEffect(() => {
-        const close = (event: Event) => {
-            if (event.type === 'scroll' && event.target instanceof Element && event.target.closest('.case-menu')) { return; }
-            props.onClose();
-        };
-        window.addEventListener('resize', close);
-        window.addEventListener('scroll', close, true);
-        return () => {
-            window.removeEventListener('resize', close);
-            window.removeEventListener('scroll', close, true);
-        };
-    }, [props.onClose]);
+	// Anchored to the button, opening upwards when the row sits in the lower half
+	// of the panel. The height is capped at the room actually left on that side,
+	// so a menu opened from the last visible row scrolls instead of running off
+	// the edge.
+	const style: React.CSSProperties = caseMenuLayout(props.anchor, window.innerWidth, window.innerHeight);
+	// The saved anchor becomes stale when the viewport or testcase list moves.
+	useEffect(() => {
+		const close = (event: Event) => {
+			if (event.type === 'scroll' && event.target instanceof Element && event.target.closest('.case-menu')) { return; }
+			props.onClose();
+		};
+		window.addEventListener('resize', close);
+		window.addEventListener('scroll', close, true);
+		return () => {
+			window.removeEventListener('resize', close);
+			window.removeEventListener('scroll', close, true);
+		};
+	}, [props.onClose]);
 
-    const fileField = field === 'input' ? props.state.inputIsFile : props.state.outputIsFile;
+	const fileField = field === 'input' ? props.state.inputIsFile : props.state.outputIsFile;
 
-    return (
-        <div
-            className="menu case-menu"
-            role="menu"
-            aria-label={t('testcaseActions')}
-            style={style}
-        >
-            {field === null ? (
-                <>
-                    {row(
-                        props.state.disabled ? 'caseActionEnable' : 'caseActionDisable',
-                        props.state.disabled ? 'check' : 'circle-slash',
-                        () => run('disable'),
-                        'btn-black',
-                    )}
-                    {row('caseActionUp', 'arrow-up', () => run('up'), 'btn-black')}
-                    {row('caseActionDown', 'arrow-down', () => run('down'), 'btn-black')}
-                    {row('caseActionClear', 'clear-all', () => run('clear'), 'btn-black')}
-                    {row(
-                        'caseActionInput',
-                        'chevron-right',
-                        () => setField('input'),
-                        'btn-black',
-                    )}
-                    {row(
-                        'caseActionOutput',
-                        'chevron-right',
-                        () => setField('output'),
-                        'btn-black',
-                    )}
-                    {props.state.hasResult && (
-                        <>
-                            {row('caseActionCompare', 'diff', () => run('compare'), 'btn-black')}
-                            {row('caseActionAnswer', 'check', () => run('answer'), 'btn-black')}
-                        </>
-                    )}
-                    <button
-                        type="button"
-                        className={`btn btn-block ${armed ? 'btn-red' : 'btn-black'}`}
-                        onClick={() => (armed ? run('delete') : setArmed(true))}
-                    >
-                        {armed ? (
-                            t('confirm')
-                        ) : (
-                            <>
-                                <i
-                                    className="codicon codicon-trash"
-                                    aria-hidden="true"
-                                ></i>{' '}
-                                {t('caseActionDelete')}
-                            </>
-                        )}
-                    </button>
-                </>
-            ) : (
-                <>
-                    {row(
-                        field === 'input' ? 'caseActionInput' : 'caseActionOutput',
-                        'chevron-left',
-                        () => setField(null),
-                        'btn-black',
-                    )}
-                    {MODES.map(({ mode, key, icon }) => (
-                        <button
-                            key={mode}
-                            type="button"
-                            className="btn btn-black btn-block"
-                            onClick={() => run(field, mode)}
-                        >
-                            <i className={`codicon codicon-${icon}`} aria-hidden="true"></i>{' '}
-                            {t(mode === 'toggle' && fileField ? 'caseModeInline' : key)}
-                        </button>
-                    ))}
-                </>
-            )}
-        </div>
-    );
+	return (
+		<div
+			className="menu case-menu"
+			role="menu"
+			aria-label={t('testcaseActions')}
+			style={style}
+		>
+			{field === null ? (
+				<>
+					{!props.state.readonlyData && row(
+						props.state.disabled ? 'caseActionEnable' : 'caseActionDisable',
+						props.state.disabled ? 'check' : 'circle-slash',
+						() => run('disable'),
+						'btn-black',
+					)}
+					{!props.state.readonlyData && row('caseActionUp', 'arrow-up', () => run('up'), 'btn-black')}
+					{!props.state.readonlyData && row('caseActionDown', 'arrow-down', () => run('down'), 'btn-black')}
+					{row('caseActionClear', 'clear-all', () => run('clear'), 'btn-black')}
+					{!props.state.readonlyData && row(
+						'caseActionInput',
+						'chevron-right',
+						() => setField('input'),
+						'btn-black',
+					)}
+					{!props.state.readonlyData && row(
+						'caseActionOutput',
+						'chevron-right',
+						() => setField('output'),
+						'btn-black',
+					)}
+					{props.state.hasResult && (
+						<>
+							{row('caseActionCompare', 'diff', () => run('compare'), 'btn-black')}
+							{!props.state.readonlyData && row('caseActionAnswer', 'check', () => run('answer'), 'btn-black')}
+						</>
+					)}
+					{!props.state.readonlyData && <button
+						type="button"
+						className={`btn btn-block ${armed ? 'btn-red' : 'btn-black'}`}
+						onClick={() => (armed ? run('delete') : setArmed(true))}
+					>
+						{armed ? (
+							t('confirm')
+						) : (
+							<>
+								<i
+									className="codicon codicon-trash"
+									aria-hidden="true"
+								></i>{' '}
+								{t('caseActionDelete')}
+							</>
+						)}
+					</button>}
+				</>
+			) : (
+				<>
+					{row(
+						field === 'input' ? 'caseActionInput' : 'caseActionOutput',
+						'chevron-left',
+						() => setField(null),
+						'btn-black',
+					)}
+					{MODES.map(({ mode, key, icon }) => (
+						<button
+							key={mode}
+							type="button"
+							className="btn btn-black btn-block"
+							onClick={() => run(field, mode)}
+						>
+							<i className={`codicon codicon-${icon}`} aria-hidden="true"></i>{' '}
+							{t(mode === 'toggle' && fileField ? 'caseModeInline' : key)}
+						</button>
+					))}
+				</>
+			)}
+		</div>
+	);
 }

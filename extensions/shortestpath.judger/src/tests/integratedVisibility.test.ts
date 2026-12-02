@@ -3,7 +3,7 @@
  *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-jest.mock('vscode', () => ({ workspace: { fs: { stat: jest.fn(async () => ({})) } }, Uri: { file: (file: string) => ({ toString: () => `file://${file}` }) }, commands: { executeCommand: jest.fn(), registerCommand: jest.fn(() => ({ dispose() {} })) }, window: { tabGroups: { activeTabGroup: { activeTab: undefined }, all: [] } } }), { virtual: true });
+jest.mock('vscode', () => ({ workspace: { fs: { stat: jest.fn(async () => ({})) } }, Uri: { file: (file: string) => ({ toString: () => `file://${file}` }) }, commands: { executeCommand: jest.fn(), registerCommand: jest.fn(() => ({ dispose() { } })) }, window: { tabGroups: { activeTabGroup: { activeTab: undefined }, all: [] } } }), { virtual: true });
 jest.mock('../extension', () => ({ getJudgeViewProvider: jest.fn(), updateJudgeVisibility: jest.fn() }));
 jest.mock('../parser', () => ({ getProblem: jest.fn(), saveProblem: jest.fn() }));
 jest.mock('../utils', () => ({ getProblemForDocument: jest.fn() }));
@@ -73,7 +73,7 @@ describe('integrated tests editor visibility', () => {
 	});
 	test('native button opens an empty companion before a local problem has a URL', async () => {
 		(getProblem as jest.Mock).mockReturnValue(undefined);
-		registerProblemBrowser({ subscriptions: [] } as unknown as vscode.ExtensionContext, () => {});
+		registerProblemBrowser({ subscriptions: [] } as unknown as vscode.ExtensionContext, () => { });
 		const callback = (vscode.commands.registerCommand as jest.Mock).mock.calls.find(([command]) => command === 'judger.openProblemBrowser')![1];
 		await callback('/local.cpp');
 		expect(vscode.commands.executeCommand).toHaveBeenCalledWith('workbench.action.browser.open', {
@@ -82,7 +82,8 @@ describe('integrated tests editor visibility', () => {
 	});
 	test.each([true, false])('reopening uses the edited address exactly (local=%s)', async local => {
 		(getVjudgeOpenInBrowser as jest.Mock).mockReturnValue(true);
-		await openProblemBrowser({ name: 'A', srcPath: '/edited.cpp', local,
+		await openProblemBrowser({
+			name: 'A', srcPath: '/edited.cpp', local,
 			url: local ? '/edited.cpp' : 'https://example.com/original', browserProblemUrl: 'https://example.org/edited?lang=zh#statement',
 		} as Problem);
 		expect(vscode.commands.executeCommand).toHaveBeenCalledWith('workbench.action.browser.open', {

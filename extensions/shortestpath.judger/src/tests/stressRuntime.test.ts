@@ -2,12 +2,13 @@
  * Copyright (c) 2026 ShortestPath IDE contributors. Licensed under GPL-3.0-or-later.
  *--------------------------------------------------------------------------------------------*/
 import fs from 'fs';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawnSync } from 'child_process';
 jest.mock('vscode', () => ({
 	Uri: { file: (fsPath: string) => ({ fsPath }) },
-	workspace: { workspaceFolders: [], getConfiguration: (section: string) => ({ get: (key: string, fallback: unknown) => section === 'judger.execution' && key === 'redirectStdio' ? true : fallback }), openTextDocument: async () => ({ save: async () => true }) },
+	workspace: { workspaceFolders: [], getConfiguration: () => ({ get: (_key: string, fallback: unknown) => fallback }), openTextDocument: async () => ({ save: async () => true }) },
 	window: { showErrorMessage: jest.fn() },
 }), { virtual: true });
 jest.mock('../utils', () => ({ getLanguage: (file: string) => file.endsWith('.js') ? ({ name: 'js', compiler: process.execPath, args: [], skipCompile: true }) : ({ name: 'cpp', compiler: 'c++', args: [], skipCompile: false }), ocHide: jest.fn(), ocShow: jest.fn(), ocWrite: jest.fn() }));
@@ -37,20 +38,20 @@ const hasCompiler = spawnSync('c++', ['--version']).status === 0;
 }, 30000);
 
 test('stress uses the configured output allowance above the obsolete 4 MiB cap and stores the counterexample as files', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'judger-stress-large-runtime-'));
-    globalThis.logger = { log: jest.fn(), error: jest.fn() } as unknown as typeof globalThis.logger;
-    try {
-        const target = path.join(root, 'target.js'), generator = path.join(root, 'generator.js'), brute = path.join(root, 'brute.js');
-        fs.writeFileSync(generator, "process.stdout.write(Buffer.alloc(5*1024*1024,120))");
-        fs.writeFileSync(brute, 'process.stdin.pipe(process.stdout)');
-        fs.writeFileSync(target, "process.stdin.resume();process.stdout.write('wrong')");
-        const onFailure = jest.fn();
-        const result = await runStressTest({ srcPath: target, tests: [], name: 'A', url: '', interactive: false, memoryLimit: 256, timeLimit: 3000, group: '' }, generator, brute, 1, { onProgress: jest.fn(), onStatus: jest.fn(), onFailure });
-        expect(result.state).toBe('found');
-        const testcase = onFailure.mock.calls[0][1];
-        expect(fs.statSync(testcase.inputPath).size).toBe(5 * 1024 * 1024);
-        expect(fs.statSync(testcase.outputPath).size).toBe(5 * 1024 * 1024);
-        expect(testcase.input).toBe('');
-        expect(testcase.output).toBe('');
-    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'judger-stress-large-runtime-'));
+	globalThis.logger = { log: jest.fn(), error: jest.fn() } as unknown as typeof globalThis.logger;
+	try {
+		const target = path.join(root, 'target.js'), generator = path.join(root, 'generator.js'), brute = path.join(root, 'brute.js');
+		fs.writeFileSync(generator, "process.stdout.write(Buffer.alloc(5*1024*1024,120))");
+		fs.writeFileSync(brute, 'process.stdin.pipe(process.stdout)');
+		fs.writeFileSync(target, "process.stdin.resume();process.stdout.write('wrong')");
+		const onFailure = jest.fn();
+		const result = await runStressTest({ srcPath: target, tests: [], name: 'A', url: '', interactive: false, memoryLimit: 256, timeLimit: 3000, group: '' }, generator, brute, 1, { onProgress: jest.fn(), onStatus: jest.fn(), onFailure });
+		expect(result.state).toBe('found');
+		const testcase = onFailure.mock.calls[0][1];
+		expect(fs.statSync(testcase.inputPath).size).toBe(5 * 1024 * 1024);
+		expect(fs.statSync(testcase.outputPath).size).toBe(5 * 1024 * 1024);
+		expect(testcase.input).toBe('');
+		expect(testcase.output).toBe('');
+	} finally { fs.rmSync(root, { recursive: true, force: true }); }
 }, 10000);

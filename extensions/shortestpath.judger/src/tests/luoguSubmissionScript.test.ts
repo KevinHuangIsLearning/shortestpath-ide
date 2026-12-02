@@ -21,7 +21,7 @@ describe('Luogu submission script', () => {
 		const submitted: string[] = [];
 		class ScriptEvent {
 			defaultPrevented = false;
-			constructor(readonly type: string, readonly options: { metaKey?: boolean; ctrlKey?: boolean; clipboardData?: Transfer } = {}) {}
+			constructor(readonly type: string, readonly options: { metaKey?: boolean; ctrlKey?: boolean; clipboardData?: Transfer } = {}) { }
 			preventDefault() { this.defaultPrevented = true; }
 		}
 		class Transfer {
@@ -51,14 +51,16 @@ describe('Luogu submission script', () => {
 		const location = new URL('https://www.luogu.com.cn/problem/P1000?contestId=123');
 		const window: Record<string, unknown> = {};
 		window.top = window;
-		const sessionStorage = { getItem: () => null, setItem: () => {} };
+		const sessionStorage = { getItem: () => null, setItem: () => { } };
 		vm.runInNewContext(userScriptBootstrap(parseUserScript(source), { code, autoSubmit: autoSubmit === 'confirm' ? 'true' : autoSubmit, confirmBeforeSubmit: String(autoSubmit === 'confirm') }, 'submission'), {
 			window, URL, sessionStorage, location, navigator: { platform }, Date, setTimeout,
 			KeyboardEvent: ScriptEvent, ClipboardEvent: ScriptEvent, DataTransfer: Transfer,
-			document: { querySelector: (selector: string) => {
-				if (location.hash !== '#submit' || Date.now() < 300) { return null; }
-				return selector === '.cm-content[contenteditable="true"]' ? editor : selector === 'main' ? main : null;
-			} },
+			document: {
+				querySelector: (selector: string) => {
+					if (location.hash !== '#submit' || Date.now() < 300) { return null; }
+					return selector === '.cm-content[contenteditable="true"]' ? editor : selector === 'main' ? main : null;
+				}
+			},
 		});
 		await jest.advanceTimersByTimeAsync(700);
 		expect({ status: window.submission, model, submitted, url: location.href, focused: editor.focus.mock.calls.length }).toEqual({
@@ -69,13 +71,13 @@ describe('Luogu submission script', () => {
 	test.each(['false', 'true'].flatMap(autoSubmit => [false, true].map(keyboardHandled => [autoSubmit, keyboardHandled] as const)))('reports unhandled editor events instead of success (autoSubmit=%s, keyboardHandled=%s)', async (autoSubmit, keyboardHandled) => {
 		const window: Record<string, unknown> = {};
 		window.top = window;
-		const sessionStorage = { getItem: () => null, setItem: () => {} };
+		const sessionStorage = { getItem: () => null, setItem: () => { } };
 		vm.runInNewContext(userScriptBootstrap(parseUserScript(source), { code: 'new code', autoSubmit }, 'submission'), {
 			window, URL, sessionStorage, location: new URL('https://www.luogu.com.cn/problem/P1000'), navigator: { platform: 'MacIntel' }, Date, setTimeout,
 			KeyboardEvent: class { defaultPrevented = keyboardHandled; },
 			ClipboardEvent: class { defaultPrevented = false; },
-			DataTransfer: class { setData() {} },
-			document: { querySelector: () => ({ focus: () => {}, dispatchEvent: () => {}, disabled: false }) },
+			DataTransfer: class { setData() { } },
+			document: { querySelector: () => ({ focus: () => { }, dispatchEvent: () => { }, disabled: false }) },
 		});
 		await new Promise(resolve => setImmediate(resolve));
 		expect(window.submission).toEqual({ state: 'error', message: keyboardHandled ? 'Error: Luogu code editor did not accept the code.' : 'Error: Luogu code editor could not select the existing code.' });

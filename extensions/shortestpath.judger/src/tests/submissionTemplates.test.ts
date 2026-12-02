@@ -98,14 +98,16 @@ describe('browser submission templates', () => {
 		const actions: string[] = [];
 		const clicks: number[] = [];
 		let filled = '';
-		const context = { Date, setTimeout, document: {
-			getElementById: (id: string) => id === 'btn-submit' ? { click: () => clicks.push(Date.now()) } : undefined,
-			querySelector: (selector: string) => selector === '#submitModal label[for="submitter-type1"]'
-				? { click: () => actions.push('personal') }
-				: selector === '#submitModal #submitter-type1' ? { disabled: false }
-					: selector === '#submitModal .CodeMirror' && clicks.length >= 3
-						? { CodeMirror: { save: () => actions.push('save'), setValue: (value: string) => { filled = value; } } } : undefined,
-		} };
+		const context = {
+			Date, setTimeout, document: {
+				getElementById: (id: string) => id === 'btn-submit' ? { click: () => clicks.push(Date.now()) } : undefined,
+				querySelector: (selector: string) => selector === '#submitModal label[for="submitter-type1"]'
+					? { click: () => actions.push('personal') }
+					: selector === '#submitModal #submitter-type1' ? { disabled: false }
+						: selector === '#submitModal .CodeMirror' && clicks.length >= 3
+							? { CodeMirror: { save: () => actions.push('save'), setValue: (value: string) => { filled = value; } } } : undefined,
+			}
+		};
 		try {
 			const execution = vm.runInNewContext(`(async () => { ${replaceSubmissionPlaceholders(vjudgeSubmitScript, { code, problemId: 'A' }, true)} })()`, context);
 			await jest.advanceTimersByTimeAsync(4000);
