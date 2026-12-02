@@ -1,0 +1,18 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) 2026 ShortestPath IDE contributors.
+ *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.shortestpath-notes-host { position: relative; }
+.shortestpath-notes-surface { position: absolute; pointer-events: none; z-index: 20; }
+.shortestpath-notes-entry, .shortestpath-notes-frame { pointer-events: auto; }
+.shortestpath-notes-entry { position: absolute; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-widget-border, transparent); border-radius: 5px; padding: 0; cursor: grab; touch-action: none; }
+.shortestpath-notes-entry:hover { background: var(--vscode-toolbar-hoverBackground); }
+.shortestpath-notes-frame { position: absolute; right: 12px; bottom: 48px; max-width: calc(100% - 24px); max-height: calc(100% - 60px); box-sizing: border-box; display: flex; flex-direction: column; background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-widget-border, transparent); border-radius: 8px; box-shadow: 0 8px 28px var(--vscode-widget-shadow); }
+.shortestpath-notes-frame.maximized { inset: 0; max-width: none; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
+.shortestpath-notes-frame.maximized .shortestpath-notes-resize { display: none; }
+.shortestpath-notes-webview { flex: 1; min-height: 0; }
+.shortestpath-notes-resize { position: absolute; touch-action: none; z-index: 1; }
+.shortestpath-notes-resize.top { top: -5px; left: 10px; right: 0; height: 5px; cursor: ns-resize; }
+.shortestpath-notes-resize.left { left: -5px; top: 10px; bottom: 0; width: 5px; cursor: ew-resize; }
+.shortestpath-notes-resize.corner { top: -6px; left: -6px; width: 12px; height: 12px; cursor: nwse-resize; }
