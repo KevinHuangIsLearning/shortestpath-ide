@@ -108,7 +108,7 @@ export function Dashboard() {
 		return () => window.clearTimeout(timer);
 	}, [data]);
 	return <main>
-		<header className='dashboard-header'><div className='dashboard-avatar' aria-hidden='true'>✓</div><h1>{t('dashboard')}</h1><p>{t('dashboardPeriodHint')}</p></header>
+		<header className='dashboard-header'><h1>{t('dashboard')}</h1></header>
 		<div className='dashboard-controls'>
 			<label>{t('dashboardYear')} <select value={period} onChange={event => setPeriod(event.target.value)}>{[30, 90, 180, 365].map(days => <option key={days} value={`recent${days}`}>{t('dashboardRecentDays').replace('{days}', String(days))}</option>)}<option value='custom'>{t('dashboardCustomRange')}</option>{Array.from({ length: Math.max(1, new Date().getFullYear() - 1969) }, (_, index) => new Date().getFullYear() - index).map(year => <option key={year} value={year}>{year}</option>)}</select></label>
 			{period === 'custom' && <div className='dashboard-range'>
@@ -125,7 +125,7 @@ export function Dashboard() {
 			<DashboardHighlights data={data} />
 			{data.skipped > 0 && <p role='status'>{t('dashboardSkipped').replace('{count}', String(data.skipped))}</p>}
 			<section className='dashboard-activity'><div className='dashboard-section-heading'><h2>{t('dashboardActivity')}</h2><span>{period === 'custom' ? `${appliedRange.start} \u2013 ${appliedRange.end}` : period.startsWith('recent') ? t('dashboardRecentDays').replace('{days}', period.slice(6)) : period}</span></div>
-			<DashboardHeatmap days={data.days} selected={date} onSelect={selected => setDate(value => value === selected ? '' : selected)} />
+				<DashboardHeatmap days={data.days} selected={date} onSelect={selected => setDate(value => value === selected ? '' : selected)} />
 			</section>
 			<DashboardProblemList data={data} date={date} onClear={() => setDate('')} />
 		</>}

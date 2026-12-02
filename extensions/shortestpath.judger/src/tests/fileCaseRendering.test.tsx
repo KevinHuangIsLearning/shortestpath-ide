@@ -11,7 +11,7 @@ test('file-backed input and answer render file actions instead of textareas', ()
 	try {
 		const html = renderToStaticMarkup(<CaseView num={1}
 			case={{ id: 1, testcase: { id: 1, input: '', output: '', inputPath: '/large.in', outputPath: '/large.out' }, result: null }}
-			rerun={() => { }} updateCase={() => { }} notify={() => { }}
+			rerun={() => { }} updateCase={() => { }} notify={() => { }} copyText={() => { }}
 			forceRunning={false} forceChecking={false} stop={() => { }} openFile={() => { }} />);
 		expect(html).toContain('/large.in');
 		expect(html).toContain('/large.out');
@@ -24,26 +24,28 @@ test('testcase cards render their menu anchor when the menu callback is availabl
 	try {
 		const html = renderToStaticMarkup(<CaseView num={1}
 			case={{ id: 1, testcase: { id: 1, input: '41', output: '42' }, result: null }}
-			rerun={() => { }} updateCase={() => { }} notify={() => { }} more={() => { }}
+			rerun={() => { }} updateCase={() => { }} notify={() => { }} copyText={() => { }} more={() => { }}
 			forceRunning={false} forceChecking={false} stop={() => { }} openFile={() => { }} />);
 		expect(html).toContain('data-case-menu-anchor="true"');
 		expect(html).toContain('codicon-ellipsis');
 	} finally { Reflect.deleteProperty(globalThis, 'window'); }
 });
 
-import { diffOutputPreview } from '../utils/diffOutput';
-test('file-backed results render only file links and a bounded diff, with no output textarea', () => {
-	Object.defineProperty(globalThis, 'window', { value: { translations: {}, showOutputDifference: false }, configurable: true });
+test('file-backed results show a bounded inline difference without a comparison button', () => {
+	Object.defineProperty(globalThis, 'window', { value: { translations: { caseActionCompare: 'Compare' } }, configurable: true });
 	try {
 		const html = renderToStaticMarkup(<CaseView num={1}
 			case={{
 				id: 1, testcase: { id: 1, input: '', output: '', inputPath: '/large.in', outputPath: '/large.out' },
-				result: { id: 1, pass: false, verdict: 'WA', stdout: 'must-not-render', stderr: 'must-not-render-stderr', stdoutPath: '/actual.out', stderrPath: '/actual.err', code: 0, signal: null, time: 1, timeOut: false, diff: diffOutputPreview('expected\n', 'received\n') }
+				result: { id: 1, pass: false, verdict: 'WA', stdout: 'must-not-render', stderr: 'must-not-render-stderr', stdoutPath: '/actual.out', stderrPath: '/actual.err', code: 0, signal: null, time: 1, timeOut: false, diff: { preview: true, isMatch: false, summary: '', tokenDiff: [], lines: [{ lineNumber: 23, expected: 'old', received: 'new', type: 'changed' }] } }
 			}}
-			rerun={() => { }} updateCase={() => { }} notify={() => { }}
+			rerun={() => { }} updateCase={() => { }} notify={() => { }} copyText={() => { }}
 			forceRunning={false} forceChecking={false} stop={() => { }} openFile={() => { }} />);
 		expect(html).toContain('/actual.out');
+		expect(html).not.toContain('Compare');
 		expect(html).toContain('output-diff-preview');
+		expect(html).toContain('old');
+		expect(html).toContain('new');
 		expect(html).not.toContain('<textarea');
 		expect(html).not.toContain('must-not-render');
 	} finally { Reflect.deleteProperty(globalThis, 'window'); }

@@ -3,7 +3,7 @@
  *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { IntegratedTestDependencies, IntegratedTestService, IntegratedTestsSnapshot, usesIntegratedTests, preserveIntegratedTests, areTokenOutputsEqual } from '../integratedTests';
+import { IntegratedTestDependencies, IntegratedTestService, IntegratedTestsSnapshot, usesIntegratedTests, preserveIntegratedTests, preserveOfficialTestContents, areTokenOutputsEqual } from '../integratedTests';
 import { Problem, RunResult } from '../types';
 
 function setup() {
@@ -24,6 +24,18 @@ function setup() {
 	const service = new IntegratedTestService(deps);
 	return { service, deps, problems, published };
 }
+
+test('autosaves retain official content and source order while keeping custom edits', () => {
+	const { problems } = setup();
+	const current = problems.get('/A.cpp')!;
+	current.tests[0] = { ...current.tests[0], origin: 'sample', sampleIndex: 0 };
+	current.tests[1] = { ...current.tests[1], origin: 'sample', sampleIndex: 1 };
+	const incoming = { ...current, tests: [{ id: 3, input: 'custom', output: 'answer' }, { ...current.tests[0], input: 'tampered', disabled: true }] };
+	expect(preserveOfficialTestContents(incoming, current).tests).toEqual([
+		current.tests[0], current.tests[1],
+		{ id: 3, input: 'custom', output: 'answer', origin: 'custom', sampleIndex: undefined },
+	]);
+});
 
 test('recognizes ShortestPath imports and preserves the native UI for other judges', () => {
 	const { problems } = setup();
@@ -50,13 +62,17 @@ test('reimport refreshes official samples and metadata while preserving custom c
 	const { problems } = setup();
 	const problem = problems.get('/A.cpp')!;
 	const custom = { id: 1, input: 'user case', output: 'answer', origin: 'custom' as const };
-	const previous = { ...problem, tests: [
-		{ id: 42, input: '', inputPath: '/old.in', output: 'old', origin: 'sample' as const, sampleIndex: 0 },
-		{ id: 2, input: 'removed', output: 'removed', origin: 'sample' as const, sampleIndex: 1 },
-		custom,
-	], customCheckerPath: '/checker.py', largeSampleDirectory: '/samples' };
-	const incoming = { ...problem, tests: [{ id: 9, input: '', output: 'new', origin: 'sample' as const, sampleIndex: 0 }],
-		srcPath: '/new/A.cpp', name: 'updated title', timeLimit: 2000 };
+	const previous = {
+		...problem, tests: [
+			{ id: 42, input: '', inputPath: '/old.in', output: 'old', origin: 'sample' as const, sampleIndex: 0 },
+			{ id: 2, input: 'removed', output: 'removed', origin: 'sample' as const, sampleIndex: 1 },
+			custom,
+		], customCheckerPath: '/checker.py', largeSampleDirectory: '/samples'
+	};
+	const incoming = {
+		...problem, tests: [{ id: 9, input: '', output: 'new', origin: 'sample' as const, sampleIndex: 0 }],
+		srcPath: '/new/A.cpp', name: 'updated title', timeLimit: 2000
+	};
 	const merged = preserveIntegratedTests(incoming, previous);
 	expect(merged).toEqual({ ...previous, ...incoming, tests: [{ ...incoming.tests[0], id: 42 }, custom] });
 	expect(preserveIntegratedTests({ ...incoming, tests: [] }, previous).tests).toEqual([custom]);

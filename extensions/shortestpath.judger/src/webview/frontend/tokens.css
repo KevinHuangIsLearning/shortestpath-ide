@@ -6,21 +6,7 @@
 /*
  * Part of ShortestPath Judger. Licensed under GPL-3.0-or-later.
  *
- * Design tokens for the Judger webview. This is the only place that names a
- * colour, size, radius or duration: app.css composes from these, so the whole
- * panel can be re-skinned without touching a single selector.
- *
- * The values are not invented here. They are the ones the problem panel
- * (extensions/shortestpath.oj/resources/problemView.css) and the Setup pages
- * already use, so the Judger keeps the same proportions and the same colour
- * vocabulary as the rest of the product:
- *
- *   radii   3px controls · 7px cards
- *   type    one size token, taken from the UI font size the host injects;
- *           every other size is a ratio of it
- *   motion  120ms ease
- *   colour  --vscode-* only, each with a two-step fallback so dark, light and
- *           high-contrast themes all keep working
+ * Judger surfaces use the same theme sizes and colors as the workbench.
  */
 :root {
 	/* Spacing — 4px rhythm. */
@@ -54,9 +40,11 @@
 	--judger-icon-size: calc(var(--judger-font-size) * 1.85);
 
 	/* Radii, from the house scale. */
-	--judger-radius-control: 3px;
-	--judger-radius-card: 7px;
-	--judger-radius-pill: 999px;
+	--judger-radius-compact: var(--vscode-cornerRadius-small, 4px);
+	--judger-radius-control: var(--vscode-cornerRadius-large, 8px);
+	--judger-radius-card: var(--vscode-cornerRadius-xLarge, 12px);
+	--judger-radius-float: calc(var(--judger-radius-card) + 4px);
+	--judger-radius-pill: var(--vscode-cornerRadius-circle, 999px);
 
 	/* Surfaces. Cards sit on the side-bar background, so they need the
 		widget background to read as raised. */
@@ -140,6 +128,28 @@
 	/* Focus, motion and elevation. */
 	--judger-focus: var(--vscode-focusBorder);
 	--judger-motion: 120ms;
-	--judger-ease: ease;
-	--judger-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+	--judger-transient-motion: 200ms;
+	--judger-ease: cubic-bezier(.2, .8, .2, 1);
+	--judger-loop-state: running;
+	--judger-progress-animation: judger-indeterminate;
+	--judger-companion-particles: block;
+	--judger-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.2));
+}
+
+body.vscode-reduce-motion {
+	--judger-motion: 0ms;
+	--judger-transient-motion: 0ms;
+	--judger-loop-state: paused;
+	--judger-progress-animation: none;
+	--judger-companion-particles: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		--judger-motion: 0ms;
+		--judger-transient-motion: 0ms;
+		--judger-loop-state: paused;
+		--judger-progress-animation: none;
+		--judger-companion-particles: none;
+	}
 }

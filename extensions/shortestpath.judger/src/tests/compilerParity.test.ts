@@ -7,18 +7,43 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawnSync } from 'child_process';
+const mockJudgeMessage = jest.fn();
 jest.mock('vscode', () => ({
 	workspace: { workspaceFolders: [], getConfiguration: () => ({ get: (_: string, fallback: unknown) => fallback }), openTextDocument: async () => ({ save: async () => true }) },
 	window: { showErrorMessage: jest.fn() },
 }), { virtual: true });
 jest.mock('../utils', () => ({ getLanguage: () => ({ name: 'cpp', compiler: 'c++', args: [], skipCompile: false }), ocHide: jest.fn(), ocShow: jest.fn(), ocWrite: jest.fn() }));
-jest.mock('../preferences', () => ({ getSaveLocationPref: () => '', getCollectProblemsInRoot: () => false, getDefaultOnlineJudge: () => false, getCppOutputArgPref: () => '-o', getHideStderrorWhenCompiledOK: () => true }));
-jest.mock('../extension', () => ({ getJudgeViewProvider: () => ({ extensionToJudgeViewMessage: jest.fn() }) }));
+jest.mock('../preferences', () => ({ getSaveLocationPref: () => '', getCollectProblemsInRoot: () => false, getDefaultOnlineJudge: () => false, getCOutputArgPref: () => '-o', getCppOutputArgPref: () => '-o', getHideStderrorWhenCompiledOK: () => true }));
+jest.mock('../extension', () => ({ getJudgeViewProvider: () => ({ extensionToJudgeViewMessage: mockJudgeMessage }) }));
 jest.mock('../i18n', () => ({ __esModule: true, default: (_: string, text: string) => text }));
 import { compileFile, getBinSaveLocation } from '../compiler';
 import { expandLocalHeaders } from '../localHeaders';
 import { ocWrite } from '../utils';
 const hasCompiler = spawnSync('c++', ['--version']).status === 0;
+(hasCompiler ? test : test.skip)('automatically preserves standard streams for C and C++ freopen calls', async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'judger-freopen-'));
+	globalThis.logger = { log: jest.fn(), error: jest.fn() } as unknown as typeof globalThis.logger;
+	try {
+		fs.mkdirSync(path.join(root, 'dist/static'), { recursive: true });
+		fs.cpSync(path.resolve(__dirname, '../../static/tools'), path.join(root, 'dist/static/tools'), { recursive: true });
+		globalThis.extensionContext = { extensionPath: root } as typeof globalThis.extensionContext;
+		for (const [extension, compiler, call] of [['c', 'cc', 'freopen'], ['cpp', 'c++', 'std::freopen']]) {
+			const source = path.join(root, `main.${extension}`), binary = path.join(root, `run-${extension}`);
+			fs.writeFileSync(source, `#include <stdio.h>\n${extension === 'cpp' ? '#include <cstdio>\n' : ''}int main(){${call}("missing.in","r",stdin);${call}("unwanted.out","w",stdout);int n;scanf("%d",&n);printf("%d\\n",n*2);}`);
+			const language = { name: extension as 'c' | 'cpp', compiler, args: [], skipCompile: false };
+			expect(await compileFile(source, { language, outputPath: binary, useProblemExecutionSettings: true, silent: true })).toBe(true);
+			expect(mockJudgeMessage).toHaveBeenLastCalledWith({ command: 'freopen-detected', srcPath: source, targets: [{ stream: 'stdin', fileName: 'missing.in' }, { stream: 'stdout', fileName: 'unwanted.out' }] });
+			const result = spawnSync(binary, { input: '7\n', encoding: 'utf8', cwd: root });
+			expect([result.status, result.stdout, fs.existsSync(path.join(root, 'unwanted.out'))]).toEqual([0, '14\n', false]);
+			if (extension === 'c') {
+				fs.writeFileSync(source, 'int main(){return 0;}');
+				expect(await compileFile(source, { language, outputPath: binary, useProblemExecutionSettings: true, silent: true })).toBe(true);
+				expect(mockJudgeMessage).toHaveBeenLastCalledWith({ command: 'freopen-detected', srcPath: source, targets: [] });
+			}
+		}
+	} finally { fs.rmSync(root, { recursive: true, force: true }); }
+}, 20000);
+
 (hasCompiler ? test : test.skip)('real compiler cache tracks local headers, force and reuse modes', async () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'judger-cache-'));
 	globalThis.logger = { log: jest.fn(), error: jest.fn() } as unknown as typeof globalThis.logger;

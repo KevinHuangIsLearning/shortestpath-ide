@@ -38,6 +38,7 @@ import {
 	getLanguage,
 	deleteProblemFile,
 	getProblemForDocument,
+	localProblemDraft,
 	isValidLanguage,
 } from '../utils';
 import { runSingleAndSave } from './processRunSingle';
@@ -50,8 +51,6 @@ import {
 	getRetainWebviewContextPref,
 	getDefaultOnlineJudge,
 	getDefaultSubmitMethod,
-	getHideOutputDifferencePref,
-	updatePreference,
 	getPythonCommand,
 } from '../preferences';
 import {
@@ -62,13 +61,14 @@ import {
 	onlineJudgeEnv,
 } from '../compiler';
 import { translations } from './translations';
-import { getInitialJudgeProblem } from './judgeLifecycle';
+import { getInitialJudgeProblem, shouldPersistLocalDraft } from './judgeLifecycle';
 import {
 	isStressTestRunning,
 	runStressTest,
 	StressFailure,
 } from '../stressTest';
 import { StressSessionTracker } from '../stressSession';
+import { sourceFreopenTargets } from '../freopen';
 class JudgeViewProvider implements vscode.WebviewViewProvider {
 	public static readonly viewType = 'judger.judgeView';
 
@@ -78,10 +78,30 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 
 	private currentProblem: Problem | undefined;
 
-	private ordinaryRunRunning = false;
+	private static runOwner: JudgeViewProvider | undefined;
+	private get ordinaryRunRunning(): boolean { return JudgeViewProvider.runOwner !== undefined; }
+	private set ordinaryRunRunning(value: boolean) {
+		if (value) { JudgeViewProvider.runOwner = this; }
+		else if (JudgeViewProvider.runOwner === this) { JudgeViewProvider.runOwner = undefined; }
+	}
 	public get isOrdinaryRunRunning(): boolean { return this.ordinaryRunRunning; }
+	private readonly embeddedViews = new Set<JudgeViewProvider>();
+	private embeddedListeners = new Set<(message: VSToWebViewMessage) => void>();
 	public isViewVisible(): boolean { return this._view?.visible === true; }
 	private readonly recentProblems = new Map<string, Problem>();
+	private readonly freopenSnapshots = new Map<string, string>();
+
+	public refreshFreopenTargets(): void {
+		const sources = new Set([this.problemPath, ...[...this.embeddedViews].filter(view => view.embeddedListeners.size).map(view => view.embedded?.sourcePath)]);
+		for (const srcPath of sources) {
+			if (!srcPath) { continue; }
+			const targets = sourceFreopenTargets(srcPath, vscode.workspace.textDocuments);
+			const snapshot = JSON.stringify(targets);
+			if (this.freopenSnapshots.get(srcPath) === snapshot) { continue; }
+			this.freopenSnapshots.set(srcPath, snapshot);
+			void this.extensionToJudgeViewMessage({ command: 'freopen-detected', srcPath, targets });
+		}
+	}
 
 	private readonly stressSession = new StressSessionTracker();
 
@@ -89,11 +109,35 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		return this._view === undefined;
 	}
 
-	constructor(private readonly _extensionUri: vscode.Uri) { }
+	constructor(private readonly _extensionUri: vscode.Uri, private readonly embedded?: { sourcePath: string; postMessage(message: VSToWebViewMessage): void }) { }
+
+	/** The same controller and frontend can be hosted by a problem page. */
+	public createEmbeddedView(webview: vscode.Webview, sourcePath: string, postMessage: (message: VSToWebViewMessage) => void) {
+		// The page binding is authoritative even for older imports with an obsolete URL.
+		const problem = getProblem(sourcePath);
+		if (problem?.srcPath === sourcePath && !problem.shortestPath) { saveProblem(sourcePath, { ...problem, shortestPath: true }); }
+		let view = [...this.embeddedViews].find(value => value.embedded?.sourcePath === sourcePath);
+		if (!view) {
+			const listeners = new Set<(message: VSToWebViewMessage) => void>();
+			view = new JudgeViewProvider(this._extensionUri, { sourcePath, postMessage: message => { for (const listener of listeners) { listener(message); } } });
+			view.embeddedListeners = listeners;
+		}
+		this.embeddedViews.add(view);
+		view.embeddedListeners.add(postMessage);
+		const controller = view;
+		return {
+			html: controller._getHtmlForWebview(webview),
+			handleMessage: (message: WebviewToVSEvent) => controller.handleMessage(message),
+			refresh: () => controller.extensionToJudgeViewMessage({ command: 'new-problem', problem: getProblem(sourcePath) ?? undefined }),
+			dispose: () => { controller.embeddedListeners.delete(postMessage); },
+		};
+	}
 
 	public resolveWebviewView(webviewView: vscode.WebviewView) {
 		this._view = webviewView;
+		let listener: vscode.Disposable | undefined;
 		webviewView.onDidDispose(() => {
+			listener?.dispose();
 			if (this._view === webviewView) {
 				this._view = undefined;
 			}
@@ -112,440 +156,435 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 
 		webviewView.webview.html = this._getHtmlForWebview(webviewView.webview);
 
-		webviewView.webview.onDidReceiveMessage(
-			async (message: WebviewToVSEvent) => {
-				globalThis.logger.log('Got from webview', message.command === 'drop-testcases' ? { command: message.command, srcPath: message.srcPath, fileCount: message.files?.length, paths: message.paths } : message);
-				switch (message.command) {
-					case 'open-dashboard': {
-						await vscode.commands.executeCommand('judger.openDashboard');
-						break;
-					}
-					case 'get-oj-timer': {
-						try {
-							const timer = await vscode.commands.executeCommand<import('../types').OjTimer | undefined>('shortestpath.oj.getTimerForJudger', message.url, message.srcPath);
-							this.extensionToJudgeViewMessage({ command: 'oj-timer', srcPath: message.srcPath, url: message.url, requestId: message.requestId, timer });
-						} catch (error) { globalThis.logger.log('OJ timer unavailable', String(error)); }
-						break;
-					}
-					case 'mark-accepted':
-					case 'set-completion': {
-						const current = getProblem(message.srcPath);
-						if (current && !isShortestPathProblem(current.url) && (message.command === 'set-completion' || current.timeAcceptedAtUnixMs === undefined)) {
-							const completion = message.command === 'mark-accepted' ? 'accepted' : message.completion;
-							if (!['none', 'partial', 'accepted'].includes(completion)) { break; }
-							const accepted = setProblemCompletion(current, completion);
-							saveProblem(accepted.srcPath, accepted, false, true);
-							this.extensionToJudgeViewMessage({ command: 'problem-options', srcPath: accepted.srcPath, completion, patch: { timeStartedAtUnixMs: accepted.timeStartedAtUnixMs, timePartialAcceptedAtUnixMs: accepted.timePartialAcceptedAtUnixMs, timeAcceptedAtUnixMs: accepted.timeAcceptedAtUnixMs, storageRevision: accepted.storageRevision } });
-						}
-						break;
-					}
-					case 'problem-actions': {
-						try {
-							const patch = await problemActions(getProblem(message.problem.srcPath) ?? message.problem, [...this.recentProblems.values()]);
-							const current = getProblem(message.problem.srcPath);
-							if (patch === 'clear') { this.extensionToJudgeViewMessage({ command: 'problem-options', srcPath: message.problem.srcPath, clear: true }); }
-							else if (current) {
-								const updated = patch ? applyProblemPatch(current, patch) : current;
-								if (patch) { saveProblem(updated.srcPath, updated); }
-								this.extensionToJudgeViewMessage({ command: 'new-problem', problem: updated, onlyIfActive: true });
-							}
-						} catch (error) { void vscode.window.showErrorMessage(String(error)); }
-						break;
-					}
-					case 'problem-patch': {
-						try {
-							// Re-validate against the stored problem, not the webview snapshot.
-							const current = getProblem(message.srcPath);
-							if (!current) { break; }
-							const merged = applyProblemPatch(current, message.patch);
-							saveProblem(merged.srcPath, merged);
-							this.extensionToJudgeViewMessage({ command: 'problem-options', srcPath: merged.srcPath, patch: { ...message.patch, url: merged.url, browserProblemUrl: merged.browserProblemUrl, storageRevision: merged.storageRevision } });
-						} catch (error) { void vscode.window.showErrorMessage(String(error)); }
-						break;
-					}
-					case 'testcase-action': {
-						try {
-							const saved = await persistTestcaseAction(message.problem.srcPath, message.id, message.action, message.mode, message.result);
-							if (saved) {
-								this.extensionToJudgeViewMessage({ command: 'testcase-changed', srcPath: saved.problem.srcPath, ...saved.change });
-								this.extensionToJudgeViewMessage({ command: 'new-problem', problem: saved.problem, onlyIfActive: true });
-							}
-						} catch (error) { void vscode.window.showErrorMessage(String(error)); }
-						break;
-					}
-					case 'drop-testcases': {
-						let staged: string | undefined;
-						let retainStaged = false;
-						try {
-							const tests = [];
-							let sources = message.paths ?? [];
-							if (message.files) {
-								staged = stageDroppedTestcases(path.join(getProblemDirectory(message.srcPath), 'imports'), message.files);
-								sources = message.folder ? [staged] : message.files.map(file => path.join(staged!, file.name));
-							}
-							const seen = new Set<string>();
-							for (const value of sources) {
-								const uri = value.startsWith('file:') ? vscode.Uri.parse(value) : vscode.Uri.file(value);
-								if (uri.scheme !== 'file') { throw new Error('Only local testcase files can be imported'); }
-								const file = uri.fsPath;
-								if (fs.statSync(file).isDirectory()) {
-									tests.push(...await importTestcases(message.srcPath, file, true));
-								} else {
-									const config = vscode.workspace.getConfiguration('judger.problem', vscode.Uri.file(message.srcPath));
-									const extensions = [...config.get<string[]>('inputFileExtensionList', ['.in']), ...config.get<string[]>('outputFileExtensionList', ['.ans', '.out'])];
-									const suffix = extensions.find(ext => file.endsWith(ext));
-									const key = suffix && config.get('foundMatchTestcaseBehavior', 'always') === 'always' ? file.slice(0, -suffix.length) : file;
-									if (seen.has(key)) { continue; }
-									seen.add(key);
-									tests.push(...await importTestcases(message.srcPath, file, true));
-								}
-							}
+		listener = webviewView.webview.onDidReceiveMessage(message => this.handleMessage(message));
+	}
 
-							retainStaged = !!staged && tests.some(test => [test.inputPath, test.outputPath].some(file => file && !path.relative(staged!, file).startsWith('..') && !path.isAbsolute(path.relative(staged!, file))));
-							if (tests.length) { this.persistImportedTests(message.srcPath, tests); }
-						} catch (error) {
-							void vscode.window.showErrorMessage(localize('judger.import.failed', 'Could not import testcases: {0}', String(error)));
-						} finally {
-							if (staged && !retainStaged) { fs.rmSync(staged, { recursive: true, force: true }); }
-						}
-						break;
+	private async handleMessage(message: WebviewToVSEvent): Promise<void> {
+		if (!message || typeof message.command !== 'string') { return; }
+		if (this.embedded) {
+			const source = 'srcPath' in message ? message.srcPath : 'problem' in message ? message.problem?.srcPath : undefined;
+			if (source !== undefined && source !== this.embedded.sourcePath) { return; }
+		}
+		globalThis.logger.log('Got from webview', message.command === 'drop-testcases' ? { command: message.command, srcPath: message.srcPath, fileCount: message.files?.length, paths: message.paths } : message);
+		switch (message.command) {
+			case 'compile-source': await this.compileSource(message.srcPath); break;
+			case 'open-dashboard': {
+				await vscode.commands.executeCommand('judger.openDashboard');
+				break;
+			}
+			case 'get-oj-timer': {
+				try {
+					const timer = await vscode.commands.executeCommand<import('../types').OjTimer | undefined>('shortestpath.oj.getTimerForJudger', message.url, message.srcPath);
+					this.extensionToJudgeViewMessage({ command: 'oj-timer', srcPath: message.srcPath, url: message.url, requestId: message.requestId, timer });
+				} catch (error) { globalThis.logger.log('OJ timer unavailable', String(error)); }
+				break;
+			}
+			case 'mark-accepted':
+			case 'set-completion': {
+				const current = getProblem(message.srcPath);
+				if (current && !isShortestPathProblem(current.url) && (message.command === 'set-completion' || current.timeAcceptedAtUnixMs === undefined)) {
+					const completion = message.command === 'mark-accepted' ? 'accepted' : message.completion;
+					if (!['none', 'partial', 'accepted'].includes(completion)) { break; }
+					const accepted = setProblemCompletion(current, completion);
+					saveProblem(accepted.srcPath, accepted, false, true);
+					this.extensionToJudgeViewMessage({ command: 'problem-options', srcPath: accepted.srcPath, completion, patch: { timeStartedAtUnixMs: accepted.timeStartedAtUnixMs, timePartialAcceptedAtUnixMs: accepted.timePartialAcceptedAtUnixMs, timeAcceptedAtUnixMs: accepted.timeAcceptedAtUnixMs, storageRevision: accepted.storageRevision } });
+				}
+				break;
+			}
+			case 'problem-actions': {
+				try {
+					const patch = await problemActions(getProblem(message.problem.srcPath) ?? message.problem, [...this.recentProblems.values()]);
+					const current = getProblem(message.problem.srcPath);
+					if (patch === 'clear') { this.extensionToJudgeViewMessage({ command: 'problem-options', srcPath: message.problem.srcPath, clear: true }); }
+					else if (current) {
+						const updated = patch ? applyProblemPatch(current, patch) : current;
+						if (patch) { saveProblem(updated.srcPath, updated); }
+						this.extensionToJudgeViewMessage({ command: 'new-problem', problem: updated, onlyIfActive: true });
 					}
-					case 'import-testcases':
-					case 'import-testcase-folder':
-					case 'import-testcase-files':
-					case 'import-testcase-zip': {
-						try {
-							const tests = message.command === 'import-testcases' ? await importTestcasesWithPicker(message.srcPath) : await importTestcases(message.srcPath, message.pathOrUri, message.command === 'import-testcase-files', message.command === 'import-testcase-folder');
-							if (tests === 'json') {
-								this.extensionToJudgeViewMessage({ command: 'show-json-import', srcPath: message.srcPath });
-							} else if (tests.length) { this.persistImportedTests(message.srcPath, tests); }
-						} catch (error) {
-							void vscode.window.showErrorMessage(localize('judger.import.failed', 'Could not import testcases: {0}', String(error)));
-						}
-						break;
+				} catch (error) { void vscode.window.showErrorMessage(String(error)); }
+				break;
+			}
+			case 'problem-patch': {
+				try {
+					// Re-validate against the stored problem, not the webview snapshot.
+					const current = getProblem(message.srcPath);
+					if (!current) { break; }
+					const merged = applyProblemPatch(current, message.patch);
+					saveProblem(merged.srcPath, merged);
+					this.extensionToJudgeViewMessage({ command: 'problem-options', srcPath: merged.srcPath, patch: { ...message.patch, url: merged.url, browserProblemUrl: merged.browserProblemUrl, storageRevision: merged.storageRevision } });
+				} catch (error) { void vscode.window.showErrorMessage(String(error)); }
+				break;
+			}
+			case 'testcase-action': {
+				try {
+					const saved = await persistTestcaseAction(message.problem.srcPath, message.id, message.action, message.mode, message.result);
+					if (saved) {
+						this.extensionToJudgeViewMessage({ command: 'testcase-changed', srcPath: saved.problem.srcPath, ...saved.change });
+						this.extensionToJudgeViewMessage({ command: 'new-problem', problem: saved.problem, onlyIfActive: true });
 					}
-					case 'run-single-and-save': {
-						if (
-							isStressTestRunning() ||
-							isIntegratedTestRunning() || this.ordinaryRunRunning || runningBinaries.length > 0 || runningCompilers.length > 0
-						) {
-							void vscode.window.showErrorMessage(
-								'Stop the stress test before running test cases.',
-							);
+				} catch (error) { void vscode.window.showErrorMessage(String(error)); }
+				break;
+			}
+			case 'drop-testcases': {
+				let staged: string | undefined;
+				let retainStaged = false;
+				try {
+					const tests = [];
+					let sources = message.paths ?? [];
+					if (message.files) {
+						staged = stageDroppedTestcases(path.join(getProblemDirectory(message.srcPath), 'imports'), message.files);
+						sources = message.folder ? [staged] : message.files.map(file => path.join(staged!, file.name));
+					}
+					const seen = new Set<string>();
+					for (const value of sources) {
+						const uri = value.startsWith('file:') ? vscode.Uri.parse(value) : vscode.Uri.file(value);
+						if (uri.scheme !== 'file') { throw new Error('Only local testcase files can be imported'); }
+						const file = uri.fsPath;
+						if (fs.statSync(file).isDirectory()) {
+							tests.push(...await importTestcases(message.srcPath, file, true));
+						} else {
+							const config = vscode.workspace.getConfiguration('judger.problem', vscode.Uri.file(message.srcPath));
+							const extensions = [...config.get<string[]>('inputFileExtensionList', ['.in']), ...config.get<string[]>('outputFileExtensionList', ['.ans', '.out'])];
+							const suffix = extensions.find(ext => file.endsWith(ext));
+							const key = suffix && config.get('foundMatchTestcaseBehavior', 'always') === 'always' ? file.slice(0, -suffix.length) : file;
+							if (seen.has(key)) { continue; }
+							seen.add(key);
+							tests.push(...await importTestcases(message.srcPath, file, true));
+						}
+					}
+
+					retainStaged = !!staged && tests.some(test => [test.inputPath, test.outputPath].some(file => file && !path.relative(staged!, file).startsWith('..') && !path.isAbsolute(path.relative(staged!, file))));
+					if (tests.length) { this.persistImportedTests(message.srcPath, tests); }
+				} catch (error) {
+					void vscode.window.showErrorMessage(localize('judger.import.failed', 'Could not import testcases: {0}', String(error)));
+				} finally {
+					if (staged && !retainStaged) { fs.rmSync(staged, { recursive: true, force: true }); }
+				}
+				break;
+			}
+			case 'import-testcases':
+			case 'import-testcase-folder':
+			case 'import-testcase-files':
+			case 'import-testcase-zip': {
+				try {
+					const tests = message.command === 'import-testcases' ? await importTestcasesWithPicker(message.srcPath) : await importTestcases(message.srcPath, message.pathOrUri, message.command === 'import-testcase-files', message.command === 'import-testcase-folder');
+					if (tests === 'json') {
+						this.extensionToJudgeViewMessage({ command: 'show-json-import', srcPath: message.srcPath });
+					} else if (tests.length) { this.persistImportedTests(message.srcPath, tests); }
+				} catch (error) {
+					void vscode.window.showErrorMessage(localize('judger.import.failed', 'Could not import testcases: {0}', String(error)));
+				}
+				break;
+			}
+			case 'run-single-and-save': {
+				if (
+					isStressTestRunning() ||
+					isIntegratedTestRunning() || this.ordinaryRunRunning || runningBinaries.length > 0 || runningCompilers.length > 0
+				) {
+					void vscode.window.showErrorMessage(
+						'Stop the stress test before running test cases.',
+					);
+					break;
+				}
+				const problem = this.resolveRunProblem(message.problem);
+				if (!problem) { break; }
+				const id = message.id;
+				this.ordinaryRunRunning = true;
+				clearKillRequested();
+				void runSingleAndSave(problem, id).catch(error => {
+					void vscode.window.showErrorMessage(localize('judger.run.failed', 'Could not run testcases: {0}', String(error)));
+				}).finally(() => {
+					this.extensionToJudgeViewMessage({ command: 'not-running' });
+					this.ordinaryRunRunning = false;
+				});
+				break;
+			}
+
+			case 'run-all-and-save': {
+				void this.runAll(message.problem).catch(error => {
+					void vscode.window.showErrorMessage(localize('judger.run.failed', 'Could not run testcases: {0}', String(error)));
+				});
+				break;
+			}
+
+			case 'stress-start': {
+				if (
+					isStressTestRunning() ||
+					isIntegratedTestRunning() || this.ordinaryRunRunning ||
+					runningBinaries.length > 0 ||
+					runningCompilers.length > 0
+				) {
+					this.extensionToJudgeViewMessage({
+						command: 'stress-finished',
+						runId: message.runId,
+						state: 'error',
+						iteration: 0,
+						message:
+							'Stop the current run before starting a stress test.',
+					});
+					break;
+				}
+				const problem = this.resolveRunProblem(message.problem);
+				if (problem) { await this.startStressTest({ ...message, problem }); }
+				break;
+			}
+
+			case 'stress-stop': {
+				if (this.embedded && !this.stressSession.snapshotFor(this.embedded.sourcePath)?.running) { break; }
+				if (isStressTestRunning()) {
+					killRunning();
+				}
+				break;
+			}
+
+			case 'get-stress-state': {
+				this.extensionToJudgeViewMessage({
+					command: 'stress-state',
+					srcPath: message.srcPath,
+					state: this.stressSession.snapshotFor(message.srcPath) ?? null,
+				});
+				break;
+			}
+
+			case 'open-stress-example': {
+				try {
+					const document =
+						await vscode.workspace.openTextDocument({
+							language: message.language,
+							content: message.content,
+						});
+					await vscode.window.showTextDocument(document, {
+						viewColumn: vscode.ViewColumn.Beside,
+						preview: false,
+					});
+				} catch (error) {
+					globalThis.logger.error(
+						'Failed to open stress test example',
+						error,
+					);
+					void vscode.window.showErrorMessage(
+						'Failed to open the generator example.',
+					);
+				}
+				break;
+			}
+
+			case 'pick-stress-file': {
+				const selected = await vscode.window.showOpenDialog({
+					canSelectFiles: true,
+					canSelectFolders: false,
+					canSelectMany: false,
+					openLabel:
+						message.role === 'std'
+							? 'Select std'
+							: 'Select generator',
+				});
+				const file = selected?.[0]?.fsPath;
+				if (file && isValidLanguage(file)) {
+					this.extensionToJudgeViewMessage({
+						command: 'stress-file-selected',
+						role: message.role,
+						path: file,
+					});
+				} else if (file) {
+					void vscode.window.showErrorMessage(
+						'Unsupported source file extension.',
+					);
+				}
+				break;
+			}
+
+			case 'copy-text': {
+				try {
+					await vscode.env.clipboard.writeText(message.text);
+				} catch (error) {
+					globalThis.logger.error(
+						'Failed to copy text from webview',
+						error,
+					);
+					void vscode.window.showErrorMessage(
+						'Failed to copy text to the clipboard.',
+					);
+				}
+				break;
+			}
+
+			case 'save': {
+				if (this.saveDraftIfPopulated(message.problem)) { break; }
+				if (!saveProblemFromWebview(message.problem)) {
+					const current = getProblem(message.problem.srcPath);
+					if (current) { this.extensionToJudgeViewMessage({ command: 'new-problem', problem: current, onlyIfActive: true }); }
+				}
+				break;
+			}
+
+			case 'kill-running': {
+				const runSource = JudgeViewProvider.runOwner?.embedded?.sourcePath ?? JudgeViewProvider.runOwner?.problemPath;
+				if (this.embedded && runSource !== this.embedded.sourcePath) { break; }
+				if (message.testcaseId !== undefined) { stopTestcase(message.problem.srcPath, message.testcaseId); }
+				else { killRunning(); }
+				break;
+			}
+
+			case 'get-ext-logs': {
+				this.sendExtLogs();
+				break;
+			}
+
+			case 'delete-tcs': {
+				if (this.embedded) { break; }
+				this.extensionToJudgeViewMessage({
+					command: 'new-problem',
+					problem: undefined,
+					onlineJudgeEnv: getDefaultOnlineJudge(),
+				});
+				await deleteProblemFile(message.problem.srcPath);
+				break;
+			}
+
+			case 'submitBrowser': {
+				logSubmission(`Webview submitBrowser received; currentProblem=${!!this.currentProblem}`);
+				try {
+					if (this.currentProblem) { await fillBrowserSubmission(this.currentProblem); }
+				} finally {
+					await this.extensionToJudgeViewMessage({ command: 'submit-finished' });
+				}
+				break;
+			}
+
+			case 'submitWithChoice': {
+				logSubmission(`Webview submitWithChoice received; currentProblem=${!!this.currentProblem}`);
+				try {
+					let method = getDefaultSubmitMethod();
+					if (method === 'ask') {
+						const selection = await vscode.window.showQuickPick([
+							{ label: 'VJudge', value: 'vjudge' as const },
+							// allow-any-unicode-next-line
+							{ label: localize('judger.submit.native', '原 OJ'), value: 'native' as const },
+							{ label: localize('judger.prompt.openSettings', "Don't Ask Every Time, Go to Settings"), value: 'settings' as const },
+							// allow-any-unicode-next-line
+						], { placeHolder: localize('judger.submit.chooseMethod', '选择提交方式') });
+						if (!selection) { break; }
+						if (selection.value === 'settings') {
+							await vscode.commands.executeCommand('workbench.action.openSettings', '@id:judger.general.defaultSubmitMethod');
 							break;
 						}
-						const problem = this.resolveRunProblem(message.problem);
-						if (!problem) { break; }
-						const id = message.id;
-						this.ordinaryRunRunning = true;
-						clearKillRequested();
-						void runSingleAndSave(problem, id).catch(error => {
-							void vscode.window.showErrorMessage(localize('judger.run.failed', 'Could not run testcases: {0}', String(error)));
-						}).finally(() => {
-							this.ordinaryRunRunning = false;
-							this.extensionToJudgeViewMessage({ command: 'not-running' });
-						});
+						method = selection.value;
+					}
+					if (method === 'vjudge') {
+						if (this.currentProblem) { await fillBrowserSubmission(this.currentProblem); }
+					} else {
+						const hostname = new URL(message.problem.url).hostname;
+						if (hostname === 'open.kattis.com') { await submitKattisProblem(message.problem); }
+						else { storeSubmitProblem(message.problem); }
+					}
+				} finally {
+					await this.extensionToJudgeViewMessage({ command: 'submit-finished' });
+				}
+				break;
+			}
+
+			case 'submitCf': {
+				storeSubmitProblem(message.problem);
+				break;
+			}
+
+			case 'submitCSES': {
+				storeSubmitProblem(message.problem);
+				break;
+			}
+			case 'submitKattis': {
+				await submitKattisProblem(message.problem);
+				break;
+			}
+
+			case 'submitShortestPath': {
+				try {
+					await vscode.commands.executeCommand(
+						'shortestpath.oj.submitProblem',
+						message.problem,
+					);
+				} catch (error) {
+					void vscode.window.showErrorMessage(
+						error instanceof Error
+							? error.message
+							: String(error),
+					);
+				}
+				break;
+			}
+
+			case 'online-judge-env': {
+				switch (message.value) {
+					case 'true': {
+						setOnlineJudgeEnv(true);
 						break;
 					}
-
-					case 'run-all-and-save': {
-						void this.runAll(message.problem).catch(error => {
-							void vscode.window.showErrorMessage(localize('judger.run.failed', 'Could not run testcases: {0}', String(error)));
-						});
+					case 'false': {
+						setOnlineJudgeEnv(false);
 						break;
 					}
-
-					case 'stress-start': {
-						if (
-							isStressTestRunning() ||
-							isIntegratedTestRunning() || this.ordinaryRunRunning ||
-							runningBinaries.length > 0 ||
-							runningCompilers.length > 0
-						) {
-							this.extensionToJudgeViewMessage({
-								command: 'stress-finished',
-								runId: message.runId,
-								state: 'error',
-								iteration: 0,
-								message:
-									'Stop the current run before starting a stress test.',
-							});
-							break;
-						}
-						const problem = this.resolveRunProblem(message.problem);
-						if (problem) { await this.startStressTest({ ...message, problem }); }
-						break;
-					}
-
-					case 'stress-stop': {
-						if (isStressTestRunning()) {
-							killRunning();
-						}
-						break;
-					}
-
-					case 'get-stress-state': {
+					case 'default': {
+						const val = getDefaultOnlineJudge();
+						setOnlineJudgeEnv(val);
 						this.extensionToJudgeViewMessage({
-							command: 'stress-state',
-							srcPath: message.srcPath,
-							state: this.stressSession.snapshotFor(message.srcPath) ?? null,
+							command: 'update-online-judge-env',
+							value: val,
 						});
 						break;
-					}
-
-					case 'open-stress-example': {
-						try {
-							const document =
-								await vscode.workspace.openTextDocument({
-									language: message.language,
-									content: message.content,
-								});
-							await vscode.window.showTextDocument(document, {
-								viewColumn: vscode.ViewColumn.Beside,
-								preview: false,
-							});
-						} catch (error) {
-							globalThis.logger.error(
-								'Failed to open stress test example',
-								error,
-							);
-							void vscode.window.showErrorMessage(
-								'Failed to open the generator example.',
-							);
-						}
-						break;
-					}
-
-					case 'pick-stress-file': {
-						const selected = await vscode.window.showOpenDialog({
-							canSelectFiles: true,
-							canSelectFolders: false,
-							canSelectMany: false,
-							openLabel:
-								message.role === 'std'
-									? 'Select std'
-									: 'Select generator',
-						});
-						const file = selected?.[0]?.fsPath;
-						if (file && isValidLanguage(file)) {
-							this.extensionToJudgeViewMessage({
-								command: 'stress-file-selected',
-								role: message.role,
-								path: file,
-							});
-						} else if (file) {
-							void vscode.window.showErrorMessage(
-								'Unsupported source file extension.',
-							);
-						}
-						break;
-					}
-
-					case 'copy-text': {
-						try {
-							await vscode.env.clipboard.writeText(message.text);
-						} catch (error) {
-							globalThis.logger.error(
-								'Failed to copy text from webview',
-								error,
-							);
-							void vscode.window.showErrorMessage(
-								'Failed to copy text to the clipboard.',
-							);
-						}
-						break;
-					}
-
-					case 'save': {
-						if (!saveProblemFromWebview(message.problem)) {
-							const current = getProblem(message.problem.srcPath);
-							if (current) { this.extensionToJudgeViewMessage({ command: 'new-problem', problem: current, onlyIfActive: true }); }
-						}
-						break;
-					}
-
-					case 'kill-running': {
-						if (message.testcaseId !== undefined) { stopTestcase(message.problem.srcPath, message.testcaseId); }
-						else { killRunning(); }
-						break;
-					}
-
-					case 'get-ext-logs': {
-						this.sendExtLogs();
-						break;
-					}
-
-					case 'delete-tcs': {
-						this.extensionToJudgeViewMessage({
-							command: 'new-problem',
-							problem: undefined,
-							onlineJudgeEnv: getDefaultOnlineJudge(),
-						});
-						await deleteProblemFile(message.problem.srcPath);
-						break;
-					}
-
-					case 'submitBrowser': {
-						logSubmission(`Webview submitBrowser received; currentProblem=${!!this.currentProblem}`);
-						try {
-							if (this.currentProblem) { await fillBrowserSubmission(this.currentProblem); }
-						} finally {
-							await this.extensionToJudgeViewMessage({ command: 'submit-finished' });
-						}
-						break;
-					}
-
-					case 'submitWithChoice': {
-						logSubmission(`Webview submitWithChoice received; currentProblem=${!!this.currentProblem}`);
-						try {
-							let method = getDefaultSubmitMethod();
-							if (method === 'ask') {
-								const selection = await vscode.window.showQuickPick([
-									{ label: 'VJudge', value: 'vjudge' as const },
-									// allow-any-unicode-next-line
-									{ label: localize('judger.submit.native', '原 OJ'), value: 'native' as const },
-									{ label: localize('judger.prompt.openSettings', "Don't Ask Every Time, Go to Settings"), value: 'settings' as const },
-									// allow-any-unicode-next-line
-								], { placeHolder: localize('judger.submit.chooseMethod', '选择提交方式') });
-								if (!selection) { break; }
-								if (selection.value === 'settings') {
-									await vscode.commands.executeCommand('workbench.action.openSettings', '@id:judger.general.defaultSubmitMethod');
-									break;
-								}
-								method = selection.value;
-							}
-							if (method === 'vjudge') {
-								if (this.currentProblem) { await fillBrowserSubmission(this.currentProblem); }
-							} else {
-								const hostname = new URL(message.problem.url).hostname;
-								if (hostname === 'open.kattis.com') { await submitKattisProblem(message.problem); }
-								else { storeSubmitProblem(message.problem); }
-							}
-						} finally {
-							await this.extensionToJudgeViewMessage({ command: 'submit-finished' });
-						}
-						break;
-					}
-
-					case 'submitCf': {
-						storeSubmitProblem(message.problem);
-						break;
-					}
-
-					case 'submitCSES': {
-						storeSubmitProblem(message.problem);
-						break;
-					}
-					case 'submitKattis': {
-						await submitKattisProblem(message.problem);
-						break;
-					}
-
-					case 'submitShortestPath': {
-						try {
-							await vscode.commands.executeCommand(
-								'shortestpath.oj.submitProblem',
-								message.problem,
-							);
-						} catch (error) {
-							void vscode.window.showErrorMessage(
-								error instanceof Error
-									? error.message
-									: String(error),
-							);
-						}
-						break;
-					}
-
-					case 'online-judge-env': {
-						switch (message.value) {
-							case 'true': {
-								setOnlineJudgeEnv(true);
-								break;
-							}
-							case 'false': {
-								setOnlineJudgeEnv(false);
-								break;
-							}
-							case 'default': {
-								const val = getDefaultOnlineJudge();
-								setOnlineJudgeEnv(val);
-								this.extensionToJudgeViewMessage({
-									command: 'update-online-judge-env',
-									value: val,
-								});
-								break;
-							}
-						}
-						break;
-					}
-
-					case 'get-initial-problem': {
-						this.getInitialProblem();
-						break;
-					}
-
-					case 'set-hide-output-diff': {
-						// message.value expected boolean
-						try {
-							await updatePreference(
-								'general.hideOutputDifference',
-								message.value,
-								vscode.ConfigurationTarget.Global,
-							);
-						} catch (err) {
-							globalThis.logger.error(
-								'Failed to update preference',
-								err,
-							);
-						}
-						break;
-					}
-
-					case 'create-local-problem': {
-						runTestCases();
-						break;
-					}
-
-					case 'url': {
-						vscode.env.openExternal(vscode.Uri.parse(message.url));
-						break;
-					}
-
-					case 'open-settings': {
-						vscode.commands.executeCommand(
-							'workbench.action.openSettings',
-							'@ext:shortestpath.judger',
-						);
-						break;
-					}
-
-					case 'open-file': {
-						try {
-							const doc = await vscode.workspace.openTextDocument(
-								message.path,
-							);
-							await vscode.window.showTextDocument(doc, {
-								viewColumn: vscode.ViewColumn.One,
-								preview: false,
-							});
-						} catch (err: any) {
-							globalThis.logger.error('Failed to open file', err);
-							vscode.window.showErrorMessage(
-								`Failed to open file: ${err.message}`,
-							);
-						}
-						break;
-					}
-
-					default: {
-						globalThis.logger.error(
-							'Unknown event received from webview',
-						);
 					}
 				}
-			},
-		);
+				break;
+			}
+
+			case 'get-initial-problem': {
+				this.getInitialProblem();
+				break;
+			}
+
+
+			case 'create-local-problem': {
+				runTestCases();
+				break;
+			}
+
+			case 'url': {
+				vscode.env.openExternal(vscode.Uri.parse(message.url));
+				break;
+			}
+
+			case 'open-settings': {
+				vscode.commands.executeCommand(
+					'workbench.action.openSettings',
+					'@ext:shortestpath.judger',
+				);
+				break;
+			}
+
+			case 'open-file': {
+				try {
+					const doc = await vscode.workspace.openTextDocument(
+						message.path,
+					);
+					await vscode.window.showTextDocument(doc, {
+						viewColumn: vscode.ViewColumn.One,
+						preview: false,
+					});
+				} catch (err: any) {
+					globalThis.logger.error('Failed to open file', err);
+					vscode.window.showErrorMessage(
+						`Failed to open file: ${err.message}`,
+					);
+				}
+				break;
+			}
+
+			default: {
+				globalThis.logger.error(
+					'Unknown event received from webview',
+				);
+			}
+		}
 	}
 
 	private sendExtLogs() {
@@ -668,11 +707,16 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	private persistImportedTests(srcPath: string, tests: TestCase[]) {
+		if (!getProblem(srcPath) && this.currentProblem?.srcPath === srcPath) {
+			saveProblem(srcPath, { ...this.currentProblem, tests: [] });
+		}
 		const updated = persistImportedTests(srcPath, tests, vscode.workspace.getConfiguration('judger.problem').get('clearBeforeLoad', false));
 		if (updated) { this.extensionToJudgeViewMessage({ command: 'new-problem', problem: updated, onlyIfActive: true }); }
 	}
 
 	private resolveRunProblem(snapshot: Problem): Problem | null {
+		if (this.saveDraftIfPopulated(snapshot)) { return getProblem(snapshot.srcPath); }
+		if (this.currentProblem?.srcPath === snapshot.srcPath && !getProblem(snapshot.srcPath)) { return null; }
 		if (!saveProblemFromWebview(snapshot)) {
 			const current = getProblem(snapshot.srcPath);
 			this.extensionToJudgeViewMessage({ command: 'new-problem', problem: current ?? undefined, onlyIfActive: !!current });
@@ -687,6 +731,15 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		return current;
 	}
 
+	/** Persist only a populated draft, and only for the source owned by this view. */
+	private saveDraftIfPopulated(problem: Problem): boolean {
+		if (!shouldPersistLocalDraft(problem, this.currentProblem?.srcPath, !!getProblem(problem.srcPath))) { return false; }
+		saveProblem(problem.srcPath, problem);
+		this.currentProblem = problem;
+		this.extensionToJudgeViewMessage({ command: 'problem-options', srcPath: problem.srcPath, patch: { storageRevision: problem.storageRevision } });
+		return true;
+	}
+
 	public async compileSource(srcPath: string) {
 		if (isStressTestRunning() || isIntegratedTestRunning() || this.ordinaryRunRunning || runningBinaries.length > 0 || runningCompilers.length > 0) {
 			void vscode.window.showErrorMessage(localize('judger.run.busy', 'Stop the current run before running testcases.'));
@@ -697,7 +750,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		const problem = getProblem(srcPath);
 		const executable = retainExecutable(getBinSaveLocation(srcPath, problem ? problemLanguage(getLanguage(srcPath), problem) : getLanguage(srcPath)), srcPath);
 		try { await compileFile(srcPath, { instrumentation: !problem?.interactorPath, language: problem ? problemLanguage(getLanguage(srcPath), problem) : getLanguage(srcPath) }); }
-		finally { executable.dispose(); this.ordinaryRunRunning = false; this.extensionToJudgeViewMessage({ command: 'not-running' }); }
+		finally { executable.dispose(); this.extensionToJudgeViewMessage({ command: 'not-running' }); this.ordinaryRunRunning = false; }
 	}
 
 	public async runAll(problem: Problem) {
@@ -712,8 +765,8 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		try { await runAllAndSave(current); }
 		catch (error) { void vscode.window.showErrorMessage(localize('judger.run.failed', 'Could not run testcases: {0}', String(error))); }
 		finally {
-			this.ordinaryRunRunning = false;
 			this.extensionToJudgeViewMessage({ command: 'not-running' });
+			this.ordinaryRunRunning = false;
 		}
 	}
 
@@ -728,6 +781,10 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	private getInitialProblem() {
+		if (this.embedded) {
+			this.extensionToJudgeViewMessage({ command: 'new-problem', problem: getProblem(this.embedded.sourcePath) ?? undefined });
+			return;
+		}
 		const doc = vscode.window.activeTextEditor?.document;
 		this.extensionToJudgeViewMessage({
 			command: 'new-problem',
@@ -737,7 +794,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 			problem: getInitialJudgeProblem(
 				doc,
 				this.currentProblem,
-				getProblemForDocument,
+				document => getProblemForDocument(document) ?? (document ? localProblemDraft(document.fileName) : undefined),
 			),
 			onlineJudgeEnv: onlineJudgeEnv,
 		});
@@ -751,6 +808,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 	public problemPath: string | undefined;
 
 	public async focus() {
+		if (this.embedded) { return; }
 		globalThis.logger.log('focusing');
 		if (!this._view) {
 			await vscode.commands.executeCommand('judger.judgeView.focus');
@@ -761,6 +819,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 
 	private focusIfNeeded = (message: VSToWebViewMessage) => {
 		globalThis.logger.log(message.command);
+		if (this.embedded || JudgeViewProvider.runOwner?.embedded) { return; }
 
 		if (usesIntegratedTests(this.currentProblem)) {
 			return;
@@ -811,6 +870,18 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 	public extensionToJudgeViewMessage = async (
 		message: VSToWebViewMessage,
 	) => {
+		if (message.command === 'new-problem' && message.problem) {
+			message.freopenTargets = sourceFreopenTargets(message.problem.srcPath, vscode.workspace.textDocuments);
+		}
+		if (!this.embedded) {
+			for (const view of this.embeddedViews) {
+				const source = 'srcPath' in message ? message.srcPath : 'problem' in message ? message.problem?.srcPath : undefined;
+				const runSource = JudgeViewProvider.runOwner?.embedded?.sourcePath ?? JudgeViewProvider.runOwner?.problemPath;
+				if (source === view.embedded?.sourcePath || source === undefined && message.command !== 'new-problem' && runSource === view.embedded?.sourcePath) {
+					void view.extensionToJudgeViewMessage(message);
+				}
+			}
+		}
 		if (message.command === 'problem-options' && message.patch) {
 			if (this.currentProblem?.srcPath === message.srcPath) { this.currentProblem = { ...this.currentProblem, ...message.patch }; }
 			const recent = this.recentProblems.get(message.srcPath);
@@ -830,6 +901,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 			this.problemPath = message.problem?.srcPath;
 		}
 		this.focusIfNeeded(message);
+		if (this.embedded) { this.embedded.postMessage(message); return; }
 		if (
 			(this._view && this._view.visible) ||
 			(this._view && getRetainWebviewContextPref())
@@ -851,9 +923,16 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 	};
 
 	private _getHtmlForWebview(webview: vscode.Webview) {
-		const styleUri = webview.asWebviewUri(
-			vscode.Uri.joinPath(this._extensionUri, 'dist', 'app.css'),
-		);
+		// Cache-bust webview assets: the vscode-webview service worker keeps serving
+		// previously cached scripts after rebuilds unless the URL changes.
+		const bust = (relative: string) => {
+			const uri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, relative));
+			let version = 0;
+			try { version = Math.floor(fs.statSync(path.join(this._extensionUri.fsPath, relative)).mtimeMs); } catch { /* Fall back to an unversioned URL. */ }
+			return uri.with({ query: `v=${version}` });
+		};
+
+		const styleUri = bust(path.join('dist', 'app.css'));
 
 		const remoteServerAddress = getRemoteServerAddressPref();
 
@@ -872,13 +951,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 			),
 		);
 
-		const scriptUri = webview.asWebviewUri(
-			vscode.Uri.joinPath(
-				this._extensionUri,
-				'dist',
-				'frontend.module.js',
-			),
-		);
+		const scriptUri = bust(path.join('dist', 'frontend.module.js'));
 
 		const meowAudioUri = webview.asWebviewUri(
 			vscode.Uri.joinPath(this._extensionUri, 'dist', 'meow.mp3'),
@@ -896,13 +969,18 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 			pythonCommand = 'python';
 		}
 
-		const problemConfiguration = vscode.workspace.getConfiguration('judger.problem', vscode.window.activeTextEditor?.document.uri ?? null);
-		const bootstrap = webviewBootstrap({
+		const problemConfiguration = vscode.workspace.getConfiguration('judger.problem', this.embedded ? vscode.Uri.file(this.embedded.sourcePath) : vscode.window.activeTextEditor?.document.uri ?? null);
+		const values = {
 			meowAudioUri: meowAudioUri.toString(), remoteMessage, generatedJsonUri: generatedJsonUri.toString(),
-			remoteServerAddress, showLiveUserCount, showOutputDifference: !getHideOutputDifferencePref(), translations: translation,
+			remoteServerAddress, showLiveUserCount, translations: translation,
 			judgePreferences: { expandBehavior: problemConfiguration.get('expandBehavior', 'failed'), hiddenStatuses: problemConfiguration.get('hiddenStatuses', []), clearBeforeLoad: problemConfiguration.get('clearBeforeLoad', false) },
-			locale, pythonCommand,
-		});
+			locale, pythonCommand, embeddedSourcePath: this.embedded?.sourcePath,
+		};
+		const bootstrap = webviewBootstrap(values);
+		const embeddedScript = bust(path.join('dist', 'embedded.module.js'));
+		const scripts = this.embedded
+			? `<script src="${embeddedScript}" data-config="${JSON.stringify(values).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"></script>`
+			: `<script>${bootstrap}</script>`;
 		const html = `
             <!DOCTYPE html>
             <html>
@@ -919,9 +997,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
                             >report the bug on GitHub</a
                         >.
                     </div>
-                    <script>
-                        ${bootstrap}
-                    </script>
+                    ${scripts}
                     <script src="${scriptUri}"></script>
                 </body>
             </html>
