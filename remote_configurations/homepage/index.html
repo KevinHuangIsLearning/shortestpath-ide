@@ -3,7 +3,7 @@
 <html lang="zh-CN">
 <head>
 	<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-	<title>ShortestPath · Home</title>
+	<title>ShortestPath IDE</title>
 	<style>
 /*---------------------------------------------------------------------------------------------
  *  Copyright (c) 2026 ShortestPath IDE contributors.
@@ -17,6 +17,7 @@
 	--paper: var(--vscode-editor-background);
 	--ink: var(--vscode-editor-foreground);
 	--muted: var(--vscode-descriptionForeground);
+	--surface: color-mix(in srgb, var(--ink) 4%, var(--paper));
 	--line: var(--vscode-widget-border, var(--vscode-panel-border));
 	--hover: var(--vscode-list-hoverBackground);
 	--accent: var(--vscode-textLink-foreground);
@@ -24,9 +25,10 @@
 	--button-hover: var(--vscode-button-hoverBackground);
 	--button-ink: var(--vscode-button-foreground);
 	--focus: var(--vscode-focusBorder);
-	--radius: var(--vscode-cornerRadius-medium, 6px);
+	--control-radius: var(--vscode-cornerRadius-large, 8px);
+	--group-radius: var(--vscode-cornerRadius-xLarge, 12px);
+	--action-radius: var(--vscode-cornerRadius-circle, 999px);
 	--font: var(--homepage-font, system-ui);
-	--mono: var(--vscode-editor-font-family, ui-monospace);
 	--heat-0: color-mix(in srgb, var(--ink) 7%, var(--paper));
 	--heat-1: color-mix(in srgb, var(--accent) 25%, var(--paper));
 	--heat-2: color-mix(in srgb, var(--accent) 45%, var(--paper));
@@ -42,51 +44,43 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 [hidden] { display: none !important; }
 h1, h2, p { margin: 0; }
 h1, h2 { font-style: normal; overflow-wrap: anywhere; }
-.home { display: grid; grid-template-columns: minmax(230px, .8fr) minmax(0, 1.4fr); column-gap: clamp(36px, 5vw, 72px); max-width: 1280px; min-height: 100vh; align-content: center; margin: auto; padding: clamp(28px, 5vh, 60px) clamp(24px, 4.5vw, 64px) 24px; }
+.home { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(0, 1.4fr); gap: 24px; max-width: 1080px; min-height: 100vh; align-content: start; margin: auto; padding: clamp(24px, 5vh, 48px) clamp(16px, 4vw, 32px) 24px; }
 .personal { min-width: 0; }
-.identity { display: flex; align-items: baseline; gap: 8px; margin-bottom: 42px; }
-.wordmark { font-size: 15px; font-weight: 650; letter-spacing: -.4px; }
-.edition { font: 10px var(--mono); color: var(--muted); letter-spacing: 1px; }
-.today { font-size: 11px; color: var(--muted); margin-bottom: 11px; }
-h1 { font-size: clamp(27px, 3vw, 36px); font-weight: 550; letter-spacing: -.7px; line-height: 1.45; }
-.intro > p:last-child { color: var(--muted); margin-top: 13px; font-size: 12px; max-width: 290px; line-height: 1.9; }
-.section-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 18px; }
+.today { font-size: 12px; color: var(--muted); margin-top: 4px; }
+h1 { font-size: 20px; font-weight: 600; line-height: 1.4; }
+.section-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 8px; }
 h2 { font-size: 13px; font-weight: 600; }
-.section-note { color: var(--muted); font-size: 10px; }
-.quiet { background: none; border: 0; color: var(--accent); font-size: 11px; padding: 0; white-space: nowrap; }
+.section-note { color: var(--muted); font-size: 12px; }
+.quiet { background: none; border: 0; color: var(--accent); font-size: 12px; padding: 0; white-space: nowrap; }
 .quiet:hover { text-decoration: underline; }
-.countdown { margin-top: 31px; padding-top: 22px; border-top: 1px solid var(--line); }
-.countdown .section-heading { margin-bottom: 11px; }
-.countdown-target { display: block; font-size: 13px; font-weight: 500; margin-bottom: 9px; overflow-wrap: anywhere; }
-.countdown-value { display: flex; align-items: baseline; gap: 12px; }
-.countdown-value strong { font: 500 clamp(50px, 5.5vw, 72px)/1 var(--font); font-variant-numeric: tabular-nums; letter-spacing: -3px; }
-.countdown-value span { font-size: 11px; color: var(--muted); }
-.countdown-date { font: 10px var(--mono); color: var(--muted); display: block; margin-top: 10px; }
-.motivation { display: flex; gap: 11px; align-items: stretch; margin-top: 28px; max-width: 290px; }
-.quote-line { width: 2px; background: var(--accent); flex-shrink: 0; }
-.motivation p { font-size: 12px; line-height: 1.9; color: var(--muted); }
-.quick-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 27px; }
-.quick-actions > button { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 11px; background: none; font-size: 11px; white-space: nowrap; }
-.quick-actions > button:hover { background: var(--hover); }
+.countdown { margin-top: 24px; }
+.countdown-target { display: block; font-weight: 600; margin-bottom: 8px; overflow-wrap: anywhere; }
+.countdown-value { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; }
+.countdown-value strong { font: 600 32px/1 var(--font); font-variant-numeric: tabular-nums; }
+.countdown-value span { font-size: 12px; color: var(--muted); }
+.countdown-date { color: var(--muted); display: block; margin-top: 8px; font-size: 12px; }
+.quick-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 24px; }
+.quick-actions > button { border: 1px solid var(--line); border-radius: var(--action-radius); min-height: 28px; padding: 4px 12px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font-size: 12px; }
+.quick-actions > button:hover { background: var(--vscode-button-secondaryHoverBackground, var(--hover)); }
 .quick-actions > .primary { background: var(--button); color: var(--button-ink); border-color: var(--button); display: flex; gap: 4px; }
 .quick-actions > .primary:hover { background: var(--button-hover); }
-.recent-link { margin-top: 13px; }
-.workspace { min-width: 0; border-left: 1px solid var(--line); padding-left: clamp(24px, 3vw, 40px); padding-top: 5px; }
-.empty { color: var(--muted); padding: 14px 0 26px; font-size: 12px; }
-.favorite-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 16px; align-content: start; min-height: 145px; max-height: 225px; overflow-y: auto; }
-.favorite-item { display: flex; align-items: center; gap: 10px; padding: 11px 8px; border: 0; border-radius: var(--radius); background: none; min-width: 0; text-align: left; font-size: 12px; }
+.workspace { min-width: 0; }
+.empty { grid-column: 1 / -1; color: var(--muted); padding: 8px; font-size: 12px; }
+.favorite-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 4px; max-height: 240px; overflow-y: auto; padding: 4px; border-radius: var(--group-radius); background: var(--surface); }
+.favorite-items > .quiet { justify-self: start; padding: 4px 8px; }
+.favorite-item { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--control-radius); background: none; min-width: 0; text-align: left; }
 .favorite-item:hover { background: var(--hover); }
 .favorite-item span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.favorite-mark { display: grid; place-items: center; width: 29px; height: 29px; flex-shrink: 0; color: var(--muted); border: 1px solid var(--line); border-radius: var(--radius); font-size: 11px; }
-.favorite-mark img { display: block; width: 20px; height: 20px; object-fit: contain; border-radius: 3px; }
-.training { margin-top: 30px; border-top: 1px solid var(--line); padding-top: 24px; }
+.favorite-mark { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; color: var(--muted); background: var(--paper); border-radius: var(--control-radius); font-size: 12px; }
+.favorite-mark img { display: block; width: 16px; height: 16px; object-fit: contain; }
+.training { margin-top: 24px; }
 .heading-with-note { display: flex; gap: 12px; align-items: baseline; }
-.heatmap-scroll { overflow-x: auto; padding: 2px 2px 7px; }
+.heatmap-scroll { overflow-x: auto; padding: 12px; border-radius: var(--group-radius); background: var(--surface); }
 .heatmap-calendar { min-width: 580px; }
 .heatmap-months { display: grid; font: 9px var(--font); color: var(--muted); margin-bottom: 8px; }
 .heatmap-months > span { white-space: nowrap; }
 .heatmap-grid { display: grid; grid-template-rows: repeat(7, 9px); grid-auto-flow: column; grid-auto-columns: minmax(8px, 1fr); gap: 3px; }
-.heatmap-day, .legend i { background: var(--heat-0); border: 0; border-radius: 2px; min-width: 0; padding: 0; }
+.heatmap-day, .legend i { background: var(--heat-0); border: 0; border-radius: var(--vscode-cornerRadius-xSmall, 2px); min-width: 0; padding: 0; }
 .heatmap-day { width: 100%; height: 9px; }
 .heatmap-day:hover { outline: 1px solid var(--focus); outline-offset: 1px; }
 .level-1 { background: var(--heat-1) !important; }
@@ -97,63 +91,49 @@ h2 { font-size: 13px; font-weight: 600; }
 .heatmap-caption > p { color: var(--muted); font-size: 10px; }
 .legend { display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--muted); margin-left: auto; }
 .legend i { display: block; width: 9px; height: 9px; }
-.resources { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 31px; padding-top: 22px; border-top: 1px solid var(--line); }
-.resources > button { background: none; color: var(--muted); border: 0; padding: 0; text-align: left; font-size: 11px; white-space: nowrap; }
+.resources { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 24px; }
+.resources > button { background: none; color: var(--muted); border: 0; padding: 4px 0; text-align: left; font-size: 12px; }
 .resources > button:hover { color: var(--accent); }
-footer { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); font: 10px var(--font); color: var(--muted); }
+footer { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .footer-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.footer-actions button { border: 0; background: none; color: var(--muted); font-size: 10px; padding: 0; white-space: nowrap; }
+.footer-actions button { border: 0; background: none; color: var(--muted); font-size: 12px; padding: 4px 0; }
 .footer-actions button:hover { color: var(--accent); }
-.status { grid-column: 1 / -1; font-size: 11px; color: var(--muted); margin-top: 10px; min-height: 18px; }
-@media (max-width: 800px) {
-	.home { grid-template-columns: minmax(0, 1fr); align-content: start; }
-	.identity { margin-bottom: 26px; }
-	.intro > p:last-child, h1 { max-width: none; }
-	.workspace { border-left: 0; border-top: 1px solid var(--line); padding: 27px 0 0; margin-top: 32px; }
-	.countdown { max-width: 400px; }
-	.favorite-items { min-height: 0; }
-	footer { flex-direction: column; gap: 9px; margin-top: 30px; }
-}
-@media (max-width: 380px) {
-	.section-heading { flex-direction: column; gap: 7px; }
-	.quick-actions { gap: 6px; }
-	.quick-actions > button { padding: 8px 10px; }
-	.resources { gap: 17px; }
+.status { grid-column: 1 / -1; font-size: 12px; color: var(--muted); min-height: 18px; }
+@media (max-width: 680px) {
+	.home { grid-template-columns: minmax(0, 1fr); }
 }
 
-.countdown-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:17px; }
-.countdown-item { border:0; border-radius:var(--radius); background:none; padding:8px 0; text-align:left; min-width:0; }
-.countdown-item + .countdown-item { border-left:1px solid var(--line); padding-left:18px; border-radius:0; }
-.countdown-item .countdown-value { gap:7px; }
-.countdown-item .countdown-value strong { font-size:46px; letter-spacing:-2px; }
-.countdown-item .countdown-date { font-size:9px; }
+.countdown-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); border-radius: var(--group-radius); background: var(--surface); }
+.countdown-item { min-width: 0; padding: 12px; }
 </style>
 
 </head>
 <body>
 	<main class="home">
-		<aside class="personal" aria-label="Personal">
-			<div class="identity"><span class="wordmark">ShortestPath</span><span class="edition">IDE</span></div>
-			<header class="intro"><p id="today" class="today"></p><h1 id="greeting">今天，也向前一步。</h1><p data-i18n="subtitle">专注眼前这一题。剩下的，一步一步来。</p></header>
+		<aside class="personal" aria-label="开始">
+			<header><h1>ShortestPath IDE</h1><p id="today" class="today"></p></header>
 			<section class="countdown" aria-labelledby="countdown-heading">
 				<div class="section-heading"><h2 id="countdown-heading" data-i18n="countdown">目标倒计时</h2></div>
 				<div id="countdown" data-slot="countdown" aria-live="polite"></div>
 			</section>
-			<div class="motivation"><span class="quote-line" aria-hidden="true"></span><p id="motivation">多想一步，离答案就近一步。</p></div>
-			<div class="quick-actions"><button class="primary" data-command="workbench.action.files.newUntitledFile"><span aria-hidden="true">＋</span><span data-i18n="newFile">新建文件</span></button><button data-command="workbench.action.files.openFolder" data-i18n="openFolder">打开文件夹</button><button data-command="shortestpath.mode.browse" data-i18n="browse">浏览题库 ↗</button></div>
-			<button class="quiet recent-link" data-command="shortestpath.homepage.openRecent" data-i18n="allRecent">最近项目 ↗</button>
+			<div class="quick-actions">
+				<button class="primary" data-command="workbench.action.files.newUntitledFile" data-i18n="newFile">新建文件</button>
+				<button data-command="workbench.action.files.openFolder" data-i18n="openFolder">打开文件夹</button>
+				<button data-command="shortestpath.mode.browse" data-i18n="browse">浏览题库</button>
+				<button data-command="shortestpath.homepage.openRecent" data-i18n="allRecent">最近项目</button>
+			</div>
 		</aside>
 		<div class="workspace">
-			<section class="favorites" aria-labelledby="favorites-heading"><div class="section-heading"><h2 id="favorites-heading" data-i18n="favorites">收藏夹</h2><span class="section-note" data-i18n="browserFavorites">来自浏览器</span></div><div id="favorite-items" data-slot="browser-favorites" class="favorite-items"><p class="empty" data-i18n="loading">正在读取…</p></div></section>
+			<section class="favorites" aria-labelledby="favorites-heading"><div class="section-heading"><h2 id="favorites-heading" data-i18n="favorites">浏览器收藏夹</h2></div><div id="favorite-items" data-slot="browser-favorites" class="favorite-items"><p class="empty" data-i18n="loading">正在读取…</p></div></section>
 			<section data-slot="study-plan" id="study-plan" hidden></section>
 			<section class="training" aria-labelledby="training-heading">
-				<div class="section-heading"><div class="heading-with-note"><h2 id="training-heading" data-i18n="training">做题记录</h2><span class="section-note" data-i18n="pastYear">最近 365 天</span></div><button class="quiet" data-command="shortestpath.mode.dashboard" data-i18n="dashboard">做题统计 ↗</button></div>
+				<div class="section-heading"><div class="heading-with-note"><h2 id="training-heading" data-i18n="training">刷题记录</h2><span class="section-note" data-i18n="pastYear">最近 365 天</span></div><button class="quiet" data-command="shortestpath.mode.dashboard" data-i18n="dashboard">打开刷题记录</button></div>
 				<div id="heatmap" data-slot="dashboard-heatmap" class="heatmap-scroll" aria-live="polite"><p class="empty" data-i18n="loading">正在读取…</p></div>
 				<div class="heatmap-caption"><p id="heatmap-note"></p><div class="legend"><span data-i18n="less">少</span><i class="level-0"></i><i class="level-1"></i><i class="level-2"></i><i class="level-3"></i><i class="level-4"></i><span data-i18n="more">多</span></div></div>
 			</section>
-			<nav class="resources" aria-label="Resources"><button data-command="shortestpath.homepage.documentation" data-i18n="docs">使用文档 ↗</button><button data-command="shortestpath.openSettings" data-i18n="settings">设置 ↗</button></nav>
+			<nav class="resources" aria-label="帮助与设置"><button data-command="shortestpath.homepage.documentation" data-i18n="docs">使用文档</button><button data-command="shortestpath.openSettings" data-i18n="settings">设置</button></nav>
 		</div>
-		<footer><span data-i18n="tagline">你的竞赛编程工作流</span><div class="footer-actions"><span id="version"></span><button id="check" hidden data-i18n="check">检查主页更新</button><button id="apply" hidden data-i18n="apply">打开新版 ↗</button><button data-command="shortestpath.action.checkForUpdates" data-i18n="ideUpdates">IDE 更新</button></div></footer>
+		<footer class="footer-actions"><button id="check" hidden data-i18n="check">检查主页更新</button><button id="apply" hidden data-i18n="apply">打开新版主页</button><button data-command="shortestpath.action.checkForUpdates" data-i18n="ideUpdates">检查软件更新</button></footer>
 		<p id="status" class="status" role="status" aria-live="polite"></p>
 	</main>
 	<script type="application/json" id="homepage-content">
@@ -178,13 +158,11 @@ const $ = selector => document.querySelector(selector);
 let english = false, revision, refreshInFlight, initialData = window.shortestpath.initialData;
 const distributed = JSON.parse(document.getElementById('homepage-content').textContent);
 const messages = {
-	headline: 'Pick up where you left off.', subtitle: 'Focus on this problem. Take the rest one step at a time.',
-	countdown: 'Milestones', allRecent: 'Recent Projects ↗', loading: 'Loading…', newFile: 'New File',
-	openFolder: 'Open Folder', browse: 'Browse Problems ↗', favorites: 'Favorites', browserFavorites: 'From your browser',
-	training: 'Problem Activity', pastYear: 'Past 365 days', dashboard: 'Problem Dashboard ↗', less: 'Less', more: 'More',
-	setup: 'Initial Setup ↗', setupHint: 'Prepare your toolchain', docs: 'Documentation ↗', docsHint: 'Get to know your workspace',
-	settings: 'Settings ↗', settingsHint: 'Make it yours', tagline: 'Your Competitive Programming Workflow',
-	check: 'Check Home Updates', apply: 'Open Updated Home ↗', ideUpdates: 'IDE Updates'
+	countdown: 'Countdowns', allRecent: 'Recent Projects', loading: 'Loading…', newFile: 'New File',
+	openFolder: 'Open Folder', browse: 'Browse Problems', favorites: 'Browser Favorites',
+	training: 'Practice History', pastYear: 'Past 365 days', dashboard: 'Open Practice History', less: 'Less', more: 'More',
+	docs: 'Documentation', settings: 'Settings',
+	check: 'Check for Home Updates', apply: 'Open Updated Home', ideUpdates: 'Check for Software Updates'
 };
 const text = (zh, en) => english ? en : zh;
 async function api(route, request) {
@@ -196,7 +174,10 @@ async function api(route, request) {
 async function command(id, args = []) {
 	$('#status').textContent = '';
 	try { await window.shortestpath.executeCommand(id, ...args); }
-	catch (error) { $('#status').textContent = error.message; }
+	catch (error) {
+		console.error('Home command failed', error);
+		$('#status').textContent = text('操作未完成，请重试。', 'Could not finish this action. Try again.');
+	}
 }
 document.querySelectorAll('[data-command]').forEach(button => button.onclick = async () => {
 	button.disabled = true;
@@ -206,10 +187,7 @@ function empty(parent, message) {
 	const p = document.createElement('p'); p.className = 'empty'; p.textContent = message; parent.replaceChildren(p);
 }
 function personal(data) {
-	const hour = data.hour ?? 12;
 	$('#today').textContent = data.date || '';
-	$('#greeting').textContent = text(hour < 11 ? '早上好，向前一步。' : hour < 14 ? '中午好，继续积累。' : hour < 18 ? '下午好，保持专注。' : '晚上好，继续向前。', hour < 11 ? 'Good morning. Keep going.' : hour < 18 ? 'Good afternoon. Stay curious.' : 'Good evening. One step further.');
-	$('#motivation').textContent = english ? distributed.motivation.en : distributed.motivation.zh;
 	const targets = distributed.countdowns.slice(0, 2);
 	reconcile($('#countdown'), 'snapshot', [targets, data.today], () => {
 		const parent = $('#countdown'); parent.className = 'countdown-pair';
@@ -233,7 +211,7 @@ function favorites(items, failed) {
 	const parent = $('#favorite-items');
 	if (failed) {
 		empty(parent, text('无法读取收藏夹。', 'Could not load favorites.'));
-		const retry = document.createElement('button'); retry.className = 'quiet'; retry.textContent = text('重试 ↗', 'Retry ↗'); retry.onclick = () => refresh(); parent.append(retry); return;
+		const retry = document.createElement('button'); retry.className = 'quiet'; retry.textContent = text('重试', 'Retry'); retry.onclick = () => refresh(); parent.append(retry); return;
 	}
 	if (!items?.length) { empty(parent, text('在浏览器中收藏常用网站，它们会出现在这里。', 'Save websites in the browser to see them here.')); return; }
 	parent.replaceChildren(...items.map(item => {
@@ -250,12 +228,12 @@ function favorites(items, failed) {
 }
 function heatmap(data) {
 	const parent = $('#heatmap'), days = data?.days;
-	if (!days?.length) { empty(parent, text('暂时无法读取做题记录，可打开 Dashboard 重试。', 'Problem activity is unavailable. Open the Dashboard to retry.')); return; }
+	if (!days?.length) { empty(parent, text('暂时无法加载。请打开刷题记录重试。', 'Could not load the activity preview. Open Practice History to try again.')); return; }
 	const padding = new Date(days[0].date + 'T12:00:00').getDay();
 	const weeks = Math.ceil((padding + days.length) / 7), max = Math.max(1, ...days.map(day => day.count));
 	const calendar = document.createElement('div'); calendar.className = 'heatmap-calendar';
 	const months = document.createElement('div'); months.className = 'heatmap-months'; months.style.gridTemplateColumns = 'repeat(' + weeks + ',minmax(0,1fr))';
-	const grid = document.createElement('div'); grid.className = 'heatmap-grid'; grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', text('做题活动热力图', 'Problem activity heatmap'));
+	const grid = document.createElement('div'); grid.className = 'heatmap-grid'; grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', text('每天的做题数量', 'Problems solved each day'));
 	let previousMonth = '';
 	days.forEach((day, index) => {
 		const month = day.date.slice(0, 7);
@@ -271,7 +249,7 @@ function heatmap(data) {
 		cell.onclick = () => command('shortestpath.mode.dashboard'); grid.append(cell);
 	});
 	calendar.append(months, grid); parent.replaceChildren(calendar);
-	$('#heatmap-note').textContent = data.skipped ? text('部分本地记录无法读取。', 'Some local records could not be read.') : text('与做题统计同步', 'Synced with your Problem Dashboard');
+	$('#heatmap-note').textContent = data.skipped ? text('部分记录无法读取。', 'Some records could not be read.') : '';
 }
 function reconcile(parent, key, value, render) {
 	const serialized = JSON.stringify(value) ?? 'undefined';
@@ -286,9 +264,12 @@ async function refresh() {
 			english = !data.locale?.toLowerCase().startsWith('zh');
 			document.documentElement.lang = english ? 'en' : 'zh-CN';
 			document.title = text('ShortestPath · 主页', 'ShortestPath · Home');
-			$('.personal').setAttribute('aria-label', text('个人概览', 'Personal'));
-			$('.resources').setAttribute('aria-label', text('帮助与设置', 'Resources'));
-			if (english) document.querySelectorAll('[data-i18n]').forEach(node => { node.textContent = messages[node.dataset.i18n] || node.textContent; });
+			$('.personal').setAttribute('aria-label', text('开始', 'Start'));
+			$('.resources').setAttribute('aria-label', text('帮助与设置', 'Help and Settings'));
+			if (english) document.querySelectorAll('[data-i18n]').forEach(node => {
+				const label = messages[node.dataset.i18n];
+				if (label && node.textContent !== label) node.textContent = label;
+			});
 			if (revision !== data.themeRevision) {
 				revision = data.themeRevision;
 				$('#ide-theme').onload = () => $('#ide-initial-theme')?.remove();
@@ -297,16 +278,24 @@ async function refresh() {
 			personal(data);
 			reconcile($('#favorite-items'), 'snapshot', [data.favorites, data.contextError], () => favorites(data.favorites, data.contextError));
 			reconcile($('#heatmap'), 'snapshot', data.heatmap, () => heatmap(data.heatmap));
-			$('#version').textContent = '';
 			$('#check').hidden = !update.configured; $('#apply').hidden = !update.pending;
-		} catch { $('#status').textContent = text('主页服务暂时不可用，请重新打开主页。', 'Home is unavailable. Please reopen it.'); }
+		} catch { $('#status').textContent = text('暂时无法打开主页，请重试。', 'Could not load Home. Try opening it again.'); }
 	})().finally(() => { refreshInFlight = undefined; });
 	return refreshInFlight;
 }
 $('#check').onclick = async () => {
 	$('#check').disabled = true;
-	try { const result = await api('/api/check', {}); $('#status').textContent = result.message; await refresh(); }
-	catch (error) { $('#status').textContent = error.message; }
+	const failed = text('无法检查主页更新，请稍后重试。', 'Could not check for Home updates. Try again later.');
+	try {
+		const result = await api('/api/check', {});
+		$('#status').textContent = !result.configured || result.message.startsWith('更新失败') ? failed
+			: result.pending ? text('新版主页已就绪。', 'The updated Home page is ready.')
+				: text('主页已是最新版本。', 'Home is up to date.');
+		await refresh();
+	} catch (error) {
+		console.error('Home update check failed', error);
+		$('#status').textContent = failed;
+	}
 	finally { $('#check').disabled = false; }
 };
 $('#apply').onclick = () => location.assign('/?shortestpath-home=1');
