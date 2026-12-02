@@ -33,6 +33,8 @@ import localize from './i18n';
 import { setOnlineJudgeEnv } from './compiler';
 import { checkUnsupported } from './utils';
 import { createLatestTaskScheduler } from './webview/judgeLifecycle';
+import { registerProblemNotes } from './problemNotes';
+import { registerMarkdownEditor } from './markdownEditor';
 
 let judgeViewProvider: JudgeViewProvider;
 let statusBarItem: vscode.StatusBarItem;
@@ -50,6 +52,8 @@ export const getJudgeViewProvider = () => {
 
 const registerCommands = (context: vscode.ExtensionContext) => {
     globalThis.logger.log('Registering commands');
+    registerProblemNotes(context);
+    registerMarkdownEditor(context);
     registerDashboard(context);
     registerBrowserSubmission(context);
     registerProblemBrowser(context, problem => judgeViewProvider?.extensionToJudgeViewMessage({ command: 'new-problem', problem, onlyIfActive: true }));
@@ -108,6 +112,11 @@ const registerCommands = (context: vscode.ExtensionContext) => {
     );
 
     judgeViewProvider = new JudgeViewProvider(context.extensionUri);
+	context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event => {
+		if (event.document.uri.scheme === 'file' && /\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$/i.test(event.document.fileName)) {
+			judgeViewProvider.refreshFreopenTargets();
+		}
+	}));
     registerIntegratedTestCommands(context, () => judgeViewProvider.isOrdinaryRunRunning);
 
     const webviewView = vscode.window.registerWebviewViewProvider(
@@ -162,7 +171,7 @@ export async function activate(context: vscode.ExtensionContext) {
         try { await vscode.commands.executeCommand('shortestpath.oj.sourceFilesChanged', result); } catch { /* OJ may not be installed or active. */ }
         await vscode.commands.executeCommand('judger.refreshDashboard');
     }, async () => {
-        if (vscode.extensions.getExtension('shortestpath.oj')) { await vscode.commands.executeCommand('shortestpath.oj.prepareSourceFilesChange'); }
+        if (vscode.extensions.getExtension('shortestpath.shortestpath-oj')) { await vscode.commands.executeCommand('shortestpath.oj.prepareSourceFilesChange'); }
     });
     registerProblemDocuments(context, problem => { void judgeViewProvider.extensionToJudgeViewMessage({ command: 'new-problem', problem, onlyIfActive: true }); });
     const companion = setupCompanionServer();
@@ -176,6 +185,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(
 		vscode.workspace.onDidCloseTextDocument((e) => {
 			editorClosed(e);
+			judgeViewProvider.refreshFreopenTargets();
 			tabChangeScheduler.schedule(refreshActiveJudgeTab);
 		}),
 		new vscode.Disposable(tabChangeScheduler.dispose),
@@ -216,7 +226,7 @@ export async function activate(context: vscode.ExtensionContext) {
         }
     }));
 
-    return;
+    return { createEmbeddedJudge: (webview: vscode.Webview, sourcePath: string, postMessage: (message: import('./types').VSToWebViewMessage) => void) => judgeViewProvider.createEmbeddedView(webview, sourcePath, postMessage) };
 }
 
 async function downloadRemoteMessage() {

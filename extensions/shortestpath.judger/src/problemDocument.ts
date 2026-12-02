@@ -3,6 +3,7 @@
  *--------------------------------------------------------------------------------------------*/
 import * as vscode from 'vscode';
 import { getProblem, saveProblem } from './parser';
+import { preserveOfficialTestContents } from './integratedTests';
 import { Problem } from './types';
 import { invalidProblemPatchFields, withoutClearedProblemFields } from './problemValidation';
 import localize from './i18n';
@@ -31,7 +32,7 @@ export function validateProblemDocument(text: string, previous: Problem): Proble
 		}
 		ids.add(test.id);
 	}
-	return data;
+	return preserveOfficialTestContents(data, previous);
 }
 
 /**
@@ -87,6 +88,7 @@ export function registerProblemDocuments(context: vscode.ExtensionContext, chang
 			if (uri.path === '/problem.json') { problem = validateProblemDocument(text, problem); }
 			else {
 				const { test, field } = testcase(uri, problem);
+				if (test.origin === 'sample') { throw vscode.FileSystemError.NoPermissions(); }
 				problem = { ...problem, tests: problem.tests.map(item => item.id === test.id ? { ...item, [field]: text } : item) };
 			}
 			saveProblem(problem.srcPath, problem);

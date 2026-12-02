@@ -3,6 +3,7 @@ import { StringDecoder } from 'string_decoder';
 import crypto from 'crypto';
 import { getProbSaveLocation } from './parser';
 import { expandLocalHeaders } from './localHeaders';
+import { freopenTargets } from './freopen';
 import { getLanguage, ocHide, ocShow, ocWrite } from './utils';
 import { Language } from './types';
 import {
@@ -404,11 +405,18 @@ export const compileFile = async (
         options.projectDirectory,
     );
     flags.push(...(options.additionalArgs ?? []));
-    if ((!options.outputPath || options.useProblemExecutionSettings) && ['cpp', 'cc', 'cxx'].includes(language.name)) {
+    const isCFamily = ['c', 'cpp', 'cc', 'cxx'].includes(language.name);
+    const content = isCFamily ? expandLocalHeaders(srcPath) : fs.readFileSync(srcPath, 'utf8');
+    const usesProblemExecution = !options.outputPath || options.useProblemExecutionSettings;
+    const freopenDetected = isCFamily && /\bfreopen\s*\(/.test(content);
+    if (usesProblemExecution) {
+        void getJudgeViewProvider().extensionToJudgeViewMessage({ command: 'freopen-detected', srcPath, targets: isCFamily ? freopenTargets(content) : [] });
+    }
+    if (usesProblemExecution && isCFamily) {
         const execution = vscode.workspace.getConfiguration('judger.execution');
         const tools = path.join(globalThis.extensionContext.extensionPath, 'dist/static/tools');
-        if (options.instrumentation !== false && execution.get<string>('mode', 'native') === 'instrumented') { flags.push('-include', path.join(tools, 'wrapper.hpp')); }
-        if (execution.get('redirectStdio', false)) { flags.push('-include', path.join(tools, 'hook.hpp')); }
+        if (language.name !== 'c' && options.instrumentation !== false && execution.get<string>('mode', 'native') === 'instrumented') { flags.push('-include', path.join(tools, 'wrapper.hpp')); }
+        if (execution.get('redirectStdio', false) || freopenDetected) { flags.push('-include', path.join(tools, 'hook.hpp')); }
     }
     const binary = options.outputPath ?? getBinSaveLocation(srcPath, language);
     await fs.promises.mkdir(path.dirname(binary), { recursive: true });
@@ -416,8 +424,6 @@ export const compileFile = async (
         : language.name === 'csharp' && language.compiler.includes('dotnet') ? path.join(binary, process.platform === 'win32' ? '.cphcsrun.exe' : '.cphcsrun') : binary;
     const hasBinary = fs.existsSync(artifact);
     const mode = options.compileMode ?? vscode.workspace.getConfiguration('judger.execution').get<'auto' | 'force' | 'reuse'>('compileMode', 'auto');
-    const isCFamily = ['c', 'cpp', 'cc', 'cxx'].includes(language.name);
-    const content = isCFamily ? expandLocalHeaders(srcPath) : fs.readFileSync(srcPath, 'utf8');
     // Unknown include search paths and language modules may hide dependencies.
     // In auto mode prefer recompilation over ever running a stale binary.
     const cacheSafe = isCFamily && !/^\s*#\s*(include|include_next|import)\b/m.test(content)

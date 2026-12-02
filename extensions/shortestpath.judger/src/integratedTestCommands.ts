@@ -12,7 +12,6 @@ import { getProblem, saveProblem } from './parser';
 import { getLanguage } from './utils';
 import { getIgnoreSTDERRORPref, getTimeOutPref } from './preferences';
 import { executeAndJudgeTestCase } from './testCaseExecution';
-import { diffOutput, diffOutputPreview } from './utils/diffOutput';
 import { IntegratedTestRequest, IntegratedTestService } from './integratedTests';
 import { isStressTestRunning } from './stressTest';
 import { AuxiliaryPrograms } from './auxiliaryPrograms';
@@ -30,19 +29,22 @@ export function getIntegratedTestService(): IntegratedTestService { return servi
 export function registerIntegratedTestCommands(context: vscode.ExtensionContext, ordinaryRunBusy: () => boolean): void {
 	service = new IntegratedTestService({
 		read: sourcePath => {
-            const problem = getProblem(sourcePath);
-            return problem ? { ...problem, tests: problem.tests.map(test => ({ ...test,
-                input: test.inputPath ? fs.readFileSync(test.inputPath, 'utf8') : test.input,
-                output: test.outputPath ? fs.readFileSync(test.outputPath, 'utf8') : test.output,
-            })) } : null;
-        },
+			const problem = getProblem(sourcePath);
+			return problem ? {
+				...problem, tests: problem.tests.map(test => ({
+					...test,
+					input: test.inputPath ? fs.readFileSync(test.inputPath, 'utf8') : test.input,
+					output: test.outputPath ? fs.readFileSync(test.outputPath, 'utf8') : test.output,
+				}))
+			} : null;
+		},
 		write: problem => saveProblem(problem.srcPath, problem),
 		compile: async (problem, diagnostic, isCancelled) => {
 			clearKillRequested();
 			const language = problemLanguage(getLanguage(problem.srcPath), problem);
-            executable = retainExecutable(getBinSaveLocation(problem.srcPath, language), problem.srcPath);
-            artifacts = new AuxiliaryPrograms();
-            return compileFile(problem.srcPath, { silent: true, language, reportProgress: diagnostic, isCancelled });
+			executable = retainExecutable(getBinSaveLocation(problem.srcPath, language), problem.srcPath);
+			artifacts = new AuxiliaryPrograms();
+			return compileFile(problem.srcPath, { silent: true, language, reportProgress: diagnostic, isCancelled });
 		},
 		execute: async (problem, test, checking) => {
 			const checkerPath = problem.customCheckerPath?.trim() || undefined;
@@ -50,11 +52,10 @@ export function registerIntegratedTestCommands(context: vscode.ExtensionContext,
 			const result = await executeAndJudgeTestCase(problemLanguage(getLanguage(problem.srcPath), problem), getBinSaveLocation(problem.srcPath, problemLanguage(getLanguage(problem.srcPath), problem)), {
 				id: test.id, input: test.input, inputPath: test.inputPath, expectedOutput: test.output, checkerPath, maxOutputSize: 1_000_000,
 				artifacts, cwd: path.dirname(problem.srcPath),
-                timeLimitMs: effectiveTimeLimit(problem, getTimeOutPref()), memoryLimitMb: problem.memoryLimit,
-                checkCancelled: () => { if (wasKillRequested()) { throw new Error('Cancelled'); } },
+				timeLimitMs: effectiveTimeLimit(problem, getTimeOutPref()), memoryLimitMb: problem.memoryLimit,
+				checkCancelled: () => { if (wasKillRequested()) { throw new Error('Cancelled'); } },
 				failOnStderr: !getIgnoreSTDERRORPref(), onChecking: checking,
 			});
-			if (!checkerPath && result.pass === false) { result.diff = test.output.length > 65536 || result.stdout.length > 65536 ? diffOutputPreview(test.output, result.stdout) : diffOutput(test.output, result.stdout); }
 			return result;
 		},
 		cleanup: () => { artifacts?.dispose(); artifacts = undefined; executable?.dispose(); executable = undefined; },

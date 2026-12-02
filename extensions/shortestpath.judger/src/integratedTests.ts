@@ -4,10 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Problem, RunResult, TestCase } from './types';
-import { getShortestPathProblemPath } from './shortestpathProblemPath';
+import { isShortestPathProblem } from './problemTimer';
 
 export function usesIntegratedTests(problem: Problem | undefined | null): boolean {
-	return !!problem && (problem.shortestPath === true || getShortestPathProblemPath(problem.url, problem.name) !== undefined);
+	return !!problem && (problem.shortestPath === true || isShortestPathProblem(problem.url));
 }
 
 export function areTokenOutputsEqual(expected: string, actual: string): boolean {
@@ -17,6 +17,15 @@ export function areTokenOutputsEqual(expected: string, actual: string): boolean 
 }
 
 type OfficialSample = Pick<TestCase, 'input' | 'output'>;
+
+/** OJ samples retain their supplied contents and order across all user saves. */
+export function preserveOfficialTestContents(incoming: Problem, current: Problem): Problem {
+	const samples = current.tests.filter(test => test.origin === 'sample').sort((left, right) => (left.sampleIndex ?? 0) - (right.sampleIndex ?? 0));
+	if (!samples.length) { return incoming; }
+	const ids = new Set(samples.map(test => test.id));
+	const custom = incoming.tests.filter(test => !ids.has(test.id)).map(test => ({ ...test, origin: 'custom' as const, sampleIndex: undefined }));
+	return { ...incoming, tests: [...samples, ...custom] };
+}
 
 /** Keep custom cases and stable sample IDs while applying the current official samples. */
 function syncOfficialSamples(tests: TestCase[], samples: readonly OfficialSample[], fileContentsLoaded: boolean): TestCase[] {

@@ -23,6 +23,18 @@
     },
     "main": "dist/extension.js",
     "contributes": {
+        "customEditors": [
+            {
+                "viewType": "shortestpath.markdownEditor",
+                "displayName": "Vditor Markdown Editor",
+                "priority": "default",
+                "selector": [
+                    {
+                        "filenamePattern": "*.{md,mkd,mkdn,mdwn,mdown,markdown,markdn,mdtxt,mdtext,ron,ronn,workbook}"
+                    }
+                ]
+            }
+        ],
         "viewsContainers": {
             "activitybar": [
                 {
@@ -43,6 +55,10 @@
             ]
         },
         "commands": [
+            {
+                "command": "judger.openProblemNotes",
+                "title": "%judger.openProblemNotes.title%"
+            },
             {
                 "command": "judger.importBrowserProblem",
                 "title": "%judger.importBrowserProblem.title%"
@@ -488,14 +504,18 @@
                     "default": false,
                     "description": "%judger.general.shortestPathImportPrefixEnabled.description%",
                     "scope": "resource",
-                    "tags": ["advanced"]
+                    "tags": [
+                        "advanced"
+                    ]
                 },
                 "judger.general.shortestPathImportPrefix": {
                     "type": "string",
                     "default": "",
                     "description": "%judger.general.shortestPathImportPrefix.description%",
                     "scope": "resource",
-                    "tags": ["advanced"]
+                    "tags": [
+                        "advanced"
+                    ]
                 },
                 "judger.general.fileNameTemplate": {
                     "type": "string",
@@ -548,12 +568,6 @@
                     "type": "boolean",
                     "default": false,
                     "description": "%judger.general.showLiveUserCount.description%",
-                    "scope": "resource"
-                },
-                "judger.general.hideOutputDifference": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "If true, the UI will hide the inline output difference by default. Users can toggle and this will be remembered.",
                     "scope": "resource"
                 },
                 "judger.general.collectProblemsInRoot": {
@@ -1514,6 +1528,7 @@
         "webpack-cli": "^5.1.4"
     },
     "dependencies": {
+        "@vscode/diff": "0.0.2-7",
         "@vscode/extension-telemetry": "^0.9.0",
         "adm-zip": "^0.6.1",
         "ansi-to-html": "^0.7.2",
@@ -1521,6 +1536,7 @@
         "react": "^18.2.0",
         "react-dom": "^18.2.0",
         "react-textarea-autosize": "^8.5.3",
+        "vditor": "^4.0.1",
         "vscode-nls": "^5.2.0"
     },
     "repository": {
