@@ -12,8 +12,8 @@ import { defaultCppTemplate, type PreviewToken } from './firstRunPreview';
 import { installBundledCppSnippets } from './bundledSnippets';
 import { withBundledCodeFont } from './bundledFont';
 import { withCompilerPathFlags } from './compilerRuntime';
-import { isSettingSupportedOnPlatform } from './platformSettings';
 import { templateEditorLayoutScript } from './templateEditor';
+import { settingsSwitchStyles } from './settingsAppearance';
 import { SettingsNavigation, type SettingsPageHost } from './settingsNavigation';
 import { ensureGlobalCppFormatConfig } from './cppFormatting';
 
@@ -417,54 +417,71 @@ function normalizeAutoFormatState(value: Partial<AutoFormatState>): AutoFormatSt
 	};
 }
 
-function serializeAutoFormat(state: AutoFormatState): string {
-	return `BasedOnStyle: ${state.basedOnStyle}
+function cppFormatDocument(lines: string[]): { start: number; end: number } | undefined {
+	const documents: { start: number; end: number; language?: string }[] = [];
+	let start = 0;
+	for (let end = 0; end <= lines.length; end++) {
+		if (end < lines.length && !/^(?:---|\.\.\.)(?:\s|$)/.test(lines[end])) { continue; }
+		if (end > start || end === lines.length && !documents.length) {
+			const content = lines.slice(start, end).join('\n');
+			if (!content.trim() || /^\s*[^#\s]/m.test(content)) {
+				documents.push({ start, end, language: readAutoFormatValue(content, 'Language')?.replace(/^['"]|['"]$/g, '') });
+			}
+		}
+		start = end + 1;
+	}
+	return documents.find(document => document.language === 'Cpp') ?? documents.find(document => !document.language);
+}
 
-# --- 行为：尽量允许一行写完 ---
-AllowShortIfStatementsOnASingleLine: ${state.allowShortIfStatementsOnASingleLine}
-AllowShortLoopsOnASingleLine: ${state.allowShortLoopsOnASingleLine}
-AllowShortBlocksOnASingleLine: ${state.allowShortBlocksOnASingleLine}
-AllowShortFunctionsOnASingleLine: ${state.allowShortFunctionsOnASingleLine}
-
-# --- 行长（核心关键，不然上面全白给） ---
-ColumnLimit: ${state.columnLimit}
-
-# --- 缩进 ---
-IndentWidth: ${state.indentWidth}
-TabWidth: ${state.tabWidth}
-UseTab: ${state.useTab}
-
-# --- 访问修饰符 ---
-AccessModifierOffset: ${state.accessModifierOffset}
-
-# --- 大括号风格 ---
-BreakBeforeBraces: ${state.breakBeforeBraces}
-AlwaysBreakTemplateDeclarations: ${state.alwaysBreakTemplateDeclarations}
-
-# --- 指针与注释 ---
-PointerAlignment: ${state.pointerAlignment}
-SpacesBeforeTrailingComments: ${state.spacesBeforeTrailingComments}
-
-# --- 代码块间距 ---
-SeparateDefinitionBlocks: ${state.separateDefinitionBlocks}
-
-# --- 语言标准 ---
-Standard: ${state.standard}
-`;
+function updateAutoFormatContent(content: string, patch: Partial<AutoFormatState>): string {
+	const state = normalizeAutoFormatState(patch);
+	const eol = content.includes('\r\n') ? '\r\n' : '\n';
+	const lines = content.split(/\r?\n/);
+	const target = cppFormatDocument(lines);
+	if (!target) {
+		if (lines.at(-1) !== '') { lines.push(''); }
+		lines.push('---', 'Language: Cpp', '');
+	}
+	const { start, end } = target ?? { start: lines.length - 2, end: lines.length - 1 };
+	const added: string[] = [];
+	for (const field of Object.keys(state) as (keyof AutoFormatState)[]) {
+		if (field === 'enabled' || !Object.hasOwn(patch, field)) { continue; }
+		const key = field[0].toUpperCase() + field.slice(1);
+		const pattern = new RegExp(`^((?:${key}|"${key}"|'${key}'):)[ \\t]*([^#]*?)([ \\t]*(?:#.*)?)$`);
+		const index = lines.findIndex((line, index) => index >= start && index < end && pattern.test(line));
+		if (index < 0) { added.push(`${key}: ${state[field]}`); continue; }
+		const [, prefix, previous, suffix] = pattern.exec(lines[index])!;
+		// Only replace a scalar. Preserve user-authored YAML structures.
+		if (!/^(?:[\w+.-]+|"[\w+.-]+"|'[\w+.-]+')$/.test(previous)) {
+			throw new Error(`Cannot update non-scalar formatting rule ${key}.`);
+		}
+		lines[index] = `${prefix} ${state[field]}${suffix}`;
+	}
+	const insertAt = end > start && lines[end - 1] === '' ? end - 1 : end;
+	lines.splice(insertAt, 0, ...added);
+	return lines.join(eol);
 }
 
 async function openAutoFormatSettings(context: vscode.ExtensionContext, host?: SettingsPageHost): Promise<void> {
 	const configFile = await ensureGlobalCppFormatConfig(context);
-	const panel = host ?? vscode.window.createWebviewPanel('shortestpath.autoFormat', localize('自动格式化'), vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
-	panel.webview.html = localizeWebviewHtml(getAutoFormatHtml(await readAutoFormatState(configFile), configFile.fsPath));
+	const panel = host ?? vscode.window.createWebviewPanel('shortestpath.autoFormat', localize('格式化规则'), vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+	panel.webview.html = localizeWebviewHtml(getAutoFormatHtml(await readAutoFormatState(configFile)));
 	panel.webview.onDidReceiveMessage(async message => {
 		if (message?.type === 'save') {
-			const state = normalizeAutoFormatState(message.value ?? {});
-			await Promise.all([
-				vscode.workspace.getConfiguration('editor', null).update('formatOnSave', state.enabled, vscode.ConfigurationTarget.Global),
-				vscode.workspace.getConfiguration('editor', null).update('formatOnPaste', state.enabled, vscode.ConfigurationTarget.Global),
-				vscode.workspace.fs.writeFile(configFile, Buffer.from(serializeAutoFormat(state), 'utf8'))
-			]);
+			const patch = message.value as Partial<AutoFormatState> | undefined;
+			if (!patch || typeof patch !== 'object') { return; }
+			if (Object.keys(defaultAutoFormatState).some(key => key !== 'enabled' && Object.hasOwn(patch, key))) {
+				const content = Buffer.from(await vscode.workspace.fs.readFile(configFile)).toString('utf8');
+				const updated = updateAutoFormatContent(content, patch);
+				if (updated !== content) { await vscode.workspace.fs.writeFile(configFile, Buffer.from(updated, 'utf8')); }
+			}
+			if (typeof patch.enabled === 'boolean') {
+				const editor = vscode.workspace.getConfiguration('editor', null);
+				await Promise.all([
+					editor.update('formatOnSave', patch.enabled, vscode.ConfigurationTarget.Global),
+					editor.update('formatOnPaste', patch.enabled, vscode.ConfigurationTarget.Global)
+				]);
+			}
 		} else if (message?.type === 'openFile') {
 			await vscode.window.showTextDocument(configFile, { preview: false });
 		}
@@ -576,16 +593,16 @@ function openSimpleSettings(context: vscode.ExtensionContext): void {
 		} else if (message?.type === 'openDocumentation') {
 			await openDocumentationPage();
 		} else if (message?.type === 'autoFormat') {
-			await openDetail(localize('自动格式化规则'), host => openAutoFormatSettings(context, host), message);
+			await openDetail(localize('格式化规则'), host => openAutoFormatSettings(context, host), message);
 		} else if (message?.type === 'toolchainDiagnostics') {
 			const { openToolchainDiagnostics } = await import('./toolchainDiagnostics');
-			await openDetail(localize('工具链诊断'), host => openToolchainDiagnostics(context, host), message);
+			await openDetail(localize('编程环境检查'), host => openToolchainDiagnostics(context, host), message);
 		} else if (message?.type === 'cphSettings') {
 			const { openCphSettings } = await import('./cphSettings');
-			await openDetail(localize('Judger 设置'), openCphSettings, message);
+			await openDetail(localize('评测设置'), openCphSettings, message);
 		} else if (message?.type === 'customSubmitScripts') {
 			const { openPage } = await import('./browserScriptTester');
-			await openDetail(localize('Judger 自定义提交脚本'), openPage, message);
+			await openDetail(localize('自定义提交脚本'), openPage, message);
 		} else if (message?.type === 'checkForUpdates') {
 			await panel.webview.postMessage({ type: 'checkForUpdatesStatus', status: 'checking' });
 			try {
@@ -746,68 +763,59 @@ async function saveState(value: Partial<SimpleSettingsState>): Promise<void> {
 	if (typeof value.cppTemplate === 'string' && value.cppTemplate.length > 100_000) {
 		throw new Error(localize('模版内容无效或过长。'));
 	}
-	const cppStandard = isCppStandard(value.cppStandard) ? value.cppStandard : 'c++23';
-	const compilerFlags = applyCppStandard(typeof value.compilerFlags === 'string' ? value.compilerFlags : '', cppStandard);
-	const executableCleanupDelaySeconds = typeof value.executableCleanupDelaySeconds === 'number'
-		? Math.max(0, Math.min(86_400, Math.floor(value.executableCleanupDelaySeconds)))
-		: 60;
 	const settings = vscode.workspace.getConfiguration(undefined, null);
+	const updates: PromiseLike<void>[] = [];
+	const update = (key: string, next: unknown) => {
+		updates.push(settings.update(key, next, vscode.ConfigurationTarget.Global));
+	};
+	const set = <K extends keyof SimpleSettingsState>(field: K, key: string) => {
+		if (Object.hasOwn(value, field)) { update(key, value[field]); }
+	};
 	const tabSize = value.tabSize;
 	if (typeof tabSize === 'number' && Number.isInteger(tabSize) && tabSize >= 1 && tabSize <= 100 && tabSize !== settings.get<number>('editor.tabSize')) {
-		await Promise.all([
-			settings.update('editor.tabSize', tabSize, vscode.ConfigurationTarget.Global),
-			settings.update('editor.insertSpaces', true, vscode.ConfigurationTarget.Global),
-			settings.update('editor.detectIndentation', false, vscode.ConfigurationTarget.Global)
-		]);
+		update('editor.tabSize', tabSize);
+		update('editor.insertSpaces', true);
+		update('editor.detectIndentation', false);
 	}
-	await Promise.all([
-		settings.update('editor.fontFamily', typeof value.fontFamily === 'string' ? value.fontFamily : '', vscode.ConfigurationTarget.Global),
-		settings.update('editor.fontLigatures', value.fontLigatures === true, vscode.ConfigurationTarget.Global),
-		settings.update('editor.fontSize', typeof value.fontSize === 'number' && value.fontSize > 0 ? value.fontSize : 14, vscode.ConfigurationTarget.Global),
-		settings.update('editor.formatOnSave', value.autoFormat === true, vscode.ConfigurationTarget.Global),
-		settings.update('editor.formatOnPaste', value.autoFormat === true, vscode.ConfigurationTarget.Global),
-		settings.update('judger.language.cpp.Args', withCompilerPathFlags(compilerFlags, settings.get<string>('judger.language.cpp.Command') ?? ''), vscode.ConfigurationTarget.Global),
-		...(typeof value.cppTemplate === 'string' ? [settings.update('judger.language.cpp.Template', value.cppTemplate, vscode.ConfigurationTarget.Global)] : []),
-		settings.update('c-cpp-compile-run.cpp-flags', withCompilerPathFlags(compilerFlags, settings.get<string>('c-cpp-compile-run.cpp-compiler') ?? ''), vscode.ConfigurationTarget.Global),
-		settings.update('editor.inlayHints.enabled', value.clangdVariableTypeHints !== false ? 'on' : 'off', vscode.ConfigurationTarget.Global),
-		settings.update('errorLens.enabled', value.errorLensEnabled === true, vscode.ConfigurationTarget.Global),
-		settings.update('shortestpath.executableCleanupEnabled', value.executableCleanupEnabled !== false, vscode.ConfigurationTarget.Global),
-		settings.update('shortestpath.executableCleanupDelaySeconds', executableCleanupDelaySeconds, vscode.ConfigurationTarget.Global),
-		settings.update('workbench.colorTheme', typeof value.colorTheme === 'string' ? value.colorTheme : 'One Monokai', vscode.ConfigurationTarget.Global),
-		settings.update('shortestpath.compactMode', value.compactMode === true, vscode.ConfigurationTarget.Global),
-		...(value.windowMaterial === 'auto' || value.windowMaterial === 'on' || value.windowMaterial === 'off' ? [settings.update('shortestpath.windowMaterial', value.windowMaterial, vscode.ConfigurationTarget.Global)] : []),
-		settings.update('window.autoDetectColorScheme', value.autoDetectColorScheme === true, vscode.ConfigurationTarget.Global),
-		// `window.systemColorTheme` is not a registered configuration on Linux,
-		// where native UI colors always follow the system color scheme.
-		...(isSettingSupportedOnPlatform('window.systemColorTheme') ? [settings.update('window.systemColorTheme', 'auto', vscode.ConfigurationTarget.Global)] : []),
-		settings.update('files.autoSave', typeof value.autoSave === 'string' ? value.autoSave : 'off', vscode.ConfigurationTarget.Global),
-		settings.update('shortestpath.useExtensionMarketplace', value.useExtensionMarketplace === true, vscode.ConfigurationTarget.Global),
-		settings.update('shortestpath.ojbetter.atcoder', value.atcoderBetterEnabled === true, vscode.ConfigurationTarget.Global),
-		settings.update('shortestpath.ojbetter.codeforces', value.codeforcesBetterEnabled === true, vscode.ConfigurationTarget.Global),
-		...(value.browserDarkReaderMode === 'off' || value.browserDarkReaderMode === 'on' || value.browserDarkReaderMode === 'auto' ? [settings.update('workbench.browser.darkReader.mode', value.browserDarkReaderMode, vscode.ConfigurationTarget.Global)] : []),
-		...(typeof value.browserDarkReaderDetectDarkTheme === 'boolean' ? [settings.update('workbench.browser.darkReader.detectDarkTheme', value.browserDarkReaderDetectDarkTheme, vscode.ConfigurationTarget.Global)] : []),
-		...(Array.isArray(value.browserDarkReaderExcludedHosts) && value.browserDarkReaderExcludedHosts.every(host => typeof host === 'string') ? [settings.update('workbench.browser.darkReader.excludedHosts', [...new Set(value.browserDarkReaderExcludedHosts.map(host => host.trim().toLowerCase().replace(/\.$/, '')).filter(Boolean))], vscode.ConfigurationTarget.Global)] : []),
-		...(typeof value.shortestPathImportCategoryEnabled === 'boolean' ? [settings.update('judger.general.shortestPathImportCategoryEnabled', value.shortestPathImportCategoryEnabled, vscode.ConfigurationTarget.Global)] : []),
-		settings.update('shortestpath.oj.cppSubmissionLanguage', value.shortestPathCppSubmissionLanguage === 'cpp14' || value.shortestPathCppSubmissionLanguage === 'cpp20' ? value.shortestPathCppSubmissionLanguage : 'ask', vscode.ConfigurationTarget.Global),
-		settings.update('judger.general.defaultSubmitMethod', value.defaultSubmitMethod === 'vjudge' || value.defaultSubmitMethod === 'native' ? value.defaultSubmitMethod : 'ask', vscode.ConfigurationTarget.Global)
-	]);
+	set('fontFamily', 'editor.fontFamily');
+	set('fontLigatures', 'editor.fontLigatures');
+	if (typeof value.fontSize === 'number' && Number.isFinite(value.fontSize) && value.fontSize > 0) { update('editor.fontSize', value.fontSize); }
+	set('autoFormat', 'editor.formatOnSave');
+	set('autoFormat', 'editor.formatOnPaste');
+	if (typeof value.compilerFlags === 'string' || isCppStandard(value.cppStandard)) {
+		for (const [flagsKey, compilerKey] of [['judger.language.cpp.Args', 'judger.language.cpp.Command'], ['c-cpp-compile-run.cpp-flags', 'c-cpp-compile-run.cpp-compiler']]) {
+			const flags = value.compilerFlags ?? settings.get<string>(flagsKey) ?? defaultCompilerFlags;
+			update(flagsKey, withCompilerPathFlags(isCppStandard(value.cppStandard) ? applyCppStandard(flags, value.cppStandard) : flags, settings.get<string>(compilerKey) ?? ''));
+		}
+	}
+	set('cppTemplate', 'judger.language.cpp.Template');
+	if (typeof value.clangdVariableTypeHints === 'boolean') { update('editor.inlayHints.enabled', value.clangdVariableTypeHints ? 'on' : 'off'); }
+	set('errorLensEnabled', 'errorLens.enabled');
+	set('executableCleanupEnabled', 'shortestpath.executableCleanupEnabled');
+	if (typeof value.executableCleanupDelaySeconds === 'number' && Number.isFinite(value.executableCleanupDelaySeconds)) {
+		update('shortestpath.executableCleanupDelaySeconds', Math.max(0, Math.min(86_400, Math.floor(value.executableCleanupDelaySeconds))));
+	}
+	set('colorTheme', 'workbench.colorTheme');
+	set('compactMode', 'shortestpath.compactMode');
+	set('windowMaterial', 'shortestpath.windowMaterial');
+	set('autoDetectColorScheme', 'window.autoDetectColorScheme');
+	set('autoSave', 'files.autoSave');
+	set('atcoderBetterEnabled', 'shortestpath.ojbetter.atcoder');
+	set('codeforcesBetterEnabled', 'shortestpath.ojbetter.codeforces');
+	set('browserDarkReaderMode', 'workbench.browser.darkReader.mode');
+	set('browserDarkReaderDetectDarkTheme', 'workbench.browser.darkReader.detectDarkTheme');
+	if (Array.isArray(value.browserDarkReaderExcludedHosts) && value.browserDarkReaderExcludedHosts.every(host => typeof host === 'string')) {
+		update('workbench.browser.darkReader.excludedHosts', [...new Set(value.browserDarkReaderExcludedHosts.map(host => host.trim().toLowerCase().replace(/\.$/, '')).filter(Boolean))]);
+	}
+	set('shortestPathImportCategoryEnabled', 'judger.general.shortestPathImportCategoryEnabled');
+	set('shortestPathCppSubmissionLanguage', 'shortestpath.oj.cppSubmissionLanguage');
+	set('defaultSubmitMethod', 'judger.general.defaultSubmitMethod');
+	await Promise.all(updates);
 }
 
 export function isCppStandard(value: unknown): value is CppStandard {
 	return value === 'c++11' || value === 'c++14' || value === 'c++17' || value === 'c++20' || value === 'c++23';
 }
-
-const booleanControlStyles = `
-input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: relative; display: inline-block; flex: none; width: 36px; height: 20px; min-height: 20px; margin: 0; padding: 0; border: 1px solid var(--vscode-checkbox-border, var(--vscode-input-border, transparent)); border-radius: 999px; background: color-mix(in srgb, var(--vscode-foreground) 24%, transparent); cursor: pointer; vertical-align: middle; transition: background-color 120ms ease; }
-input[type="checkbox"]::before { content: ''; position: absolute; width: 16px; height: 16px; left: 1px; top: 1px; border-radius: 50%; background: var(--vscode-button-foreground, #fff); box-shadow: 0 1px 2px #0003; transition: transform 120ms ease; }
-input[type="checkbox"]:checked { background: var(--vscode-button-background, var(--vscode-focusBorder)); border-color: transparent; }
-input[type="checkbox"]:checked::before { transform: translateX(16px); }
-input[type="checkbox"]:disabled { opacity: .45; cursor: default; }
-input[type="checkbox"]:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
-.toggle { display: inline-flex; align-items: center; justify-self: end; gap: 8px; min-height: 30px; width: fit-content; cursor: pointer; }
-@media (prefers-reduced-motion: reduce) { input[type="checkbox"], input[type="checkbox"]::before { transition: none; } }
-@media (forced-colors: active) { input[type="checkbox"] { background: Canvas; border-color: ButtonText; } input[type="checkbox"]::before { background: ButtonText; } input[type="checkbox"]:checked { background: Highlight; } input[type="checkbox"]:checked::before { background: HighlightText; } }
-`;
 
 function decorateSettingsSubpage(html: string, parentHtml: string, title: string, category: string): string {
 	const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -817,8 +825,8 @@ function decorateSettingsSubpage(html: string, parentHtml: string, title: string
 	const header = `<header class="settings-header detail-header"><button id="settingsBack" class="secondary" type="button" aria-label="${escape(localize('返回'))}">‹</button><h1>${escape(title)}</h1></header>`;
 	const navigationScript = `<script>
 function flushDetailSave() {
-  if (typeof saveTimer !== 'undefined' && typeof value === 'function') {
-    clearTimeout(saveTimer); vscode.postMessage({ type: 'save', value: value() });
+  if (typeof flushSettingsSave === 'function') {
+    flushSettingsSave();
   } else if (typeof fields !== 'undefined' && typeof el === 'function') {
     clearTimeout(timer); vscode.postMessage({ type: 'save', value: Object.fromEntries(fields.map(id => [id, el(id).type === 'checkbox' ? el(id).checked : el(id).type === 'number' ? Number(el(id).value) : el(id).value])) });
   }
@@ -865,7 +873,7 @@ function getHtml(state: SimpleSettingsState, showBuyMeACoffee: boolean, initialC
 	const serializedState = JSON.stringify(state).replace(/</g, '\\u003c');
 	const previewText = fontPreviewSource.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 	const advancedLink = '<a id="advanced" href="#">' + localize('高级设置') + '</a>';
-	const description = localizeFormat('只保留竞赛编程常用选项。更改会自动保存；其他设置可在{0}中调整。', advancedLink);
+	const description = localizeFormat('更改会自动保存。更多选项见{0}。', advancedLink);
 	const buyMeACoffeeHtml = showBuyMeACoffee
 		? '<div class="support-actions" id="buyMeACoffee">'
 		+ '<button id="openBuyMeACoffee" class="header-action support-action" type="button" aria-label="Buy Me a Coffee" aria-describedby="supportTooltip"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h8v5a3 3 0 0 1-3 3h-2a3 3 0 0 1-3-3zM10.5 6h1.5a2 2 0 0 1 0 4h-1.5M4 1.5v2m3-2v2m3-2v2M1.5 14.5h10"/></svg><span id="supportTooltip" class="action-tooltip" role="tooltip"><strong>Buy Me a Coffee</strong><span>如果 ShortestPath IDE 对你有帮助，欢迎支持项目持续维护与更新。</span></span></button>'
@@ -881,8 +889,10 @@ function getHtml(state: SimpleSettingsState, showBuyMeACoffee: boolean, initialC
 <title>ShortestPath IDE 设置</title>
 <style>
 :root {
-  --settings-control-radius: 8px;
-  --settings-group-radius: 12px;
+  --settings-control-radius: var(--vscode-cornerRadius-large, 8px);
+  --settings-group-radius: var(--vscode-cornerRadius-xLarge, 12px);
+  --settings-popover-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
+  --settings-action-radius: var(--vscode-cornerRadius-circle, 999px);
   --settings-separator: var(--vscode-editorWidget-border, var(--vscode-panel-border, transparent));
   --settings-group-background: color-mix(in srgb, var(--vscode-foreground) 4%, var(--vscode-editor-background));
   --settings-feedback-duration: 120ms;
@@ -895,14 +905,14 @@ main { display: grid; grid-template-columns: 156px minmax(0, 760px); grid-templa
 .settings-header h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 .settings-header p { margin: 0; color: var(--vscode-descriptionForeground); line-height: 1.6; }
 .header-actions, .support-actions { display: flex; align-items: center; gap: 4px; flex: none; }
-.header-action { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; background: transparent; color: var(--vscode-foreground); border-radius: var(--settings-control-radius); }
+.header-action { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; background: transparent; color: var(--vscode-foreground); border-radius: var(--settings-action-radius); }
 .header-action:hover { background: var(--vscode-toolbar-hoverBackground); }
 .header-action svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .dismiss-support { width: 24px; color: var(--vscode-descriptionForeground); }
 .dismiss-support svg { width: 12px; height: 12px; }
 .documentation-action { color: var(--vscode-textLink-foreground); background: color-mix(in srgb, var(--vscode-textLink-foreground) 12%, transparent); }
 .support-action { color: var(--vscode-editorWarning-foreground); background: color-mix(in srgb, var(--vscode-editorWarning-foreground) 12%, transparent); }
-.action-tooltip { display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 10; width: 240px; max-width: calc(100vw - 32px); padding: 12px; border: 1px solid var(--vscode-editorHoverWidget-border); border-radius: var(--settings-group-radius); background: var(--vscode-editorHoverWidget-background); color: var(--vscode-editorHoverWidget-foreground); font-size: 12px; line-height: 1.6; text-align: left; white-space: normal; pointer-events: none; box-shadow: 0 4px 12px var(--vscode-widget-shadow); }
+.action-tooltip { display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 10; width: 240px; max-width: calc(100vw - 32px); padding: 12px; border: 1px solid var(--vscode-editorHoverWidget-border); border-radius: var(--settings-popover-radius); background: var(--vscode-editorHoverWidget-background); color: var(--vscode-editorHoverWidget-foreground); font-size: 12px; line-height: 1.6; text-align: left; white-space: normal; pointer-events: none; box-shadow: 0 4px 12px var(--vscode-widget-shadow); }
 .action-tooltip strong, .action-tooltip span { display: block; }
 .action-tooltip strong { margin-bottom: 4px; }
 .header-action:hover .action-tooltip, .header-action:focus-visible .action-tooltip { display: block; }
@@ -920,7 +930,7 @@ h3 { font-size: 13px; font-weight: 500; color: var(--vscode-descriptionForegroun
 .card { border: 0; padding: 0; margin: 0 0 24px; }
 .row { position: relative; display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, 1fr); gap: 20px; align-items: center; padding: 14px 16px; background: var(--settings-group-background); }
 .row + .row::after { content: ''; position: absolute; top: 0; left: 16px; right: 16px; height: 1px; background: var(--settings-separator); pointer-events: none; }
-.row > select, .row > button { justify-self: end; width: auto; min-width: 140px; }
+.row > select, .row > button { justify-self: end; width: auto; min-width: min(140px, 100%); }
 .disclosure-row { width: 100%; text-align: left; color: var(--vscode-foreground); border: 0; border-radius: 0; }
 .disclosure-row:hover { background: var(--vscode-list-hoverBackground); }
 .disclosure-row > span:last-child { justify-self: end; color: var(--vscode-descriptionForeground); font-size: 22px; }
@@ -933,7 +943,7 @@ label { font-weight: 400; }
 input, select, textarea { max-width: 100%; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--settings-control-radius); font: inherit; }
 input, select { width: 100%; min-height: 30px; padding: 5px 9px; }
 select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border-color: var(--vscode-dropdown-border, transparent); }
-${booleanControlStyles}
+${settingsSwitchStyles}
 .excluded-hosts { width: 100%; padding: 8px 10px; resize: vertical; }
 .code-template { height: 360px; min-width: 0; background: var(--vscode-editor-background); border: 1px solid var(--settings-separator); border-radius: var(--settings-control-radius); overflow: hidden; }
 .template-row { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
@@ -945,7 +955,7 @@ ${booleanControlStyles}
 .update-actions button { width: 100%; }
 .inline-status { display: block; color: var(--vscode-descriptionForeground); font-size: 12px; }
 .actions { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
-button { min-height: 30px; border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: var(--settings-control-radius); padding: 5px 12px; font: inherit; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); transition: background-color var(--settings-feedback-duration) var(--settings-ease), color var(--settings-feedback-duration) var(--settings-ease); }
+button { min-height: 30px; border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: var(--settings-action-radius); padding: 5px 12px; font: inherit; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); transition: background-color var(--settings-feedback-duration) var(--settings-ease), color var(--settings-feedback-duration) var(--settings-ease); }
 button:hover:not(:disabled):not(.category):not(.header-action):not(.secondary):not(.disclosure-row) { background: var(--vscode-button-hoverBackground); }
 button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
 button.secondary:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
@@ -975,53 +985,53 @@ body.vscode-reduce-motion { --settings-feedback-duration: 0ms; }
 <div class="settings-content" id="settingsContent" role="region" aria-labelledby="categoryTitle">
 <h2 id="categoryTitle">编辑器</h2>
 <section class="card" data-category="editor"><h3>字体</h3>
-<div class="row font-row"><div><label for="fontFamily">代码字体</label><div class="hint">可选择内置 Fira Code 或检测到的系统等宽字体。</div></div><div id="fontControl" aria-busy="true"><select id="fontFamily" aria-describedby="fontLoadStatus"><option value="Fira Code">Fira Code</option></select><div id="fontLoadStatus" class="hint" role="status" aria-live="polite">正在读取系统字体，请稍候。</div><pre id="fontPreview" class="font-preview" data-i18n-ignore>${previewText}</pre><div id="fontPreviewStatus" class="hint" role="status"></div></div></div>
-<div class="row"><div><label for="fontLigatures">启用字体连字</label><div id="fontLigaturesStatus" class="hint" role="status"></div></div><label class="toggle"><input id="fontLigatures" type="checkbox" role="switch"></label></div>
+<div class="row font-row"><div><label for="fontFamily">代码字体</label><div class="hint">可使用内置字体 Fira Code，也可从系统字体中选择。</div></div><div id="fontControl" aria-busy="true"><select id="fontFamily" aria-describedby="fontLoadStatus"><option value="Fira Code">Fira Code</option></select><div id="fontLoadStatus" class="hint" role="status" aria-live="polite">正在读取系统字体，请稍候。</div><pre id="fontPreview" class="font-preview" data-i18n-ignore>${previewText}</pre><div id="fontPreviewStatus" class="hint" role="status"></div></div></div>
+<div class="row"><div><label for="fontLigatures">字体连字</label><div id="fontLigaturesStatus" class="hint" role="status"></div></div><label class="toggle"><input id="fontLigatures" type="checkbox" role="switch"></label></div>
 <div class="row"><div><label for="fontSize">字体大小</label></div><input id="fontSize" type="number" min="1" step="1"></div>
 <div class="row"><div><label for="tabSize">缩进</label></div><input id="tabSize" type="number" min="1" max="100" step="1"></div>
 </section>
 <section class="card" data-category="editor"><h3>外观与保存</h3>
 <div class="row"><div><label for="colorTheme">主题</label></div><select id="colorTheme"></select></div>
-<div class="row"><div><label>显示语言</label><div class="hint">当前：<span id="displayLanguage"></span>。选择后将按 VS Code 的正常流程确认并重启。</div></div><button id="configureLocale" class="secondary">切换显示语言</button></div>
-<div class="row"><div><label for="compactMode">Compact Mode</label><div class="hint">将左侧导航栏宽度缩小至标题栏高度。</div></div><label class="toggle"><input id="compactMode" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="windowMaterial">毛玻璃</label><div class="hint">自动按设备性能和启动耗时调整。启用仍遵循系统减少透明度和高对比设置。</div><div class="hint">切换后若未生效，请重新打开 IDE 窗口。</div></div><select id="windowMaterial"><option value="auto">自动</option><option value="on">启用</option><option value="off">禁用</option></select></div>
+<div class="row"><div><label>显示语言</label><div class="hint">当前：<span id="displayLanguage"></span>。更改语言需要重新启动。</div></div><button id="configureLocale" class="secondary">切换显示语言</button></div>
+<div class="row"><div><label for="compactMode">紧凑导航</label><div class="hint">缩窄左侧导航栏，为编辑区留出更多空间。</div></div><label class="toggle"><input id="compactMode" type="checkbox" role="switch"></label></div>
+<div class="row"><div><label for="windowMaterial">毛玻璃</label><div class="hint">自动模式会根据设备表现调整。所有模式都遵循系统的辅助功能设置。</div><div class="hint">切换后若未生效，请重新打开 IDE 窗口。</div></div><select id="windowMaterial"><option value="auto">自动</option><option value="on">启用</option><option value="off">禁用</option></select></div>
 <div class="row"><div><label for="autoDetectColorScheme">同步系统主题</label></div><label class="toggle"><input id="autoDetectColorScheme" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="autoSave">自动保存</label></div><select id="autoSave"><option value="off">关闭</option><option value="afterDelay">延迟后自动保存</option><option value="onFocusChange">切换焦点时保存</option><option value="onWindowChange">切换窗口时保存</option></select></div>
+<div class="row"><div><label for="autoSave">自动保存</label></div><select id="autoSave"><option value="off">关闭</option><option value="afterDelay">稍后保存</option><option value="onFocusChange">离开编辑区时保存</option><option value="onWindowChange">切换窗口时保存</option></select></div>
 </section>
 <section class="card" data-category="editor"><h3>编辑行为</h3>
-<div class="row"><div><label for="autoFormat">启用自动格式化</label><div class="hint">同时控制保存时格式化和粘贴时格式化。</div></div><label class="toggle"><input id="autoFormat" type="checkbox" role="switch"></label></div>
-<button id="autoFormatSettings" class="row disclosure-row" type="button"><span><span>自动格式化规则</span><span class="hint">配置 IDE 共用的全局 .clang-format。</span></span><span aria-hidden="true">›</span></button>
-<div class="row"><div><label for="clangdVariableTypeHints">clangd 变量类型提示</label><div class="hint">在 auto 等推断变量后显示类型；此开关使用 VS Code 的内嵌提示设置。</div></div><label class="toggle"><input id="clangdVariableTypeHints" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="errorLensEnabled">Error Lens Enable</label><div class="hint">启用 Error Lens，高亮错误行。</div></div><label class="toggle"><input id="errorLensEnabled" type="checkbox" role="switch"></label></div>
+<div class="row"><div><label for="autoFormat">自动格式化</label><div class="hint">保存文件或粘贴代码时自动整理格式。</div></div><label class="toggle"><input id="autoFormat" type="checkbox" role="switch"></label></div>
+<button id="autoFormatSettings" class="row disclosure-row" type="button"><span><span>格式化规则</span><span class="hint">设置默认的缩进、换行和大括号样式。</span></span><span aria-hidden="true">›</span></button>
+<div class="row"><div><label for="clangdVariableTypeHints">显示变量类型</label><div class="hint">在使用 auto 等写法时，在变量旁显示实际类型。</div></div><label class="toggle"><input id="clangdVariableTypeHints" type="checkbox" role="switch"></label></div>
+<div class="row"><div><label for="errorLensEnabled">突出显示错误行</label><div class="hint">在代码行中直接显示错误和警告。</div></div><label class="toggle"><input id="errorLensEnabled" type="checkbox" role="switch"></label></div>
 </section>
 <section class="card" data-category="compiler" hidden><h3>编译与运行</h3>
 <div class="row"><div><label for="cppStandard">C++ 版本</label></div><select id="cppStandard"><option>c++11</option><option>c++14</option><option>c++17</option><option>c++20</option><option>c++23</option></select></div>
-<div class="row"><div><label for="compilerFlags">编译选项</label><div class="hint">同时应用到 Judger 和 C/C++ Compile Run。</div></div><input id="compilerFlags" type="text"></div>
-<div class="row"><div><label for="executableCleanupEnabled">自动清理生成文件</label><div class="hint">同时作用于 Judger 和 C/C++ Compile Run。</div></div><label class="toggle"><input id="executableCleanupEnabled" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="executableCleanupDelaySeconds">生成文件保留时间</label><div class="hint">程序运行结束后自动删除 exe。单位：秒；0 表示立即删除。</div></div><input id="executableCleanupDelaySeconds" type="number" min="0" max="86400" step="1"></div>
+<div class="row"><div><label for="compilerFlags">编译选项</label><div class="hint">用于评测和直接运行代码。</div></div><input id="compilerFlags" type="text"></div>
+<div class="row"><div><label for="executableCleanupEnabled">自动删除编译产物</label><div class="hint">适用于评测和直接运行生成的程序。</div></div><label class="toggle"><input id="executableCleanupEnabled" type="checkbox" role="switch"></label></div>
+<div class="row"><div><label for="executableCleanupDelaySeconds">生成文件保留时间</label><div class="hint">程序运行结束后保留多少秒。填 0 可立即删除。</div></div><input id="executableCleanupDelaySeconds" type="number" min="0" max="86400" step="1"></div>
 </section>
-<section class="card" data-category="compiler" hidden><h3>工具链诊断</h3>
-<button id="toolchainDiagnostics" class="row disclosure-row" type="button"><span><span>工具链诊断</span><span class="hint">检查 Judger、Compile Run、clangd 与编译器是否可用且配置一致。</span></span><span aria-hidden="true">›</span></button>
+<section class="card" data-category="compiler" hidden><h3>编程环境检查</h3>
+<button id="toolchainDiagnostics" class="row disclosure-row" type="button"><span><span>编程环境检查</span><span class="hint">检查代码能否正常编译、运行和显示提示。</span></span><span aria-hidden="true">›</span></button>
 </section>
 <section class="card" data-category="tools" hidden><h3>新建文件</h3>
-<div class="row template-row"><div><label id="cppTemplateLabel">默认代码模板</label><div class="hint">Judger 新建 C++ 文件时会自动填入这份模版。</div></div><div id="cppTemplate" class="code-template" role="group" aria-labelledby="cppTemplateLabel" data-i18n-ignore></div></div>
+<div class="row template-row"><div><label id="cppTemplateLabel">默认代码模板</label><div class="hint">通过评测工具新建 C++ 文件时，会自动填入这段代码。</div></div><div id="cppTemplate" class="code-template" role="group" aria-labelledby="cppTemplateLabel" data-i18n-ignore></div></div>
 </section>
 <section class="card" data-category="tools" hidden><h3>提交与评测</h3>
-<button id="cphSettings" class="row disclosure-row" type="button"><span><span>Judger 设置</span><span class="hint">配置题目下载、Judge、VJudge 与 Judger 编译运行行为。</span></span><span aria-hidden="true">›</span></button>
-<button id="customSubmitScripts" class="row disclosure-row" type="button"><span><span>Judger 自定义提交脚本</span><span class="hint">按 OJ 配置提交页面 URL 和 JavaScript，点击 Judger 提交按钮时打开并填写表单。</span></span><span aria-hidden="true">›</span></button>
+<button id="cphSettings" class="row disclosure-row" type="button"><span><span>评测设置</span><span class="hint">设置题目下载、运行评测和提交方式。</span></span><span aria-hidden="true">›</span></button>
+<button id="customSubmitScripts" class="row disclosure-row" type="button"><span><span>自定义提交脚本</span><span class="hint">为不同评测网站设置自动填写提交表单的脚本。</span></span><span aria-hidden="true">›</span></button>
 <div class="row"><div><label for="shortestPathCppSubmissionLanguage">ShortestPath OJ 提交语言</label><div class="hint">“每次询问”会在 C++ 提交前选择 C++14 或 C++20。</div></div><select id="shortestPathCppSubmissionLanguage"><option value="ask">每次询问</option><option value="cpp14">C++14</option><option value="cpp20">C++20</option></select></div>
-<div class="row"><div><label for="shortestPathImportCategoryEnabled">ShortestPath OJ 按分类导入</label><div class="hint">在专题目录下添加 found/adv/chal/past 子目录，避免不同分类的题目路径冲突；已有绑定的解答文件保留原路径。</div></div><label class="toggle"><input id="shortestPathImportCategoryEnabled" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="defaultSubmitMethod">Judger 默认提交方式</label><div class="hint">当原 OJ 提交和 VJudge 提交都可用时使用；单独 OJ 的自定义脚本不受影响。</div></div><select id="defaultSubmitMethod"><option value="ask">每次询问</option><option value="vjudge">VJudge</option><option value="native">原 OJ</option></select></div>
+<div class="row"><div><label for="shortestPathImportCategoryEnabled">按题目分类存放</label><div class="hint">将 ShortestPath OJ 的新题目按分类放入专题文件夹，已有解答的位置不变。</div></div><label class="toggle"><input id="shortestPathImportCategoryEnabled" type="checkbox" role="switch"></label></div>
+<div class="row"><div><label for="defaultSubmitMethod">Judger 默认提交方式</label><div class="hint">当原网站和 VJudge 都支持提交时，选择默认使用哪一个。</div></div><select id="defaultSubmitMethod"><option value="ask">每次询问</option><option value="vjudge">VJudge</option><option value="native">原评测网站</option></select></div>
 </section>
 <section class="card" data-category="tools" hidden><h3>内置浏览器</h3>
-<div class="row"><div><label for="browserDarkReaderMode">Dark Reader 网页深色模式</label><div class="hint">为内置浏览器中的网页启用深色模式，更改立即生效。</div></div><select id="browserDarkReaderMode"><option value="auto">跟随 IDE 主题</option><option value="on">始终开启</option><option value="off">关闭</option></select></div>
-<div class="row"><div><label for="browserDarkReaderDetectDarkTheme">自动检测网页深色主题</label><div class="hint">网页已有深色主题时保留原样，避免重复转换。</div></div><label class="toggle"><input id="browserDarkReaderDetectDarkTheme" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="browserDarkReaderExcludedHosts">Dark Reader 排除站点</label><div class="hint">每行一个主机名，例如 www.example.com；不含协议或路径，子域名单独匹配。</div></div><textarea class="excluded-hosts" id="browserDarkReaderExcludedHosts" rows="3" spellcheck="false" data-i18n-ignore></textarea></div>
-<div class="row"><div><label for="atcoderBetterEnabled">AtCoder Better</label><div class="hint">在 AtCoder 页面启用 Better 浏览增强。更改后刷新已有页面；详细选项在页面的 Better 设置中调整。</div></div><label class="toggle"><input id="atcoderBetterEnabled" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="codeforcesBetterEnabled">Codeforces Better</label><div class="hint">在 Codeforces 页面启用 Better 浏览增强。更改后刷新已有页面；详细选项在页面的 Better 设置中调整。</div></div><label class="toggle"><input id="codeforcesBetterEnabled" type="checkbox" role="switch"></label></div>
+<div class="row"><div><label for="browserDarkReaderMode">网页深色模式</label><div class="hint">选择内置浏览器中的网页何时使用深色。</div></div><select id="browserDarkReaderMode"><option value="auto">跟随 IDE 主题</option><option value="on">始终开启</option><option value="off">关闭</option></select></div>
+<div class="row"><div><label for="browserDarkReaderDetectDarkTheme">自动检测网页深色主题</label><div class="hint">保留网站自带的深色主题。</div></div><label class="toggle"><input id="browserDarkReaderDetectDarkTheme" type="checkbox" role="switch"></label></div>
+<div class="row"><div><label for="browserDarkReaderExcludedHosts">保持原样的网站</label><div class="hint">每行填写一个网站，例如 www.example.com。请去掉 https:// 和后面的页面路径。</div></div><textarea class="excluded-hosts" id="browserDarkReaderExcludedHosts" rows="3" spellcheck="false" data-i18n-ignore></textarea></div>
+<div class="row"><div><label for="atcoderBetterEnabled">AtCoder Better</label><div class="hint">在 AtCoder 页面启用额外的浏览功能。已打开的页面需要刷新。</div></div><label class="toggle"><input id="atcoderBetterEnabled" type="checkbox" role="switch"></label></div>
+<div class="row"><div><label for="codeforcesBetterEnabled">Codeforces Better</label><div class="hint">在 Codeforces 页面启用额外的浏览功能。已打开的页面需要刷新。</div></div><label class="toggle"><input id="codeforcesBetterEnabled" type="checkbox" role="switch"></label></div>
 </section>
 <section class="card" data-category="tools" hidden><h3>应用管理</h3>
-<div class="row"><div><label for="useExtensionMarketplace">使用插件市场</label><div class="hint">开启后显示扩展入口，并使用 Open VSX 插件市场。</div></div><label class="toggle"><input id="useExtensionMarketplace" type="checkbox" role="switch"></label></div><div class="row"><div><label>初始配置</label><div class="hint">检查编译环境并配置编辑器、模版和代码存放目录。</div></div><button id="gettingStarted" class="secondary">打开引导</button></div><div class="row"><div><label>ShortestPath IDE 更新</label><div class="hint">立即检查新版本，并在可用时打开下载页面。</div></div><div class="update-actions"><button id="checkForUpdates" class="secondary">检查更新</button><span id="checkForUpdatesStatus" class="inline-status" aria-live="polite"></span></div></div>
+<div class="row"><div><label for="useExtensionMarketplace">使用插件市场</label><div class="hint">在插件页面浏览和安装插件。</div></div><label class="toggle"><input id="useExtensionMarketplace" type="checkbox" role="switch"></label></div><div class="row"><div><label>初始配置</label><div class="hint">检查编译环境，并设置编辑器、代码模板和保存位置。</div></div><button id="gettingStarted" class="secondary">打开引导</button></div><div class="row"><div><label>ShortestPath IDE 更新</label><div class="hint">有新版本时可前往下载。</div></div><div class="update-actions"><button id="checkForUpdates" class="secondary">检查更新</button><span id="checkForUpdatesStatus" class="inline-status" aria-live="polite"></span></div></div>
 </section>
 <div class="actions"><span id="saved" aria-live="polite"></span></div>
 </div>
@@ -1234,31 +1244,29 @@ function apply(state) {
 	byId('browserDarkReaderExcludedHosts').value = (state.browserDarkReaderExcludedHosts ?? []).join('\\n');
   setPreview(); renderFonts();
 }
-function value() { return { fontFamily: serializeFont(selectedFont), fontLigatures: byId('fontLigatures').checked, fontSize: Number(byId('fontSize').value), tabSize: Number(byId('tabSize').value), autoFormat: byId('autoFormat').checked, cppStandard: byId('cppStandard').value, shortestPathImportCategoryEnabled: byId('shortestPathImportCategoryEnabled').checked, shortestPathCppSubmissionLanguage: byId('shortestPathCppSubmissionLanguage').value, defaultSubmitMethod: byId('defaultSubmitMethod').value, compilerFlags: byId('compilerFlags').value, clangdVariableTypeHints: byId('clangdVariableTypeHints').checked, errorLensEnabled: byId('errorLensEnabled').checked, executableCleanupEnabled: byId('executableCleanupEnabled').checked, executableCleanupDelaySeconds: Number(byId('executableCleanupDelaySeconds').value), colorTheme: byId('colorTheme').value, compactMode: byId('compactMode').checked, windowMaterial: byId('windowMaterial').value, autoDetectColorScheme: byId('autoDetectColorScheme').checked, autoSave: byId('autoSave').value, useExtensionMarketplace: byId('useExtensionMarketplace').checked, atcoderBetterEnabled: byId('atcoderBetterEnabled').checked, codeforcesBetterEnabled: byId('codeforcesBetterEnabled').checked, browserDarkReaderMode: byId('browserDarkReaderMode').value, browserDarkReaderDetectDarkTheme: byId('browserDarkReaderDetectDarkTheme').checked, browserDarkReaderExcludedHosts: byId('browserDarkReaderExcludedHosts').value.split(/\\r?\\n/) }; }
-let saveTimer;
-function save(delay) { clearTimeout(saveTimer); saveTimer = setTimeout(() => { vscode.postMessage({ type: 'save', value: value() }); byId('saved').textContent = '已自动保存'; setTimeout(() => byId('saved').textContent = '', 1200); }, delay); }
+${settingsSaveScript()}
 document.querySelectorAll('input:not(#fontFamily):not(#useExtensionMarketplace), select:not(#fontFamily), textarea').forEach(control => {
   const immediate = control.type === 'checkbox' || control.tagName === 'SELECT';
-  control.addEventListener('input', () => save(immediate ? 0 : 250));
-  control.addEventListener('change', () => save(0));
+  const read = () => control.type === 'checkbox' ? control.checked : control.type === 'number' ? Number(control.value) : control.id === 'browserDarkReaderExcludedHosts' ? control.value.split(/\\r?\\n/) : control.value;
+  control.addEventListener('input', () => saveSetting(control.id, read(), immediate ? 0 : 250));
+  control.addEventListener('change', () => saveSetting(control.id, read(), 0));
 });
 ${templateEditorLayoutScript('settingsContent')}
 window.addEventListener('message', event => {
   if (event.data?.type === 'templateSaveStatus' && event.data.saved) byId('saved').textContent = '已自动保存';
 });
 byId('useExtensionMarketplace').addEventListener('change', () => vscode.postMessage({ type: 'toggleExtensionMarketplace', enabled: byId('useExtensionMarketplace').checked }));
-byId('fontFamily').addEventListener('change', async () => { selectedFont = byId('fontFamily').value; setPreview(); await updateLigatureSupport(); save(0); });
+byId('fontFamily').addEventListener('change', () => { selectedFont = byId('fontFamily').value; setPreview(); saveSetting('fontFamily', serializeFont(selectedFont), 0); void updateLigatureSupport(); });
 byId('fontLigatures').addEventListener('change', () => setPreview());
 byId('fontSize').addEventListener('input', () => setPreview());
-byId('cppStandard').addEventListener('change', () => { const flags = byId('compilerFlags'); const standard = byId('cppStandard').value; const withoutStandard = flags.value.replace(/(^|\\s)-std=(?:gnu\\+\\+|c\\+\\+)\\d+\\b/g, ' ').replace(/\\s+/g, ' ').trim(); flags.value = '-std=' + standard + (withoutStandard ? ' ' + withoutStandard : ''); save(0); });
+byId('cppStandard').addEventListener('change', () => { const flags = byId('compilerFlags'); const standard = byId('cppStandard').value; const withoutStandard = flags.value.replace(/(^|\\s)-std=(?:gnu\\+\\+|c\\+\\+)\\d+\\b/g, ' ').replace(/\\s+/g, ' ').trim(); flags.value = '-std=' + standard + (withoutStandard ? ' ' + withoutStandard : ''); });
 document.querySelectorAll('.category').forEach(button => button.addEventListener('click', () => { selectCategory(button.dataset.category); scheduleTemplateLayout(); }));
 byId('advanced').addEventListener('click', event => { event.preventDefault(); vscode.postMessage({ type: 'advanced' }); });
 byId('configureLocale').addEventListener('click', () => vscode.postMessage({ type: 'configureLocale' }));
 byId('gettingStarted').addEventListener('click', () => vscode.postMessage({ type: 'gettingStarted' }));
 byId('openDocumentation').addEventListener('click', () => vscode.postMessage({ type: 'openDocumentation' }));
 function openSettingsDetail(type) {
-  clearTimeout(saveTimer);
-  vscode.postMessage({ type: 'save', value: value() });
+  flushSettingsSave();
   vscode.postMessage({ type, category: selectedCategory, scrollTop: byId('settingsContent').scrollTop });
 }
 byId('autoFormatSettings').addEventListener('click', () => openSettingsDetail('autoFormat'));
@@ -1290,61 +1298,81 @@ requestFontPreview();
 </script></body></html>`;
 }
 
-function getAutoFormatHtml(state: AutoFormatState, workspacePath: string): string {
+function settingsSaveScript(): string {
+	return `
+let saveTimer;
+let pendingSettings = {};
+function flushSettingsSave() {
+  clearTimeout(saveTimer);
+  if (!Object.keys(pendingSettings).length) return;
+  vscode.postMessage({ type: 'save', value: pendingSettings });
+  pendingSettings = {};
+  byId('saved').textContent = '已自动保存';
+  setTimeout(() => byId('saved').textContent = '', 1200);
+}
+function saveSetting(id, value, delay) {
+  pendingSettings[id] = value;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSettingsSave, delay);
+}`;
+}
+
+function getAutoFormatHtml(state: AutoFormatState): string {
 	const serializedState = JSON.stringify(state).replace(/</g, '\\u003c');
-	const serializedWorkspacePath = JSON.stringify(workspacePath).replace(/</g, '\\u003c');
 	return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
-<title>自动格式化</title><style>
+<title>格式化规则</title><style>
 body { margin: 0; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); }
-main { max-width: 800px; margin: 0 auto; padding: 40px 28px 64px 250px; } .settings-sidebar { position: fixed; top: 28px; left: max(18px, calc(50vw - 505px)); width: 190px; }.settings-sidebar strong { display: block; margin-bottom: 12px; }.settings-sidebar input { margin-bottom: 10px; }.settings-sidebar nav { display: grid; gap: 3px; }.settings-sidebar button { text-align: left; padding: 7px 9px; background: transparent; color: var(--vscode-foreground); }.settings-sidebar button.active, .settings-sidebar button:hover { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
-.card { border: 1px solid var(--vscode-editorWidget-border); border-radius: 8px; padding: 4px 20px; margin: 14px 0; } h2 { font-size: 15px; margin: 18px 0 2px; color: var(--vscode-descriptionForeground); }
-.row { display: grid; grid-template-columns: 290px 1fr; gap: 18px; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--vscode-editorWidget-border); } .row:last-child { border: 0; } label { font-weight: 600; } .hint { color: var(--vscode-descriptionForeground); font-size: 12px; margin-top: 4px; }
-input, select { width: 100%; box-sizing: border-box; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 3px; padding: 7px 9px; font: inherit; }
-${booleanControlStyles}
-button { border: 0; border-radius: 3px; padding: 8px 14px; font: inherit; cursor: pointer; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); } .actions { display: flex; align-items: center; gap: 12px; margin-top: 24px; } #saved { color: var(--vscode-testing-iconPassed); } code { font-family: var(--vscode-editor-font-family); } section.card[hidden], .row[hidden] { display: none; } @media(max-width:900px) { main { padding-left: 28px; }.settings-sidebar { position: static; width: auto; margin: 20px 28px 0; }.settings-sidebar nav { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+main { max-width: 800px; margin: 0 auto; padding: 40px 28px 64px 250px; } .settings-sidebar { position: fixed; top: 28px; left: max(18px, calc(50vw - 505px)); width: 190px; }.settings-sidebar strong { display: block; margin-bottom: 12px; }.settings-sidebar input { margin-bottom: 10px; }.settings-sidebar nav { display: grid; gap: 3px; }.settings-sidebar button { border-radius: var(--vscode-cornerRadius-large, 8px); text-align: left; padding: 7px 9px; background: transparent; color: var(--vscode-foreground); }.settings-sidebar button.active, .settings-sidebar button:hover { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.card { border: 1px solid var(--vscode-editorWidget-border); border-radius: var(--vscode-cornerRadius-xLarge, 12px); background: color-mix(in srgb, var(--vscode-foreground) 4%, var(--vscode-editor-background)); padding: 4px 20px; margin: 14px 0; } h2 { font-size: 15px; margin: 18px 0 2px; color: var(--vscode-descriptionForeground); }
+.row { display: grid; grid-template-columns: minmax(150px, 2fr) minmax(0, 3fr); gap: 18px; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--vscode-editorWidget-border); } .row:last-child { border: 0; } label { font-weight: 600; } .hint { color: var(--vscode-descriptionForeground); font-size: 12px; margin-top: 4px; }
+input, select { width: 100%; box-sizing: border-box; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: var(--vscode-cornerRadius-large, 8px); padding: 7px 9px; font: inherit; }
+${settingsSwitchStyles}
+button { border: 0; border-radius: var(--vscode-cornerRadius-circle, 999px); padding: 8px 14px; font: inherit; cursor: pointer; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); } .actions { display: flex; align-items: center; gap: 12px; margin-top: 24px; } #saved { color: var(--vscode-testing-iconPassed); } code { font-family: var(--vscode-editor-font-family); } section.card[hidden], .row[hidden] { display: none; } @media(max-width:900px) { main { padding-left: 28px; }.settings-sidebar { position: static; width: auto; margin: 20px 28px 0; }.settings-sidebar nav { grid-template-columns: repeat(2, minmax(0, 1fr)); } } @media(max-width:600px) { .row { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
 </style></head><body><main>
-<h1>自动格式化</h1><p>配置会实时保存到 IDE 数据目录下的全局 <code>.clang-format</code>，并可选择同时启用保存和粘贴时格式化。</p>
-<section class="card"><div class="row"><div><label for="enabled">启用自动格式化</label><div class="hint">同时开启保存时格式化和粘贴时格式化。</div></div><label class="toggle"><input id="enabled" type="checkbox" role="switch"></label></div></section>
-<h2>基础风格</h2><section class="card"><div class="row"><div><label for="basedOnStyle">基础风格（BasedOnStyle）</label><div class="hint">作为其他规则未覆盖部分的基准；下面的选项会覆盖它。</div></div><select id="basedOnStyle"><option value="Google">Google（Google C++ 风格）</option><option value="LLVM">LLVM（LLVM 默认风格）</option><option value="Chromium">Chromium（Chromium 项目风格）</option><option value="Mozilla">Mozilla（Mozilla 项目风格）</option><option value="WebKit">WebKit（WebKit 项目风格）</option></select></div></section>
+<h1>格式化规则</h1><p>这些规则会自动保存，作为代码格式化的默认样式。项目已有自己的规则时，会优先使用项目的规则。</p>
+<section class="card"><div class="row"><div><label for="enabled">自动格式化</label><div class="hint">保存文件或粘贴代码时自动整理格式。</div></div><label class="toggle"><input id="enabled" type="checkbox" role="switch"></label></div></section>
+<h2>默认风格</h2><section class="card"><div class="row"><div><label for="basedOnStyle">默认风格</label><div class="hint">未在此页列出的规则会沿用这个风格。</div></div><select id="basedOnStyle"><option value="Google">Google（Google C++ 风格）</option><option value="LLVM">LLVM（LLVM 默认风格）</option><option value="Chromium">Chromium（Chromium 项目风格）</option><option value="Mozilla">Mozilla（Mozilla 项目风格）</option><option value="WebKit">WebKit（WebKit 项目风格）</option></select></div></section>
 <h2>行为</h2><section class="card">
-<div class="row"><div><label for="allowShortIfStatementsOnASingleLine">单行 if 语句</label><div class="hint">控制短小 if / else 是否可以保持在同一行。</div></div><select id="allowShortIfStatementsOnASingleLine"><option value="Never">Never（始终换行）</option><option value="WithoutElse">WithoutElse（仅无 else 时允许）</option><option value="OnlyFirstIf">OnlyFirstIf（仅 if-else 链的第一个 if）</option><option value="AllIfsAndElse">AllIfsAndElse（if 与 else 都允许）</option></select></div>
+<div class="row"><div><label for="allowShortIfStatementsOnASingleLine">单行 if 语句</label><div class="hint">选择哪些短小的条件语句可以写在一行。</div></div><select id="allowShortIfStatementsOnASingleLine"><option value="Never">始终换行</option><option value="WithoutElse">仅没有 else 时允许</option><option value="OnlyFirstIf">仅允许第一条 if</option><option value="AllIfsAndElse">允许 if 和 else</option></select></div>
 <div class="row"><div><label for="allowShortLoopsOnASingleLine">允许单行循环</label><div class="hint">如 <code>for (...) x++;</code> 不强制拆成多行。</div></div><label class="toggle"><input id="allowShortLoopsOnASingleLine" type="checkbox" role="switch"></label></div>
 <div class="row"><div><label for="allowShortBlocksOnASingleLine">允许单行代码块</label><div class="hint">如 <code>{ return 0; }</code> 不强制拆成多行。</div></div><label class="toggle"><input id="allowShortBlocksOnASingleLine" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="allowShortFunctionsOnASingleLine">单行函数</label><div class="hint">控制短小函数是否保持为一行。</div></div><select id="allowShortFunctionsOnASingleLine"><option value="None">None（所有函数拆行）</option><option value="InlineOnly">InlineOnly（仅 inline 函数）</option><option value="Empty">Empty（仅空函数）</option><option value="Inline">Inline（允许 inline 函数）</option><option value="All">All（所有短函数都允许）</option></select></div>
+<div class="row"><div><label for="allowShortFunctionsOnASingleLine">单行函数</label><div class="hint">控制短小函数是否保持为一行。</div></div><select id="allowShortFunctionsOnASingleLine"><option value="None">所有函数都换行</option><option value="InlineOnly">仅类内定义的函数</option><option value="Empty">仅空函数</option><option value="Inline">空函数和类内定义的函数</option><option value="All">所有短函数</option></select></div>
 </section>
 <h2>行长与缩进</h2><section class="card">
-<div class="row"><div><label for="columnLimit">最大行长（ColumnLimit）</label><div class="hint">超过该长度时 clang-format 会尝试换行；0 表示不限行长。</div></div><input id="columnLimit" type="number" min="0" max="10000" step="1"></div>
-<div class="row"><div><label for="indentWidth">缩进宽度（IndentWidth）</label><div class="hint">每一级缩进使用的空格数。</div></div><input id="indentWidth" type="number" min="1" max="32" step="1"></div>
-<div class="row"><div><label for="tabWidth">制表符宽度（TabWidth）</label><div class="hint">Tab 显示或等效为多少个空格。</div></div><input id="tabWidth" type="number" min="1" max="32" step="1"></div>
-<div class="row"><div><label for="useTab">Tab 使用方式（UseTab）</label><div class="hint">控制缩进时是否实际写入 Tab 字符。</div></div><select id="useTab"><option value="Never">Never（始终使用空格）</option><option value="ForIndentation">ForIndentation（仅基础缩进使用 Tab）</option><option value="ForContinuationAndIndentation">ForContinuationAndIndentation（缩进和续行都使用 Tab）</option><option value="Always">Always（尽可能使用 Tab）</option></select></div>
-<div class="row"><div><label for="accessModifierOffset">访问修饰符缩进（AccessModifierOffset）</label><div class="hint">public / private / protected 相对类成员的缩进偏移；负数表示向左。</div></div><input id="accessModifierOffset" type="number" min="-32" max="32" step="1"></div>
+<div class="row"><div><label for="columnLimit">每行字符上限</label><div class="hint">超过此长度时尽量换行。填 0 表示不限长度。</div></div><input id="columnLimit" type="number" min="0" max="10000" step="1"></div>
+<div class="row"><div><label for="indentWidth">缩进宽度</label><div class="hint">每一级缩进使用的空格数。</div></div><input id="indentWidth" type="number" min="1" max="32" step="1"></div>
+<div class="row"><div><label for="tabWidth">Tab 宽度</label><div class="hint">一个 Tab 显示为几个空格的宽度。</div></div><input id="tabWidth" type="number" min="1" max="32" step="1"></div>
+<div class="row"><div><label for="useTab">何时用 Tab 缩进</label><div class="hint">选择缩进时使用 Tab 还是空格。</div></div><select id="useTab"><option value="Never">始终使用空格</option><option value="ForIndentation">仅行首缩进用 Tab</option><option value="ForContinuationAndIndentation">行首缩进和续行都用 Tab</option><option value="Always">尽量使用 Tab</option></select></div>
+<div class="row"><div><label for="accessModifierOffset">访问标签缩进</label><div class="hint">public、private 和 protected 相对类成员的缩进。负数向左。</div></div><input id="accessModifierOffset" type="number" min="-32" max="32" step="1"></div>
 </section>
 <h2>大括号、指针与代码块</h2><section class="card">
-<div class="row"><div><label for="breakBeforeBraces">大括号位置（BreakBeforeBraces）</label><div class="hint">控制函数、类、if 等代码块的左大括号是否另起一行。</div></div><select id="breakBeforeBraces"><option value="Attach">Attach（左大括号不换行）</option><option value="Linux">Linux（函数、命名空间和类定义换行）</option><option value="Mozilla">Mozilla（枚举、函数和类/结构体定义换行）</option><option value="Stroustrup">Stroustrup（函数、else 和 catch 换行）</option><option value="Allman">Allman（所有左大括号换行）</option><option value="Whitesmiths">Whitesmiths（大括号换行并额外缩进）</option><option value="GNU">GNU（GNU 风格）</option><option value="WebKit">WebKit（函数定义左大括号换行）</option><option value="Custom">Custom（使用 BraceWrapping 的细分规则）</option></select></div>
-<div class="row"><div><label for="alwaysBreakTemplateDeclarations">模板声明换行（AlwaysBreakTemplateDeclarations）</label><div class="hint">控制 <code>template &lt;...&gt;</code> 与后续声明是否分为两行。</div></div><select id="alwaysBreakTemplateDeclarations"><option value="No">No（尽量不换行）</option><option value="Yes">Yes（始终换行）</option><option value="MultiLine">MultiLine（仅后续声明本身多行时换行）</option></select></div>
-<div class="row"><div><label for="pointerAlignment">指针星号位置（PointerAlignment）</label><div class="hint">控制 <code>*</code> 靠近类型、变量名，还是两者之间。</div></div><select id="pointerAlignment"><option value="Left">Left（<code>int* p</code>）</option><option value="Right">Right（<code>int *p</code>）</option><option value="Middle">Middle（<code>int * p</code>）</option></select></div>
-<div class="row"><div><label for="spacesBeforeTrailingComments">行尾注释前空格（SpacesBeforeTrailingComments）</label><div class="hint">如 <code>int x;    // comment</code> 中注释前的空格数。</div></div><input id="spacesBeforeTrailingComments" type="number" min="0" max="100" step="1"></div>
-<div class="row"><div><label for="separateDefinitionBlocks">定义块间空行（SeparateDefinitionBlocks）</label><div class="hint">控制相邻函数、类等定义之间是否插入空行。</div></div><select id="separateDefinitionBlocks"><option value="Leave">Leave（保留原有空行）</option><option value="Never">Never（不额外插入空行）</option><option value="Always">Always（相邻定义之间始终插入空行）</option></select></div>
-<div class="row"><div><label for="standard">C++ 语言标准（Standard）</label><div class="hint">用于判断可使用的语法和格式化规则。</div></div><select id="standard"><option value="Auto">Auto（自动判断）</option><option value="c++03">c++03</option><option value="c++11">c++11</option><option value="c++14">c++14</option><option value="c++17">c++17</option><option value="c++20">c++20</option><option value="Latest">Latest（使用最新支持标准）</option></select></div>
+<div class="row"><div><label for="breakBeforeBraces">左大括号位置</label><div class="hint">控制函数、类、if 等代码块的左大括号是否另起一行。</div></div><select id="breakBeforeBraces"><option value="Attach">左大括号留在行尾</option><option value="Linux">Linux（函数、命名空间和类换行）</option><option value="Mozilla">Mozilla（枚举、函数、类和结构体换行）</option><option value="Stroustrup">Stroustrup（函数、else 和 catch 换行）</option><option value="Allman">所有左大括号另起一行</option><option value="Whitesmiths">大括号换行并多缩进一级</option><option value="GNU">GNU</option><option value="WebKit">WebKit（函数定义左大括号换行）</option><option value="Custom">使用自定义换行规则</option></select></div>
+<div class="row"><div><label for="alwaysBreakTemplateDeclarations">模板声明换行</label><div class="hint">控制 <code>template &lt;...&gt;</code> 与后续声明是否分为两行。</div></div><select id="alwaysBreakTemplateDeclarations"><option value="No">尽量不换行</option><option value="Yes">始终换行</option><option value="MultiLine">仅后续声明占多行时换行</option></select></div>
+<div class="row"><div><label for="pointerAlignment">指针星号位置</label><div class="hint">控制 <code>*</code> 靠近类型、变量名，还是两者之间。</div></div><select id="pointerAlignment"><option value="Left">int* p</option><option value="Right">int *p</option><option value="Middle">int * p</option></select></div>
+<div class="row"><div><label for="spacesBeforeTrailingComments">行尾注释前的空格数</label><div class="hint">如 <code>int x;    // comment</code> 中注释前的空格数。</div></div><input id="spacesBeforeTrailingComments" type="number" min="0" max="100" step="1"></div>
+<div class="row"><div><label for="separateDefinitionBlocks">定义之间的空行</label><div class="hint">控制相邻函数、类等定义之间是否插入空行。</div></div><select id="separateDefinitionBlocks"><option value="Leave">保留原有空行</option><option value="Never">不添加空行</option><option value="Always">始终添加空行</option></select></div>
+<div class="row"><div><label for="standard">格式化使用的 C++ 版本</label><div class="hint">用于判断可使用的语法和格式化规则。</div></div><select id="standard"><option value="Auto">自动判断</option><option value="c++03">c++03</option><option value="c++11">c++11</option><option value="c++14">c++14</option><option value="c++17">c++17</option><option value="c++20">c++20</option><option value="Latest">最新支持的版本</option></select></div>
 </section>
-<div class="actions"><button id="openFile">打开 .clang-format</button><span id="saved" aria-live="polite"></span></div>
+<div class="actions"><button id="openFile">查看规则文件</button><span id="saved" aria-live="polite"></span></div>
 </main><script>
 const vscode = acquireVsCodeApi();
 const byId = id => document.getElementById(id);
-const workspacePath = ${serializedWorkspacePath};
-let saveTimer;
-const settingsSidebar = document.createElement('aside'); settingsSidebar.className = 'settings-sidebar'; settingsSidebar.innerHTML = '<strong>自动格式化</strong><input id="settingsSearch" type="search" placeholder="搜索设置"><nav></nav>'; document.body.prepend(settingsSidebar);
-const formatCategoryLabels = ['通用', '基础风格', '行为', '行长与缩进', '大括号、指针与代码块']; const formatSections = [...document.querySelectorAll('main > section')].map((section, index) => ({ section, label: formatCategoryLabels[index] || '格式化' }));
+${settingsSaveScript()}
+const settingsSidebar = document.createElement('aside'); settingsSidebar.className = 'settings-sidebar'; settingsSidebar.innerHTML = '<strong>格式化规则</strong><input id="settingsSearch" type="search" placeholder="搜索设置"><nav></nav>'; document.body.prepend(settingsSidebar);
+const formatCategoryLabels = ['通用', '默认风格', '行为', '行长与缩进', '大括号、指针与代码块']; const formatSections = [...document.querySelectorAll('main > section')].map((section, index) => ({ section, label: formatCategoryLabels[index] || '格式化' }));
 const formatHeadings = [...document.querySelectorAll('main > h2')];
 let selectedFormatCategory = 'all'; const formatNav = settingsSidebar.querySelector('nav'); const addFormatCategory = (id, label) => { const button = document.createElement('button'); button.textContent = label; button.classList.toggle('active', id === 'all'); button.onclick = () => { selectedFormatCategory = id; formatNav.querySelectorAll('button').forEach(item => item.classList.toggle('active', item === button)); filterFormatSettings(); }; formatNav.append(button); }; addFormatCategory('all', '全部'); formatSections.forEach((item, index) => addFormatCategory(String(index), item.label));
 function filterFormatSettings() { const query = document.getElementById('settingsSearch').value.trim().toLocaleLowerCase(); formatSections.forEach((item, index) => { const categoryMatches = selectedFormatCategory === 'all' || selectedFormatCategory === String(index); let hasVisibleRow = false; item.section.querySelectorAll('.row').forEach(row => { const visible = categoryMatches && (!query || row.textContent.toLocaleLowerCase().includes(query)); row.hidden = !visible; hasVisibleRow ||= visible; }); item.section.hidden = !hasVisibleRow; if (index > 0) formatHeadings[index - 1].hidden = !hasVisibleRow; }); } document.getElementById('settingsSearch').oninput = filterFormatSettings;
 function apply(state) { Object.entries(state).forEach(([key, value]) => { const control = byId(key); if (!control) return; if (control.type === 'checkbox') control.checked = !!value; else control.value = value; }); }
-function value() { return { enabled: byId('enabled').checked, basedOnStyle: byId('basedOnStyle').value, allowShortIfStatementsOnASingleLine: byId('allowShortIfStatementsOnASingleLine').value, allowShortLoopsOnASingleLine: byId('allowShortLoopsOnASingleLine').checked, allowShortBlocksOnASingleLine: byId('allowShortBlocksOnASingleLine').checked, allowShortFunctionsOnASingleLine: byId('allowShortFunctionsOnASingleLine').value, columnLimit: Number(byId('columnLimit').value), indentWidth: Number(byId('indentWidth').value), tabWidth: Number(byId('tabWidth').value), useTab: byId('useTab').value, accessModifierOffset: Number(byId('accessModifierOffset').value), breakBeforeBraces: byId('breakBeforeBraces').value, alwaysBreakTemplateDeclarations: byId('alwaysBreakTemplateDeclarations').value, pointerAlignment: byId('pointerAlignment').value, spacesBeforeTrailingComments: Number(byId('spacesBeforeTrailingComments').value), separateDefinitionBlocks: byId('separateDefinitionBlocks').value, standard: byId('standard').value }; }
-function save(delay) { clearTimeout(saveTimer); saveTimer = setTimeout(() => { vscode.postMessage({ type: 'save', value: value() }); byId('saved').textContent = '已自动保存'; setTimeout(() => byId('saved').textContent = '', 1200); }, delay); }
-document.querySelectorAll('input:not(#settingsSearch), select').forEach(control => { const immediate = control.type === 'checkbox' || control.tagName === 'SELECT'; control.addEventListener('input', () => save(immediate ? 0 : 250)); control.addEventListener('change', () => save(0)); });
-byId('openFile').addEventListener('click', () => vscode.postMessage({ type: 'openFile', workspacePath }));
+document.querySelectorAll('input:not(#settingsSearch), select').forEach(control => {
+  const immediate = control.type === 'checkbox' || control.tagName === 'SELECT';
+  const read = () => control.type === 'checkbox' ? control.checked : control.type === 'number' ? Number(control.value) : control.value;
+  control.addEventListener('input', () => saveSetting(control.id, read(), immediate ? 0 : 250));
+  control.addEventListener('change', () => saveSetting(control.id, read(), 0));
+});
+byId('openFile').addEventListener('click', () => { flushSettingsSave(); vscode.postMessage({ type: 'openFile' }); });
 apply(${serializedState});
 filterFormatSettings();
 </script></body></html>`;

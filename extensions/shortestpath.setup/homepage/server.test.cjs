@@ -159,7 +159,7 @@ test('local debugging rereads HTML on navigation and retains real IDE data and t
 test('direct HTML updates delete the previous HTML after activation and retain the installed fallback', async t => {
 	const dataDir = await mkdtemp(path.join(tmpdir(), 'homepage-update-'));
 	const fallback = await readFile(path.join(__dirname, 'public', 'index.html'), 'utf8');
-	const updated = fallback.replace('今天，也向前一步。', '继续你的训练。');
+	const updated = fallback.replace('<h1>ShortestPath IDE</h1>', '<h1>继续你的训练</h1>');
 	const nativeFetch = globalThis.fetch;
 	let published = false;
 	t.mock.method(globalThis, 'fetch', (input, options) => {
@@ -172,7 +172,7 @@ test('direct HTML updates delete the previous HTML after activation and retain t
 	const original = await fetch(origin);
 	assert.equal(original.headers.get('Content-Security-Policy'), null);
 	const oldId = new URL(original.url).pathname.split('/')[2];
-	assert.match(await original.text(), /今天，也向前一步/);
+	assert.match(await original.text(), /<h1>ShortestPath IDE<\/h1>/);
 	published = true;
 	assert.ok((await (await post(origin, '/api/check')).json()).pending);
 	assert.equal((await fetch(origin + '/releases/' + oldId + '/index.html')).status, 200);
@@ -259,7 +259,7 @@ test('invalid downloads preserve the current HTML', async t => {
 	t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
 	const origin = await app.listen(0);
 	assert.match((await (await post(origin, '/api/check')).json()).message, /完整 HTML/);
-	assert.match(await (await fetch(origin)).text(), /今天，也向前一步/);
+	assert.match(await (await fetch(origin)).text(), /<h1>ShortestPath IDE<\/h1>/);
 });
 
 test('the distributed HTML is self-contained and its scripts parse', async () => {
@@ -294,7 +294,7 @@ test('favorites leave Loading for missing data and recover when data arrives', a
 	vm.runInContext(section, context);
 	vm.runInContext('reconcile($("#favorite-items"), "snapshot", undefined, () => favorites(undefined, true))', context);
 	assert.equal(parent.textContent, 'Could not load favorites.');
-	assert.equal(parent.children[0].textContent, 'Retry ↗');
+	assert.equal(parent.children[0].textContent, 'Retry');
 	vm.runInContext('reconcile($("#favorite-items"), "snapshot", [], () => favorites([]))', context);
 	assert.equal(parent.textContent, 'Save websites in the browser to see them here.');
 	vm.runInContext('reconcile($("#favorite-items"), "snapshot", [{name:"AtCoder",url:"https://atcoder.jp/"}], () => favorites([{name:"AtCoder",url:"https://atcoder.jp/"}]))', context);
