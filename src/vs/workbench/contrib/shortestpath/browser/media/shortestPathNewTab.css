@@ -7,66 +7,83 @@
 	box-sizing: border-box;
 	height: 100%;
 	overflow: auto;
-	padding: 12vh max(8vw, 48px);
+	container-type: inline-size;
+	padding: clamp(24px, 8vh, 64px) clamp(16px, 6vw, 48px);
 	color: var(--vscode-editor-foreground);
 }
 
 .shortestpath-new-tab-content {
-	max-width: 880px;
+	max-width: 720px;
+	margin-inline: auto;
 }
 
 .shortestpath-new-tab h1 {
-	margin: 0;
-	font-size: 44px;
-	font-weight: 500;
+	margin: 0 0 24px;
+	font-size: 20px;
+	font-weight: 600;
 	line-height: 1.2;
-}
-
-.shortestpath-new-tab .subtitle {
-	margin: 8px 0 52px;
-	color: var(--vscode-descriptionForeground);
-	font-size: 24px;
 }
 
 .shortestpath-new-tab-columns {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 40px;
+	gap: 24px;
 	align-items: start;
 }
 
 .shortestpath-new-tab h2 {
-	margin: 0 0 14px;
-	font-size: 20px;
-	font-weight: 500;
+	margin: 0 0 8px;
+	font-size: 13px;
+	font-weight: 600;
 	color: var(--vscode-descriptionForeground);
 }
 
 .shortestpath-new-tab-actions {
 	display: flex;
 	flex-direction: column;
-	align-items: flex-start;
-	gap: 8px;
+	align-items: stretch;
+	gap: 4px;
+	padding: 4px;
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
+	background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-editor-background)) 35%, var(--vscode-editor-background));
 }
 
-@media (max-width: 760px) {
+@container (max-width: 480px) {
 	.shortestpath-new-tab-columns {
 		grid-template-columns: minmax(0, 1fr);
-		gap: 32px;
+		gap: 24px;
 	}
+}
+
+.shortestpath-new-tab-recent {
+	margin-top: 24px;
+}
+
+.shortestpath-new-tab-action > span:not(.codicon) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.shortestpath-new-tab-directory {
+	margin-inline-start: auto;
+	color: var(--vscode-descriptionForeground);
+	font-size: 12px;
 }
 
 .shortestpath-new-tab-action {
 	display: inline-flex;
 	align-items: center;
-	gap: 9px;
+	gap: 8px;
 	border: 0;
-	padding: 7px 9px;
-	border-radius: 4px;
+	min-height: 32px;
+	padding: 4px 8px;
+	border-radius: var(--vscode-cornerRadius-large, 8px);
 	background: transparent;
-	color: var(--vscode-textLink-foreground);
+	color: var(--vscode-foreground);
 	font: inherit;
-	font-size: 14px;
+	text-align: left;
 	cursor: pointer;
 }
 
@@ -81,6 +98,9 @@
 .shortestpath-new-tab-action:hover,
 .shortestpath-new-tab-action:focus-visible {
 	background: var(--vscode-list-hoverBackground);
-	color: var(--vscode-textLink-activeForeground);
-	outline: none;
+}
+
+.shortestpath-new-tab-action:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
 }

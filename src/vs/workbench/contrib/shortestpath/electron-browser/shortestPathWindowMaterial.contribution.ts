@@ -28,7 +28,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 		[setting]: {
 			type: 'string', enum: ['auto', 'on', 'off'], default: 'auto', scope: ConfigurationScope.APPLICATION,
 			// allow-any-unicode-next-line
-			description: getNLSLanguage()?.toLowerCase().startsWith('zh') ? '使用系统窗口毛玻璃作为 IDE 外壳背景；低配置、减少透明度及高对比模式自动使用实底。代码编辑区保持不透明。' : localize('sp.windowMaterial', "Use native window material behind the IDE shell. Low-capability devices, reduced transparency and high contrast use an opaque background. Code editors remain opaque.")
+			description: getNLSLanguage()?.toLowerCase().startsWith('zh') ? '为窗口边栏和部分浮层添加毛玻璃效果。自动模式会在设备较慢时关闭效果，并始终遵循减少透明度和高对比度设置。' : localize('sp.windowMaterial', "Frost the window frame and some pop-ups. Auto turns the effect off on slower devices. Reduced transparency and high contrast settings always apply.")
 		}
 	}
 });

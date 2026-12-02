@@ -20,21 +20,20 @@
 	flex-direction: column;
 	padding: 12px;
 	border: 1px solid var(--vscode-editorWidget-border, transparent);
-	border-radius: var(--vscode-cornerRadius-large);
+	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
 	background: var(--vscode-editorWidget-background);
 	color: var(--vscode-editorWidget-foreground);
 	box-shadow: 0 12px 40px var(--vscode-widget-shadow);
-	animation: browser-new-tab-enter 120ms ease-out;
 }
 
-.browser-new-tab-search { display: flex; align-items: center; gap: 12px; padding: 8px; border-bottom: 1px solid var(--vscode-editorWidget-border, transparent); }
+.browser-new-tab-search { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--vscode-cornerRadius-large, 8px); background: var(--vscode-input-background); color: var(--vscode-input-foreground); }
 .browser-new-tab-search input { flex: 1; min-width: 0; padding: 8px 0; font: inherit; font-size: 16px; color: inherit; background: transparent; border: none; outline: none; }
-.browser-new-tab-search:focus-within { border-bottom-color: var(--vscode-focusBorder); }
+.browser-new-tab-search:focus-within { border-color: var(--vscode-focusBorder); }
 .browser-new-tab-search input::placeholder { color: var(--vscode-input-placeholderForeground); }
 .browser-new-tab-results { overflow: auto; padding-top: 8px; min-height: 0; }
 .browser-new-tab-section { padding: 12px 8px 6px; font-size: var(--vscode-fontSize-label2, 11px); color: var(--vscode-descriptionForeground); }
-.browser-new-tab-overlay button { font: inherit; color: inherit; border: none; cursor: pointer; background: transparent; border-radius: var(--vscode-cornerRadius-small); }
-.browser-new-tab-dismiss { width: 28px; height: 28px; }
+.browser-new-tab-overlay button { font: inherit; color: inherit; border: none; cursor: pointer; background: transparent; border-radius: var(--vscode-cornerRadius-large, 8px); }
+.browser-new-tab-overlay .browser-new-tab-dismiss { width: 28px; height: 28px; border-radius: var(--vscode-cornerRadius-circle, 999px); }
 .browser-new-tab-entry { width: 100%; display: flex; gap: 12px; align-items: center; padding: 10px; text-align: left; }
 .browser-new-tab-entry:hover, .browser-new-tab-dismiss:hover { background: var(--vscode-list-hoverBackground); }
 .browser-new-tab-entry.selected { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
@@ -44,15 +43,16 @@
 .browser-new-tab-icon:has(img)::before { visibility: hidden; }
 .browser-new-tab-label { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 4px; }
 .browser-new-tab-title, .browser-new-tab-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.browser-new-tab-url, .browser-new-tab-hint, .browser-new-tab-empty { font-size: var(--vscode-fontSize-label1, 12px); opacity: 0.7; }
+.browser-new-tab-url, .browser-new-tab-hint, .browser-new-tab-empty { font-size: var(--vscode-fontSize-label1, 12px); color: var(--vscode-descriptionForeground); }
+.browser-new-tab-entry.selected :is(.browser-new-tab-url, .browser-new-tab-hint) { color: inherit; }
 .browser-new-tab-empty { padding: 20px 8px; }
 .browser-new-tab-hint { flex: 0 0 auto; }
 
 @keyframes browser-new-tab-enter {
-	from { opacity: 0; transform: translateY(6px); }
-	to { opacity: 1; transform: translateY(0); }
+	from { opacity: 0; transform: scale(0.98); }
+	to { opacity: 1; transform: scale(1); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.browser-new-tab-panel { animation: none; }
+.monaco-workbench.monaco-enable-motion .browser-new-tab-panel {
+	animation: browser-new-tab-enter 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }

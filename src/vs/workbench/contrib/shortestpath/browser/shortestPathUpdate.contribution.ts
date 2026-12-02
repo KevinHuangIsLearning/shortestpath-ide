@@ -16,7 +16,7 @@ import severity from '../../../../base/common/severity.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { isMacintosh, isWindows } from '../../../../base/common/platform.js';
-import { getNLSLanguage, localize, localize2 } from '../../../../nls.js';
+import { getNLSLanguage, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { createDecorator, IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -175,7 +175,7 @@ export class ShortestPathUpdateBlocker extends Disposable {
 		const overlay = append(this.layoutService.mainContainer, $('.shortestpath-update-required-overlay', {
 			role: 'dialog',
 			// allow-any-unicode-next-line
-			'aria-label': localizeUpdate('Update required', '需要升级'),
+			'aria-label': this.options.isRequired ? localizeUpdate('Update required', '需要更新') : localizeUpdate('Update available', '有新版本'),
 			'aria-modal': 'true',
 		}));
 		const dialog = append(overlay, $('.shortestpath-update-required-dialog'));
@@ -196,34 +196,32 @@ export class ShortestPathUpdateBlocker extends Disposable {
 		updateOverlayTop();
 		this._register(this.layoutService.onDidChangePartVisibility(updateOverlayTop));
 		// allow-any-unicode-next-line
-		const closeButtonLabel = this.options.isRequired ? localizeUpdate('Update', '更新') : localizeUpdate('Close', '关闭');
-		const closeButton = append(dialog, $('button.shortestpath-update-required-close', { type: 'button', title: closeButtonLabel, 'aria-label': closeButtonLabel }, '×'));
+		const closeButtonLabel = localizeUpdate('Close', '关闭');
+		const closeButton = this.options.isRequired ? undefined : append(dialog, $('button.shortestpath-update-required-close', { type: 'button', title: closeButtonLabel, 'aria-label': closeButtonLabel }, '×'));
 		// allow-any-unicode-next-line
-		append(dialog, $('h1', undefined, this.options.isRequired ? localizeUpdate('ShortestPath IDE Update Required', '需要升级 ShortestPath IDE') : localizeUpdate(`ShortestPath IDE ${this.options.version} Is Available`, `ShortestPath IDE ${this.options.version} 已发布`)));
+		append(dialog, $('h1', undefined, this.options.isRequired ? localizeUpdate('Update ShortestPath IDE to continue', '更新 ShortestPath IDE 后继续使用') : localizeUpdate(`ShortestPath IDE ${this.options.version} is available`, `ShortestPath IDE ${this.options.version} 已发布`)));
 		// allow-any-unicode-next-line
-		append(dialog, $('p', undefined, this.options.isRequired ? localizeUpdate('This version is no longer supported. Download and install the latest version to continue.', '此版本已不再受支持。请下载并安装最新版后继续使用。') : localizeUpdate('A new version is available. Download and install the latest version.', '当前有新版本可用。请下载并安装最新版。')));
+		append(dialog, $('p', undefined, this.options.isRequired ? localizeUpdate('This version is no longer supported. Download and install the latest version.', '此版本已停止支持，请下载并安装最新版。') : localizeUpdate('Download and install the new version when you are ready.', '你可以下载并安装新版本。')));
 		if (this.options.releaseNote) {
 			// allow-any-unicode-next-line
 			append(dialog, $('p.shortestpath-update-required-release-note', undefined, this.options.releaseNote));
 		}
 		// allow-any-unicode-next-line
-		const networkButton = this.options.isRequired ? append(dialog, $('button.shortestpath-update-required-network', { type: 'button' }, localizeUpdate('Network problems?', '网络不好？'))) : undefined;
+		const networkButton = this.options.isRequired ? append(dialog, $('button.shortestpath-update-required-network', { type: 'button' }, localizeUpdate('Can’t download right now?', '暂时无法下载？'))) : undefined;
 		const actions = append(dialog, $('.shortestpath-update-required-actions'));
 		// allow-any-unicode-next-line
-		const alternateUpdateButton = append(actions, $('button.shortestpath-update-required-action.secondary', { type: 'button' }, this.options.isRequired ? localizeUpdate('Update Anyway', '或者更新') : localizeUpdate('Later', '稍后再说')));
+		const laterButton = this.options.isRequired ? undefined : append(actions, $('button.shortestpath-update-required-action.secondary', { type: 'button' }, localizeUpdate('Later', '稍后')));
 		// allow-any-unicode-next-line
-		const fastDownloadButton = this.options.fastDownloadUrl ? append(actions, $('button.shortestpath-update-required-action.secondary', { type: 'button' }, localizeUpdate('Fast Download', '网盘快速下载'))) : undefined;
+		const fastDownloadButton = this.options.fastDownloadUrl ? append(actions, $('button.shortestpath-update-required-action.secondary', { type: 'button' }, localizeUpdate('Alternate Download', '备用下载'))) : undefined;
 		// allow-any-unicode-next-line
-		const updateButton = append(actions, $('button.shortestpath-update-required-action.primary', { type: 'button' }, localizeUpdate('Update', '更新')));
+		const updateButton = append(actions, $('button.shortestpath-update-required-action.primary', { type: 'button' }, localizeUpdate('Download Update', '下载更新')));
 
 		const openUpdate = () => void this.openerService.open(URI.parse(this.options.downloadUrl));
-		for (const button of this.options.isRequired ? [closeButton, updateButton, alternateUpdateButton] : [updateButton]) {
-			this._register(addDisposableListener(button, 'click', event => {
-				event.preventDefault();
-				event.stopPropagation();
-				openUpdate();
-			}));
-		}
+		this._register(addDisposableListener(updateButton, 'click', event => {
+			event.preventDefault();
+			event.stopPropagation();
+			openUpdate();
+		}));
 		if (fastDownloadButton) {
 			this._register(addDisposableListener(fastDownloadButton, 'click', event => {
 				event.preventDefault();
@@ -231,14 +229,13 @@ export class ShortestPathUpdateBlocker extends Disposable {
 				void this.openerService.open(URI.parse(this.options.fastDownloadUrl!));
 			}));
 		}
-		if (!this.options.isRequired) {
-			for (const button of [closeButton, alternateUpdateButton]) {
-				this._register(addDisposableListener(button, 'click', event => {
-					event.preventDefault();
-					event.stopPropagation();
-					this.dispose();
-				}));
-			}
+		for (const button of [closeButton, laterButton]) {
+			if (!button) { continue; }
+			this._register(addDisposableListener(button, 'click', event => {
+				event.preventDefault();
+				event.stopPropagation();
+				this.dispose();
+			}));
 		}
 		if (networkButton) {
 			this._register(addDisposableListener(networkButton, 'click', async event => {
@@ -247,9 +244,9 @@ export class ShortestPathUpdateBlocker extends Disposable {
 				const result = await this.dialogService.confirm({
 					type: severity.Warning,
 					// allow-any-unicode-next-line
-					message: localizeUpdate('You can temporarily continue when the network is unavailable.', '网络不好时可以暂时继续使用。'),
+					message: localizeUpdate('Keep using this version for 15 minutes?', '继续使用当前版本 15 分钟？'),
 					// allow-any-unicode-next-line
-					detail: localizeUpdate('Continue for 15 minutes without locking. You can check for updates again after it expires.', '继续使用后，15 分钟内不会锁定；到期后仍可再次检查更新。'),
+					detail: localizeUpdate('You can try downloading the update again when your connection is back.', '网络恢复后，可以再次下载更新。'),
 					// allow-any-unicode-next-line
 					primaryButton: localizeUpdate('Continue', '继续使用'),
 					// allow-any-unicode-next-line
@@ -319,13 +316,13 @@ export class ShortestPathUpdateIndicator extends Disposable implements IShortest
 		const navigation = layoutService.mainWindowNavigationContainer;
 		if (!navigation) { return; }
 		// allow-any-unicode-next-line
-		this.button = append(navigation, $('button.shortestpath-update-indicator', { type: 'button', 'aria-label': localize('sp.update', "更新") })) as HTMLButtonElement;
+		this.button = append(navigation, $('button.shortestpath-update-indicator', { type: 'button', 'aria-label': localizeUpdate('Update', '更新') })) as HTMLButtonElement;
 		this.button.hidden = true;
 		append(this.button, $('span.codicon.codicon-cloud-download', { 'aria-hidden': 'true' }));
 		// allow-any-unicode-next-line
-		append(this.button, $('span', undefined, localize('sp.update', "更新")));
+		append(this.button, $('span', undefined, localizeUpdate('Update', '更新')));
 		// allow-any-unicode-next-line
-		this._register(hoverService.setupManagedHover(getDefaultHoverDelegate('mouse'), this.button, localize('sp.updateAvailable', "有新版本可用，点击查看更新")));
+		this._register(hoverService.setupManagedHover(getDefaultHoverDelegate('mouse'), this.button, localizeUpdate('View update', '查看更新')));
 		this._register(addDisposableListener(this.button, 'click', () => this.open?.()));
 		this._register(toDisposable(() => this.button?.remove()));
 	}
@@ -335,7 +332,7 @@ export class ShortestPathUpdateIndicator extends Disposable implements IShortest
 		if (this.button) {
 			this.button.hidden = false;
 			// allow-any-unicode-next-line
-			this.button.setAttribute('aria-label', localize('sp.updateVersion', "更新至 {0}", version));
+			this.button.setAttribute('aria-label', localizeUpdate(`Update to ${version}`, `更新至 ${version}`));
 		}
 	}
 
