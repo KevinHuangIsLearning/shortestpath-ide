@@ -107,7 +107,8 @@
         "clangd.arguments": {
           "type": "array",
           "default": [
-            "--background-index"
+            "--background-index",
+            "--header-insertion=never"
           ],
           "items": {
             "type": "string"
