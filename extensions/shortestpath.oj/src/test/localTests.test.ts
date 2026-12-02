@@ -62,7 +62,7 @@ test('SPJ import sends the official samples to Judger and explains the limits of
 		assert.equal((await context.forward(problem, undefined, new AbortController().signal)).succeeded, true);
 		assert.deepEqual(payload?.tests, problem.samples.map(({ input, output }) => ({ input, output })));
 		assert.deepEqual(payload?.shortestPathImportContext, { ref: problem.ref, topic: problem.topic });
-		assert.match(context.renderNotice(problem), /SPJ 本地测试按期望输出比较，结果仅供参考，请以网站评测为准。/);
+		assert.match(context.renderNotice(problem), /这类题的本地测试只比较输出，请以网站评测结果为准。/);
 		assert.doesNotMatch(context.renderNotice(problem), /Local judging is unavailable/);
 	} finally {
 		await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -162,6 +162,7 @@ function panelFixture() {
 	const requests: localTests.LocalTestRequest[] = [];
 	const posted: object[] = [];
 	const context = vm.createContext({ console, setTimeout, clearTimeout, localTests_1: localTests,
+		renderProblemMarkdown: escape,
 		localization_1: { localize: (text: string) => text },
 		vscode: { extensions: { getExtension: () => ({ activate: async () => undefined }) }, commands: { executeCommand: async (_name: string, request: localTests.LocalTestRequest) => { requests.push(structuredClone(request)); return { ...snapshot(), sourcePath: request.sourcePath }; } } },
 		readLocalTestEdits: (value: unknown) => Array.isArray(value) ? value : undefined,
@@ -189,6 +190,45 @@ test('panel actions bind requests to their own source and acknowledge persisted 
 	assert.deepEqual(posted, [{ type: 'localTestSaved', action: 'update', id: 1 }]);
 	panel.updateLocalTests({ ...snapshot(), sourcePath: '/B.cpp', diagnostics: 'other source' });
 	assert.equal(panel.state.localTests.sourcePath, '/A.cpp');
+});
+
+test('the full Judger bridge binds to the panel source and disposes old source listeners', async () => {
+	const { panel, context, posted } = panelFixture();
+	const bindings: string[] = [];
+	const received: object[] = [];
+	let disposed = 0;
+	context.vscode.extensions.getExtension = () => ({ extensionUri: { path: '/judger' }, activate: async () => ({
+		createEmbeddedJudge: (_webview: object, source: string) => {
+			bindings.push(source);
+			return { html: `<html>${source}</html>`, refresh: async () => {}, handleMessage: async (message: object) => { received.push(message); }, dispose: () => { disposed++; } };
+		},
+	}) });
+	await panel.handleMessage({ command: 'judgerConnect' });
+	await panel.handleMessage({ command: 'judgerMessage', message: { command: 'import-testcase-zip', srcPath: '/A.cpp' } });
+	panel.state.sourcePath = '/B.cpp';
+	await panel.handleMessage({ command: 'judgerMessage', message: { command: 'kill-running' } });
+	await panel.handleMessage({ command: 'judgerConnect' });
+	assert.deepEqual({ bindings, received, disposed, posted }, {
+		bindings: ['/A.cpp', '/B.cpp'], received: [{ command: 'import-testcase-zip', srcPath: '/A.cpp' }], disposed: 1,
+		posted: [{ type: 'judgerInit', html: '<html>/A.cpp</html>', explanations: panel.getSampleExplanations() }, { type: 'judgerInit', html: '<html>/B.cpp</html>', explanations: panel.getSampleExplanations() }],
+	});
+});
+
+test('restoring a problem panel enables scripts and declares both resource roots before startup', () => {
+	const { panel, context } = panelFixture();
+	context.vscode.extensions.getExtension = () => ({ extensionUri: '/judger' });
+	const webview = { options: { enableScripts: false }, onDidReceiveMessage: () => {} };
+	panel.restorePanel({ webview, onDidDispose: () => {}, onDidChangeViewState: () => {} });
+	assert.deepEqual(structuredClone(webview.options), { enableScripts: true, localResourceRoots: [{}, '/judger'] });
+});
+
+test('a sample synchronization failure does not prevent the full Judger from initializing', async () => {
+	const { panel, context, posted } = panelFixture();
+	context.console = { ...console, error: () => {} };
+	context.vscode.extensions.getExtension = () => ({ activate: async () => ({ createEmbeddedJudge: () => ({ html: 'shared frontend', refresh: async () => {}, dispose: () => {} }) }) });
+	context.vscode.commands.executeCommand = async () => { throw new Error('problem-unavailable'); };
+	await panel.handleMessage({ command: 'judgerConnect' });
+	assert.deepEqual(posted, [{ type: 'judgerInit', html: 'shared frontend', explanations: panel.getSampleExplanations() }]);
 });
 
 test('official samples reject direct mutation and are excluded from run drafts', async () => {
@@ -374,7 +414,7 @@ test('replacing a statement repopulates its heading toolbar even when the contro
 	panel.pendingTimer = {};
 	panel.sentTimerJson = '{}';
 	panel.flushPendingUpdate();
-	assert.deepStrictEqual(posted, [{ type: 'update', sections: { 'oj-statement-content': 'updated statement', 'oj-local-tests-toolbar': 'controls', 'oj-local-tests': 'cases' }, connected: true, timer: {} }]);
+	assert.deepStrictEqual(posted, [{ type: 'update', sections: { 'oj-statement-content': 'updated statement', 'oj-local-tests-toolbar': 'controls', 'oj-local-tests': 'cases' }, connected: true, timer: {}, sampleExplanations: panel.getSampleExplanations() }]);
 });
 
 test('connection changes reach a ready webview even when all cached sections and the timer are unchanged', () => {
@@ -415,6 +455,7 @@ test('test drafts, expansion and cursor survive both local updates and replaceme
 	const parent = { set innerHTML(_html: string) { local = new Section(); }, querySelectorAll: (selector: string) => local.querySelectorAll(selector) };
 	const document = { activeElement: local.fields[0], getElementById: (id: string) => id === 'oj-local-tests' ? local : parent };
 	const context = vm.createContext({ document, HTMLInputElement: Field, HTMLTextAreaElement: Field,
+		syncJudgeVisibility: () => {},
 		message: { sections: { 'oj-statement-content': 'new statement', 'oj-local-tests': 'new tests' } },
 		replaceSectionContent: (target: Section | typeof parent, html: string) => { target.innerHTML = html; },
 		animateHeightChange: (_section: unknown, update: () => void) => update(),

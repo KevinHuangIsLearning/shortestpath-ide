@@ -182,12 +182,22 @@ test('submission resize animation uses layout heights inside a zoomed preview', 
 	const submission = { dataset: { persistKey: 'submission:10' }, offsetHeight: 100, style: { height: '', transition: '', overflow: '' }, getBoundingClientRect: () => ({ height: 200 }) };
 	const section = { querySelectorAll: () => [submission] };
 	let finish: (() => void) | undefined;
-	const context = vm.createContext({ window: { matchMedia: () => ({ matches: false }), setTimeout: (listener: () => void) => { finish = listener; } } });
+	let reducedMotion = false;
+	const context = vm.createContext({
+		prefersReducedMotion: () => reducedMotion,
+		transientMotionMs: 200,
+		window: { setTimeout: (listener: () => void) => { finish = listener; } },
+	});
 	vm.runInContext(`${source.slice(start, end)}; globalThis.snapshot = snapshotSubmissionHeights; globalThis.resize = animateSubmissionResize;`, context);
 	const previous = context.snapshot(section);
 	submission.offsetHeight = 150;
 	context.resize(section, previous);
 	assert.deepEqual({ previous: previous.get('submission:10'), height: submission.style.height }, { previous: 100, height: '150px' });
 	finish!();
+	assert.deepEqual(submission.style, { height: '', transition: '', overflow: '' });
+	reducedMotion = true;
+	finish = undefined;
+	context.resize(section, previous);
+	assert.equal(finish, undefined);
 	assert.deepEqual(submission.style, { height: '', transition: '', overflow: '' });
 });

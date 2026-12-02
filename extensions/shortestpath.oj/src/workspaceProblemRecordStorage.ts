@@ -27,7 +27,7 @@ export function getOwnedProblemRecordPath(root: string, problemRef: string, prob
 /** Discover old flat records, or follow the published index, including custom Judger directories. */
 export async function listProblemRecords(root: string, fileSystem: ProblemRecordFileSystem): Promise<ProblemRecordLocation[]> {
 	const entries = await fileSystem.readDirectory(root);
-	const legacy = entries.filter(([name, type]) => type === 1 && name !== 'oj-problems.json' && name !== 'oj-index.json' && name.endsWith('.json'))
+	const legacy = entries.filter(([name, type]) => type === 1 && name !== 'oj-problems.json' && name !== 'oj-index.json' && name !== '.source-paths.json' && name.endsWith('.json'))
 		.map(([name]) => ({ name, file: path.join(root, name), legacy: true }));
 	try {
 		const index: unknown = JSON.parse(new TextDecoder().decode(await fileSystem.readFile(path.join(root, 'oj-index.json'))));

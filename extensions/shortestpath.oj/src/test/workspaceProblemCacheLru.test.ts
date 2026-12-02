@@ -125,7 +125,7 @@ async function fixture() {
 		});
 		vm.runInContext(`${compiled.slice(start, end)}; globalThis.api = { read: readWorkspaceProblemCache, mutate: mutateWorkspaceProblemCache };`, context);
 		const commandStart = compiled.indexOf(`context.subscriptions.push(vscode.commands.registerCommand('shortestpath.oj.showProblemForCph'`);
-		const commandEnd = compiled.indexOf(`context.subscriptions.push(vscode.commands.registerCommand('shortestpath.oj.hideProblemForCphSourcePath'`, commandStart);
+		const commandEnd = compiled.indexOf(`context.subscriptions.push(vscode.commands.registerCommand('shortestpath.oj.submitProblem'`, commandStart);
 		const coordinatorStart = compiled.indexOf('const contentFromCache =');
 		const coordinatorEnd = compiled.indexOf('context.subscriptions.push(coordinator)', coordinatorStart);
 		vm.runInContext(compiled.slice(coordinatorStart, coordinatorEnd) + compiled.slice(commandStart, commandEnd), context);

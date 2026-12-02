@@ -21,6 +21,7 @@ type UpdateMessage = {
 	sections: Record<string, string>;
 	connected?: boolean;
 	timer?: TimerState;
+	sampleExplanations?: string[];
 };
 
 type FocusTabMessage = {
@@ -38,12 +39,119 @@ type ConfirmRequest = {
 
 type SourceChangedMessage = { type: 'sourceChanged'; problemRef: string; sourcePath: string };
 type LocalTestSavedMessage = { type: 'localTestSaved'; action: 'add' | 'update'; id?: number };
-type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessage | FocusTabMessage | ConfirmRequest | { type: 'expandHint'; hintId: string } | undefined;
+type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessage | FocusTabMessage | ConfirmRequest | { type: 'expandHint'; hintId: string } | { type: 'judgerInit'; html: string; explanations?: string[] } | { type: 'judgerEvent'; message: object } | { type: 'protectedReaderKey' | 'protectedReaderTheme' } | undefined;
 
 (() => {
 	const vscode = acquireVsCodeApi();
 	window.addEventListener('protected-reader-ready', () => vscode.postMessage({ command: 'protectedReaderReady' }));
 	const body = document.body;
+	const judgeFrame = document.getElementById('oj-judger-frame') as HTMLIFrameElement | null;
+	let judgeHtml = '';
+	let judgeLoadGeneration = 0;
+	let judgeResources: string[] = [];
+	/** Resource requests must originate in the outer Webview, whose URL carries its ID. */
+	const loadJudgeFrame = async (html: string, explanations: string[]): Promise<void> => {
+		if (!judgeFrame) { return; }
+		if (judgeHtml === html) { judgeFrame.contentWindow?.postMessage({ type: 'judgerHost', explanations }, '*'); return; }
+		judgeHtml = html;
+		const generation = ++judgeLoadGeneration;
+		const resources: string[] = [];
+		const blobUrl = async (url: string): Promise<string> => {
+			const response = await fetch(url);
+			if (!response.ok) { throw new Error(`Judger resource ${response.status}: ${url}`); }
+			const blob = URL.createObjectURL(await response.blob());
+			resources.push(blob);
+			return blob;
+		};
+		const loadCss = async (url: string): Promise<string> => {
+			const response = await fetch(url);
+			if (!response.ok) { throw new Error(`Judger stylesheet ${response.status}: ${url}`); }
+			let css = await response.text();
+			for (const match of Array.from(css.matchAll(/@import\s+url\(['"]?([^'")]+)['"]?\)\s*;/g))) {
+				css = css.replace(match[0], await loadCss(new URL(match[1], url).href));
+			}
+			for (const match of Array.from(css.matchAll(/url\(['"]?([^'")]+)['"]?\)/g))) {
+				if (/^(data:|blob:|#)/.test(match[1])) { continue; }
+				css = css.replace(match[0], `url("${await blobUrl(new URL(match[1], url).href)}")`);
+			}
+			return css;
+		};
+		try {
+			const frameDocument = new DOMParser().parseFromString(html, 'text/html');
+			const katexLink = document.querySelector<HTMLLinkElement>('link[href*="katex.min.css"]');
+			if (katexLink) { frameDocument.head.append(katexLink.cloneNode(true)); }
+			const readerScript = document.querySelector<HTMLScriptElement>('script[src*="protectedReader.bundle.js"]');
+			if (readerScript) {
+				const script = frameDocument.createElement('script');
+				script.src = readerScript.src;
+				frameDocument.body.append(script);
+			}
+			await Promise.all(Array.from(frameDocument.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).map(async link => {
+				const style = frameDocument.createElement('style');
+				style.textContent = await loadCss(link.href);
+				link.replaceWith(style);
+			}));
+			await Promise.all(Array.from(frameDocument.querySelectorAll<HTMLScriptElement>('script[src]')).map(async script => {
+				if (script.dataset.config) {
+					const config = JSON.parse(script.dataset.config);
+					config.sampleExplanations = explanations;
+					config.generatedJson = await (await fetch(config.generatedJsonUri)).json();
+					config.meowAudioUri = await blobUrl(config.meowAudioUri);
+					script.dataset.config = JSON.stringify(config);
+				}
+				script.src = await blobUrl(script.src);
+			}));
+			if (generation !== judgeLoadGeneration) { resources.forEach(url => URL.revokeObjectURL(url)); return; }
+			judgeFrame.srcdoc = '<!DOCTYPE html>' + frameDocument.documentElement.outerHTML;
+			judgeResources.forEach(url => URL.revokeObjectURL(url));
+			judgeResources = resources;
+		} catch (error) {
+			resources.forEach(url => URL.revokeObjectURL(url));
+			if (generation === judgeLoadGeneration) {
+				judgeHtml = '';
+				body.classList.remove('has-shared-judger');
+				const container = document.getElementById('oj-shared-judger');
+				if (container) { container.hidden = true; }
+			}
+			console.error('Failed to load shared Judger', error);
+		}
+	};
+	const syncJudgeVisibility = (): void => {
+		if (!judgeFrame) { return; }
+		const container = document.getElementById('oj-shared-judger');
+		if (container) { container.hidden = !body.classList.contains('has-shared-judger') || !document.getElementById('oj-local-tests'); }
+	};
+	const syncJudgeTheme = (): void => {
+		if (!judgeFrame) { return; }
+		const computed = getComputedStyle(body);
+		const background = computed.backgroundColor === 'rgba(0, 0, 0, 0)' || computed.backgroundColor === 'transparent'
+			? computed.getPropertyValue('--vscode-editor-background') : computed.backgroundColor;
+		const style = Array.from(computed).filter(name => name.startsWith('--vscode-')).map(name => `${name}:${computed.getPropertyValue(name)};`).join('')
+			+ `--judger-bg:${background};--judger-surface:${background};`;
+		judgeFrame.contentWindow?.postMessage({ type: 'judgerHost', theme: { className: body.className, style } }, '*');
+	};
+	if (judgeFrame) {
+		new MutationObserver(syncJudgeTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+		new MutationObserver(syncJudgeTheme).observe(body, { attributes: true, attributeFilter: ['class'] });
+	}
+	window.addEventListener('message', event => {
+		if (!judgeFrame || event.source !== judgeFrame.contentWindow) { return; }
+		if (event.data?.type === 'judgerReaderReady') { vscode.postMessage({ command: 'protectedReaderReady' }); return; }
+		if (event.data?.type === 'judgerResize' && Number.isFinite(event.data.height)) { judgeFrame.style.height = `${Math.max(120, Math.min(50000, Math.ceil(event.data.height)))}px`; return; }
+		if (event.data?.type !== 'judgerMessage') { return; }
+		syncJudgeTheme();
+		vscode.postMessage({ command: 'judgerMessage', message: event.data.message });
+	});
+	const transientMotionMs = 200;
+	const prefersReducedMotion = (): boolean => body.classList.contains('vscode-reduce-motion')
+		|| window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const afterTransientMotion = (callback: () => void): number | undefined => {
+		if (prefersReducedMotion()) {
+			callback();
+			return undefined;
+		}
+		return window.setTimeout(callback, transientMotionMs);
+	};
 	/* ---- Preview zoom ---- */
 	const savedZoom = vscode.getState()?.zoom;
 	let previewZoom = typeof savedZoom === 'number' && Number.isFinite(savedZoom) ? Math.max(50, Math.min(200, Math.round(savedZoom / 10) * 10)) : 100;
@@ -105,8 +213,7 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 			compatibilityWarningDismissTimer = undefined;
 		}
 		warning.classList.add('leaving');
-		const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180;
-		setTimeout(() => vscode.postMessage({ command: 'dismissCompatibilityWarning' }), delay);
+		afterTransientMotion(() => vscode.postMessage({ command: 'dismissCompatibilityWarning' }));
 	};
 	const scheduleCompatibilityWarningDismissal = (): void => {
 		if (compatibilityWarningDismissTimer !== undefined) {
@@ -396,13 +503,13 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 		}
 		modalOverlay.classList.remove('visible');
 		const overlay = modalOverlay;
-		setTimeout(() => {
+		afterTransientMotion(() => {
 			if (!overlay.classList.contains('visible')) {
 				overlay.hidden = true;
 				overlay.innerHTML = '';
 				syncRatingDialog();
 			}
-		}, 200);
+		});
 	};
 
 	const showModal = (content: HTMLElement): void => {
@@ -551,16 +658,22 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 			return;
 		}
 		const details = summary.parentElement;
-		if (!(details instanceof HTMLDetailsElement) || details.classList.contains('animating')) {
+		if (!(details instanceof HTMLDetailsElement)) {
+			return;
+		}
+		if (details.classList.contains('animating')) {
+			event.preventDefault();
+			return;
+		}
+		if (prefersReducedMotion()) {
+			return;
+		}
+		const body = details.querySelector<HTMLElement>('.submission-body');
+		if (!body) {
 			return;
 		}
 		event.preventDefault();
 		details.classList.add('animating');
-		const body = details.querySelector<HTMLElement>('.submission-body');
-		if (!body) {
-			details.classList.remove('animating');
-			return;
-		}
 		if (details.open) {
 			// Collapse: animate from current height to 0
 			body.style.maxHeight = `${body.scrollHeight}px`;
@@ -572,7 +685,7 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 				details.classList.remove('animating');
 				body.style.maxHeight = '';
 				body.style.opacity = '';
-			}, 200);
+			}, transientMotionMs);
 		} else {
 			// Expand: open first, then animate from 0 to scrollHeight
 			details.open = true;
@@ -585,7 +698,7 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 				details.classList.remove('animating');
 				body.style.maxHeight = '';
 				body.style.opacity = '';
-			}, 200);
+			}, transientMotionMs);
 		}
 	});
 
@@ -855,60 +968,7 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 		const active = document.querySelector('.tab-button.active');
 		return active instanceof HTMLElement ? active.dataset.tab : undefined;
 	};
-	const tabAnimationTimers = new WeakMap<HTMLElement, number>();
-	const parseAnimationTime = (value: string): number => {
-		const trimmed = value.trim();
-		if (!trimmed) {
-			return 0;
-		}
-		if (trimmed.endsWith('ms')) {
-			return Number(trimmed.slice(0, -2)) || 0;
-		}
-		if (trimmed.endsWith('s')) {
-			return (Number(trimmed.slice(0, -1)) || 0) * 1000;
-		}
-		return 0;
-	};
-	const getElementAnimationDuration = (element: HTMLElement): number => {
-		const style = window.getComputedStyle(element);
-		const durations = style.animationDuration.split(',');
-		const delays = style.animationDelay.split(',');
-		let maxDuration = 0;
-		for (let index = 0; index < durations.length; index++) {
-			const duration = parseAnimationTime(durations[index] || '');
-			const delay = parseAnimationTime(delays[index] || delays[delays.length - 1] || '');
-			maxDuration = Math.max(maxDuration, duration + delay);
-		}
-		return maxDuration;
-	};
-	const getTabAnimationDuration = (panel: HTMLElement): number => {
-		let maxDuration = 0;
-		for (const element of panel.querySelectorAll<HTMLElement>('*')) {
-			maxDuration = Math.max(maxDuration, getElementAnimationDuration(element));
-		}
-		return maxDuration;
-	};
-	const clearTabAnimation = (panel: HTMLElement): void => {
-		const timer = tabAnimationTimers.get(panel);
-		if (timer !== undefined) {
-			window.clearTimeout(timer);
-			tabAnimationTimers.delete(panel);
-		}
-		panel.classList.remove('play-tab-animation');
-	};
-	const playTabAnimation = (panel: HTMLElement): void => {
-		clearTabAnimation(panel);
-		void panel.offsetHeight;
-		panel.classList.add('play-tab-animation');
-		const duration = getTabAnimationDuration(panel);
-		const timer = window.setTimeout(() => {
-			panel.classList.remove('play-tab-animation');
-			tabAnimationTimers.delete(panel);
-		}, duration + 50);
-		tabAnimationTimers.set(panel, timer);
-	};
-	const setActiveTab = (tabId: string, options?: { animate?: boolean }): void => {
-		const previousTabId = getActiveTabId();
+	const setActiveTab = (tabId: string): void => {
 		document.querySelectorAll('.tab-button').forEach(button => {
 			const isActive = button instanceof HTMLElement && button.dataset.tab === tabId;
 			button.classList.toggle('active', isActive);
@@ -923,11 +983,6 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 			}
 			panel.hidden = !isActive;
 			panel.setAttribute('aria-hidden', String(!isActive));
-			if (isActive && options?.animate !== false && previousTabId !== tabId) {
-				playTabAnimation(panel);
-			} else {
-				clearTabAnimation(panel);
-			}
 		});
 	};
 	document.addEventListener('click', event => {
@@ -942,10 +997,14 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 	});
 	const initialTabId = getActiveTabId();
 	if (initialTabId) {
-		setActiveTab(initialTabId, { animate: false });
+		setActiveTab(initialTabId);
 	}
 
 	const animateHeightChange = (section: HTMLElement, update: () => void): void => {
+		if (prefersReducedMotion()) {
+			update();
+			return;
+		}
 		const oldHeight = section.scrollHeight;
 		const previousTransition = section.style.transition;
 		const previousHeight = section.style.height;
@@ -962,13 +1021,13 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 			return;
 		}
 		void section.offsetHeight;
-		section.style.transition = 'height 200ms ease';
+		section.style.transition = 'height var(--oj-transient-motion) var(--oj-ease)';
 		section.style.height = `${newHeight}px`;
 		window.setTimeout(() => {
 			section.style.height = previousHeight;
 			section.style.transition = previousTransition;
 			section.style.overflow = previousOverflow;
-		}, 200);
+		}, transientMotionMs);
 	};
 	const updateOperationNotice = (section: HTMLElement, html: string): void => {
 		if (operationNoticeRemovalTimer !== undefined) {
@@ -978,13 +1037,12 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 		const currentNotice = section.querySelector<HTMLElement>('.operation-notice');
 		if (html === '' && currentNotice) {
 			currentNotice.classList.add('leaving');
-			const removalDelay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 160;
-			operationNoticeRemovalTimer = window.setTimeout(() => {
+			operationNoticeRemovalTimer = afterTransientMotion(() => {
 				operationNoticeRemovalTimer = undefined;
 				animateHeightChange(section, () => {
 					section.innerHTML = '';
 				});
-			}, removalDelay);
+			});
 			return;
 		}
 		animateHeightChange(section, () => {
@@ -1021,7 +1079,7 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 		return heights;
 	};
 	const animateSubmissionResize = (section: HTMLElement, previousHeights: Map<string, number>): void => {
-		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+		if (prefersReducedMotion()) {
 			return;
 		}
 		section.querySelectorAll<HTMLElement>('.submission[data-persist-key]').forEach(submission => {
@@ -1038,13 +1096,13 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 			submission.style.transition = 'none';
 			submission.style.height = `${previousHeight}px`;
 			void submission.offsetHeight;
-			submission.style.transition = 'height 200ms ease';
+			submission.style.transition = 'height var(--oj-transient-motion) var(--oj-ease)';
 			submission.style.height = `${nextHeight}px`;
 			window.setTimeout(() => {
 				submission.style.height = '';
 				submission.style.transition = '';
 				submission.style.overflow = '';
-			}, 200);
+			}, transientMotionMs);
 		});
 	};
 
@@ -1073,6 +1131,23 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 			body.dataset.sourcePath = message.sourcePath;
 			body.dataset.problemRef = message.problemRef;
 			persistViewState();
+			vscode.postMessage({ command: 'judgerConnect' });
+			return;
+		}
+		if (message.type === 'judgerInit') {
+			void loadJudgeFrame(message.html, message.explanations ?? []);
+			const container = document.getElementById('oj-shared-judger');
+			if (container) { container.hidden = false; }
+			body.classList.add('has-shared-judger');
+			syncJudgeVisibility();
+			return;
+		}
+		if (message.type === 'judgerEvent') {
+			judgeFrame?.contentWindow?.postMessage({ type: 'judgerHost', message: message.message }, '*');
+			return;
+		}
+		if (message.type === 'protectedReaderKey' || message.type === 'protectedReaderTheme') {
+			judgeFrame?.contentWindow?.postMessage({ type: 'judgerHost', message }, '*');
 			return;
 		}
 		if (message.type === 'confirm') {
@@ -1091,6 +1166,7 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 		if (message.type !== 'update') {
 			return;
 		}
+		if (message.sampleExplanations) { judgeFrame?.contentWindow?.postMessage({ type: 'judgerHost', explanations: message.sampleExplanations }, '*'); }
 		if (message.connected !== undefined) {
 			body.dataset.connected = String(message.connected);
 		}
@@ -1150,6 +1226,7 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 			}
 		}
 		const updatedLocalTests = localDraft ? document.getElementById('oj-local-tests') : null;
+		syncJudgeVisibility();
 		if (localDraft && updatedLocalTests) { restoreSection(updatedLocalTests, localDraft); }
 		syncRatingDialog();
 		if (hasCountdownUpdate) {
@@ -1174,4 +1251,5 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 	syncRatingDialog();
 
 	vscode.postMessage({ command: 'ready' });
+	if (body.dataset.sourcePath) { vscode.postMessage({ command: 'judgerConnect' }); }
 })();
