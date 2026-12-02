@@ -5,7 +5,7 @@
 
 const english = {
 	// allow-any-unicode-next-line
-	files: 'Files', newFile: 'New Drawing', newFolder: 'New Folder', rename: 'Rename', move: 'Move', delete: 'Delete', root: 'Drawings', namePrompt: 'Enter a name', folderPrompt: 'Choose a destination folder', deletePrompt: 'Delete this item and everything inside it?', defaultName: 'Untitled', invalidName: 'Use a unique name of 1–128 characters without slashes or control characters.', fileActionFailed: 'Could not update drawing files. Your current drawing has been kept.',
+	files: 'Files', newFile: 'New Drawing', newFolder: 'New Folder', rename: 'Rename', move: 'Move', delete: 'Delete', root: 'Drawings', namePrompt: 'Enter a name', folderPrompt: 'Choose where to move this', deletePrompt: 'Delete this item and everything inside it?', defaultName: 'Untitled', invalidName: 'Type a different name, up to 128 characters. Leave out slashes.', fileActionFailed: 'Could not update drawing files. Your current drawing has been kept.',
 	// allow-any-unicode-next-line
 	title: 'Sketchpad', loading: 'Loading sketchpad…', saved: 'Saved locally', saving: 'Saving…',
 	unsaved: 'Changes have not been saved', saveFailed: 'Could not save the sketchpad. Retry or export a copy.',
@@ -13,9 +13,9 @@ const english = {
 	retry: 'Retry', clear: 'Clear Drawing', clearPrompt: 'Clear the current draft? Export a copy first if you want to keep it.',
 	clearAction: 'Clear', import: 'Import', export: 'Export', beside: 'Draw beside Code', mode: 'Open Sketchpad Mode',
 	importFailed: 'Could not import the drawing.', importPrompt: 'Replace the current draft with the imported drawing?',
-	importAction: 'Replace', actionFailed: 'Could not complete the sketchpad action: {0}',
+	importAction: 'Replace', actionFailed: 'Could not finish this action. Try again.', exportFailed: 'Could not export the drawing. Try again.',
 	exportTitle: 'Export Drawing', importTitle: 'Import Drawing', image: 'PNG Image', vector: 'SVG Image',
-	drawing: 'Excalidraw Drawing', empty: 'Draw a graph, tree, or a few notes to work through a problem.',
+	drawing: 'Editable Drawing', empty: 'Draw a graph or tree, or jot down an idea.',
 	libraryNames: {
 		// allow-any-unicode-next-line
 		'shortestpath-competition-array-10': 'Array · 10 Cells',
@@ -50,7 +50,7 @@ export type DrawStrings = typeof english;
 
 const chinese: DrawStrings = {
 	// allow-any-unicode-next-line
-	files: '文件', newFile: '新建画图', newFolder: '新建文件夹', rename: '重命名', move: '移动', delete: '删除', root: '画图文件', namePrompt: '输入名称', folderPrompt: '选择目标文件夹', deletePrompt: '删除此项目及其全部内容？', defaultName: '未命名', invalidName: '请输入不含斜杠或控制字符、长度为 1–128 字符且不重复的名称。', fileActionFailed: '无法更新画图文件，已保留当前画图。',
+	files: '文件', newFile: '新建画图', newFolder: '新建文件夹', rename: '重命名', move: '移动', delete: '删除', root: '画图文件', namePrompt: '输入名称', folderPrompt: '选择要移到的文件夹', deletePrompt: '删除此项目及其全部内容？', defaultName: '未命名', invalidName: '请换一个名称，最多 128 个字符，不能包含斜杠。', fileActionFailed: '无法更新画图文件，已保留当前画图。',
 	// allow-any-unicode-next-line
 	title: '草稿', loading: '正在加载草稿…', saved: '已保存在本机', saving: '正在保存…',
 	// allow-any-unicode-next-line
@@ -64,11 +64,11 @@ const chinese: DrawStrings = {
 	// allow-any-unicode-next-line
 	importFailed: '无法导入画图文件。', importPrompt: '用导入的画图文件替换当前草稿？',
 	// allow-any-unicode-next-line
-	importAction: '替换', actionFailed: '无法完成草稿操作：{0}',
+	importAction: '替换', actionFailed: '操作未完成，请重试。', exportFailed: '无法导出画图，请重试。',
 	// allow-any-unicode-next-line
 	exportTitle: '导出画图', importTitle: '导入画图', image: 'PNG 图片', vector: 'SVG 图片',
 	// allow-any-unicode-next-line
-	drawing: 'Excalidraw 画图', empty: '画图、画树，或记下几步推演，理清题目思路。',
+	drawing: '可编辑的画图文件', empty: '画个图、画棵树，或记下解题思路。',
 	libraryNames: {
 		// allow-any-unicode-next-line
 		'shortestpath-competition-array-10': '数组 · 10 格',

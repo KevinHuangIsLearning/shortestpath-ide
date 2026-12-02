@@ -1,6 +1,6 @@
 {
 	"displayName": "ShortestPath Sketchpad",
-	"description": "An offline Excalidraw sketchpad for working through programming problems.",
+	"description": "Draw diagrams and work through programming problems offline.",
 	"command.open": "Open Sketchpad",
 	"view.files": "Sketchpad Files",
 	"command.newFile": "New Drawing",

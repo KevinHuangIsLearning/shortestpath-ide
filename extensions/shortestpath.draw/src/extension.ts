@@ -10,6 +10,7 @@ import { DrawingFiles } from './drawingFiles';
 import { DocumentAction, DraftSnapshot, DrawingEntry, FileAction, HostMessage, isClientMessage, isDraftSnapshot } from './protocol';
 import { getDrawStrings } from './strings';
 import { getDrawHtml } from './webviewHtml';
+import { createEmbeddedDrawing } from './embeddedDrawing';
 
 const pageType = 'shortestpath.draw';
 const companionType = 'shortestpath.draw.companion';
@@ -139,7 +140,8 @@ class SketchpadController implements vscode.Disposable {
 				}
 			});
 			this.pending = run.catch(error => {
-				void vscode.window.showErrorMessage(this.strings.actionFailed.replace('{0}', error instanceof Error ? error.message : String(error)));
+				console.error('Sketchpad action failed', error);
+				void vscode.window.showErrorMessage(this.strings.actionFailed);
 			});
 			return this.pending;
 		}));
@@ -181,7 +183,8 @@ class SketchpadController implements vscode.Disposable {
 			if (entry.canvasReady) { await this.post(panel, request); }
 			else { entry.actions.push(request); panel.reveal(undefined, true); }
 		} catch (error) {
-			void vscode.window.showErrorMessage(this.strings.actionFailed.replace('{0}', error instanceof Error ? error.message : String(error)));
+			console.error('Sketchpad action failed', error);
+			void vscode.window.showErrorMessage(this.strings.actionFailed);
 		}
 	}
 
@@ -312,7 +315,7 @@ class SketchpadController implements vscode.Disposable {
 	}
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext): { createEmbeddedDrawing: typeof createEmbeddedDrawing } {
 	controller = new SketchpadController(context);
 	context.subscriptions.push(controller);
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.draw.open', () => controller!.open()));
@@ -320,6 +323,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	for (const viewType of [pageType, companionType]) {
 		context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(viewType, { async deserializeWebviewPanel(panel, state: { fileId?: string } | undefined) { await controller!.restore(panel, viewType === companionType, state?.fileId); } }));
 	}
+	return { createEmbeddedDrawing };
 }
 
 export async function deactivate(): Promise<void> { await controller?.flush(); }
