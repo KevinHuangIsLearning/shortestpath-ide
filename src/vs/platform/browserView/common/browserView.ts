@@ -531,11 +531,23 @@ export interface IBrowserDeviceProfile {
  */
 export const browserViewIsolatedWorldId = 999;
 
+export interface IBrowserViewDownloadEvent {
+	readonly id: string;
+	readonly filename: string;
+	readonly receivedBytes: number;
+	readonly totalBytes: number;
+	readonly state: 'progressing' | 'interrupted' | 'completed' | 'cancelled' | 'failed';
+	readonly savePath?: string;
+}
+
 export interface IBrowserViewService {
 	/**
 	 * Fires when a new browser view is created.
 	 */
 	onDidCreateBrowserView: Event<IBrowserViewCreatedEvent>;
+
+	/** Download updates for the window that owns the initiating view. */
+	onDynamicDidChangeDownload(windowId: number): Event<IBrowserViewDownloadEvent>;
 
 	/**
 	 * Dynamic events that return an Event for a specific browser view ID.

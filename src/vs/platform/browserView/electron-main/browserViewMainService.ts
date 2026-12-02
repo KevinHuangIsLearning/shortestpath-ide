@@ -6,7 +6,7 @@
 import { Emitter, Event } from '../../../base/common/event.js';
 import { Disposable, DisposableMap } from '../../../base/common/lifecycle.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
-import { BrowserViewSessionSelector, BrowserViewStorageScope, isBrowserViewStorageScopeShareableWithAgent, IBrowserElementCommentsUpdate, IBrowserElementSelectionOptions, IBrowserViewAudience, IBrowserViewBounds, IBrowserViewState, IBrowserViewService, IBrowserViewCaptureScreenshotOptions, IBrowserViewFindInPageOptions, BrowserViewCommandId, IBrowserViewOwner, IBrowserViewInfo, IBrowserViewCreatedEvent, IBrowserViewEditorOpenOptions, IBrowserViewCreateOptions, IBrowserViewCreationContext, IBrowserViewWindowConfiguration, IBrowserDeviceProfile } from '../common/browserView.js';
+import { BrowserViewSessionSelector, BrowserViewStorageScope, isBrowserViewStorageScopeShareableWithAgent, IBrowserElementCommentsUpdate, IBrowserElementSelectionOptions, IBrowserViewAudience, IBrowserViewBounds, IBrowserViewState, IBrowserViewService, IBrowserViewCaptureScreenshotOptions, IBrowserViewDownloadEvent, IBrowserViewFindInPageOptions, BrowserViewCommandId, IBrowserViewOwner, IBrowserViewInfo, IBrowserViewCreatedEvent, IBrowserViewEditorOpenOptions, IBrowserViewCreateOptions, IBrowserViewCreationContext, IBrowserViewWindowConfiguration, IBrowserDeviceProfile } from '../common/browserView.js';
 import { clipboard, Menu, MenuItem } from 'electron';
 import { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
 import { createDecorator, IInstantiationService } from '../../instantiation/common/instantiation.js';
@@ -66,6 +66,35 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 
 	private readonly _onDidCreateBrowserView = this._register(new Emitter<IBrowserViewCreatedEvent>());
 	readonly onDidCreateBrowserView: Event<IBrowserViewCreatedEvent> = this._onDidCreateBrowserView.event;
+
+	private readonly _onDidChangeDownload = this._register(new Emitter<{ windowId: number; download: IBrowserViewDownloadEvent }>());
+
+	onDynamicDidChangeDownload(windowId: number): Event<IBrowserViewDownloadEvent> {
+		return Event.map(Event.filter(this._onDidChangeDownload.event, event => event.windowId === windowId), event => event.download);
+	}
+
+	private _trackDownload(windowId: number, item: Electron.DownloadItem): void {
+		const id = generateUuid();
+		const report = (state: IBrowserViewDownloadEvent['state']) => this._onDidChangeDownload.fire({
+			windowId,
+			download: {
+				id,
+				filename: item.getFilename(),
+				receivedBytes: item.getReceivedBytes(),
+				totalBytes: item.getTotalBytes(),
+				state,
+				savePath: state === 'completed' ? item.getSavePath() : undefined
+			}
+		});
+
+		const onUpdated = (_event: Electron.Event, state: 'progressing' | 'interrupted') => report(state);
+		item.on('updated', onUpdated);
+		item.once('done', (_event, state) => {
+			item.removeListener('updated', onUpdated);
+			report(state === 'interrupted' ? 'failed' : state);
+		});
+		report('progressing');
+	}
 
 	constructor(
 		@IEnvironmentMainService private readonly environmentMainService: IEnvironmentMainService,
@@ -498,7 +527,13 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 			view.darkReader.setConfiguration(windowConfiguration.darkReader);
 		}
 
+		const downloadListener = browserSession.onWillDownload(({ item, contents }) => {
+			if (contents === view.webContents) {
+				this._trackDownload(host.windowId, item);
+			}
+		});
 		Event.once(view.onDidClose)(() => {
+			downloadListener.dispose();
 			browserSession.remote.release(id);
 			this.browserViews.deleteAndDispose(id);
 		});

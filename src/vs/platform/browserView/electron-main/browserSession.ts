@@ -5,6 +5,7 @@
 
 import { session } from 'electron';
 import { createHash } from 'crypto';
+import { Event } from '../../../base/common/event.js';
 import { normalize } from '../../../base/common/path.js';
 import { isLinux } from '../../../base/common/platform.js';
 import { joinPath } from '../../../base/common/resources.js';
@@ -243,6 +244,7 @@ export class BrowserSession {
 	private readonly _remote: BrowserSessionRemote;
 	private readonly _permissions: BrowserSessionPermissions;
 	private _networkFilterEnabled = false;
+	readonly onWillDownload: Event<{ item: Electron.DownloadItem; contents: Electron.WebContents }>;
 
 	/**
 	 * @deprecated Don't use this directly. Create sessions via the static factory methods.
@@ -260,6 +262,8 @@ export class BrowserSession {
 		readonly storageScope: BrowserViewStorageScope,
 		@IAgentNetworkFilterService private readonly agentNetworkFilterService: IAgentNetworkFilterService,
 	) {
+		this.onWillDownload = Event.fromNodeEventEmitter(electronSession, 'will-download',
+			(_event: Electron.Event, item: Electron.DownloadItem, contents: Electron.WebContents) => ({ item, contents }));
 		this._trust = new BrowserSessionTrust(this);
 		this._history = new BrowserSessionHistory(this);
 		this._remote = new BrowserSessionRemote(this);
