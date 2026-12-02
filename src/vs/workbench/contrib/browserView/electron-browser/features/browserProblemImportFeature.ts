@@ -63,7 +63,7 @@ export class BrowserProblemImportFeature extends BrowserEditorContribution {
 		this.arrow.setAttribute('aria-hidden', 'true');
 		const message = dom.$('span');
 		// allow-any-unicode-next-line
-		message.textContent = localizeNewTab('You can import this problem using the Import Problem button above.', '这道题可以导入，点击上方“导入题目”按钮即可添加到工作区。');
+		message.textContent = localizeNewTab('Use “Import Problem” above to add this problem to your files.', '点击上方“导入题目”，把这道题添加到你的文件夹。');
 		message.setAttribute('role', 'status');
 		const dismiss = dom.$<HTMLButtonElement>('button');
 		dismiss.type = 'button';
