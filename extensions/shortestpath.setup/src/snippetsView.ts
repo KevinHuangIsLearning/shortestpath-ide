@@ -36,14 +36,14 @@ main { display: grid; grid-template-columns: 190px minmax(0, 760px); gap: 34px; 
 #snippetList { display: grid; align-content: start; gap: 4px; overflow-y: auto; }
 button { border: 0; font: inherit; color: inherit; background: transparent; cursor: pointer; }
 button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-.icon-button { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; padding: 5px; border-radius: 7px; color: var(--vscode-descriptionForeground); }
+.icon-button { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; padding: 5px; border-radius: var(--vscode-cornerRadius-circle, 999px); color: var(--vscode-descriptionForeground); }
 .icon-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .icon-button:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
 #add { color: var(--vscode-foreground); }
-.snippet { display: flex; align-items: center; min-width: 0; border-radius: 8px; padding-right: 4px; }
+.snippet { display: flex; align-items: center; min-width: 0; border-radius: var(--vscode-cornerRadius-large, 8px); padding-right: 4px; }
 .snippet:hover { background: var(--vscode-list-hoverBackground); }
 .snippet.active { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
-.snippet-select { flex: 1; min-width: 0; padding: 10px 8px; text-align: left; border-radius: 8px; }
+.snippet-select { flex: 1; min-width: 0; padding: 10px 8px; text-align: left; border-radius: var(--vscode-cornerRadius-large, 8px); }
 .snippet-name, .snippet-prefix { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .snippet-name { font-weight: 500; }
 .snippet-prefix { margin-top: 4px; font-size: 11px; color: var(--vscode-descriptionForeground); }
@@ -52,13 +52,13 @@ button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-off
 .snippet:is(:hover, :focus-within, .active) .snippet-delete { opacity: 1; }
 .snippet-delete:hover { color: var(--vscode-errorForeground); }
 .editor { min-width: 0; overflow-y: auto; padding-right: 4px; }
-h1 { font-size: 28px; margin: 0 0 8px; }
+h1 { font-size: 20px; margin: 0 0 8px; }
 p { color: var(--vscode-descriptionForeground); line-height: 1.6; margin: 0 0 26px; }
 .field { margin-top: 18px; }
 label { display: block; font-weight: 600; margin-bottom: 7px; }
-input { width: 100%; border: 1px solid var(--vscode-input-border, transparent); border-radius: 6px; padding: 8px 10px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); font: inherit; }
+input { width: 100%; border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--vscode-cornerRadius-large, 8px); padding: 8px 10px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); font: inherit; }
 input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-.code-editor { height: 360px; min-width: 0; overflow: hidden; border: 1px solid var(--vscode-input-border, var(--vscode-editorWidget-border)); border-radius: 8px; background: var(--vscode-editor-background); }
+.code-editor { height: 360px; min-width: 0; overflow: hidden; border: 1px solid var(--vscode-input-border, var(--vscode-editorWidget-border)); border-radius: var(--vscode-cornerRadius-large, 8px); background: var(--vscode-editor-background); }
 .status { display: block; min-height: 18px; margin-top: 8px; font-size: 12px; color: var(--vscode-descriptionForeground); }
 .status.error { color: var(--vscode-errorForeground); }
 #saved { margin-top: 16px; color: var(--vscode-testing-iconPassed); }

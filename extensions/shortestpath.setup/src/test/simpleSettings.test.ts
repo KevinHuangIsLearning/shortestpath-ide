@@ -15,7 +15,7 @@ function renderSettings(showSupport = true): string {
 	const source = fs.readFileSync(path.resolve(__dirname, '../simpleSettings.js'), 'utf8');
 	vm.runInNewContext(source + '\nexports.render = getHtml;', {
 		exports,
-		require: (id: string) => id === './templateEditor' ? require('../templateEditor') : id === './platformSettings' ? require('../platformSettings') : ({ localize: (text: string) => text, localizeFormat: (text: string, argument: string) => text.replace('{0}', argument) })
+		require: (id: string) => id === './templateEditor' ? require('../templateEditor') : id === './platformSettings' ? require('../platformSettings') : id === './settingsAppearance' ? require('../settingsAppearance') : ({ localize: (text: string) => text, localizeFormat: (text: string, argument: string) => text.replace('{0}', argument) })
 	});
 	return exports.render!({}, showSupport);
 }
@@ -134,7 +134,7 @@ test('documentation and support use labeled icons in the header, including the o
 
 test('advanced settings opens from the description and removed controls have no page bindings', () => {
 	const html = renderSettings();
-	assert.match(html, /<p>[^<]*其他设置可在<a id="advanced" href="#">高级设置<\/a>中调整。<\/p>/);
+	assert.match(html, /<p>[^<]*更多选项见<a id="advanced" href="#">高级设置<\/a>。<\/p>/);
 	assert.doesNotMatch(html, /modernUIEnabled|newFileDefaultLanguage|id="snippets"|byId\('snippets'\)|<button id="advanced"/);
 	assert.match(html, /byId\('advanced'\).*event\.preventDefault\(\).*type: 'advanced'/);
 });
@@ -219,6 +219,7 @@ function createSettingsHost(tokens: () => Promise<PreviewToken[][]> = async () =
 			if (id === './compilerRuntime') { return require('../compilerRuntime'); }
 			if (id === './platformSettings') { return require('../platformSettings'); }
 			if (id === './settingsNavigation') { return require('../settingsNavigation'); }
+			if (id === './settingsAppearance') { return require('../settingsAppearance'); }
 			if (id === './cppFormatting') { return { ensureGlobalCppFormatConfig: async () => ({ fsPath: '/ide-data/.clang-format' }) }; }
 			if (['./cphSettings', './cphMappings', './browserScriptTester', './toolchainDiagnostics'].includes(id)) { return loadSettingsModule(id); }
 			return { localize: (text: string) => text, localizeWebviewHtml: (html: string) => html, localizeFormat: (text: string, argument: string) => text.replace('{0}', argument) };
@@ -229,7 +230,7 @@ function createSettingsHost(tokens: () => Promise<PreviewToken[][]> = async () =
 		const code = fs.readFileSync(path.resolve(__dirname, '..', id + '.js'), 'utf8');
 		vm.runInNewContext(code + (id === './toolchainDiagnostics' ? '\ncollectDiagnostics = async () => [];' : ''), {
 			exports: moduleExports, Buffer,
-			require: (name: string) => name === 'vscode' ? vscode : name === './cphMappings' ? loadSettingsModule(name) : ({ localize: (text: string) => text, localizeWebviewHtml: (html: string) => html })
+			require: (name: string) => name === 'vscode' ? vscode : name === './cphMappings' ? loadSettingsModule(name) : name === './settingsAppearance' ? require('../settingsAppearance') : ({ localize: (text: string) => text, localizeWebviewHtml: (html: string) => html })
 		});
 		return moduleExports;
 	}
@@ -245,6 +246,8 @@ test('formatting opens inside settings, saves its own state and restores the par
 	assert.match(host.panel.webview.html, /id="settingsBack"/);
 	assert.match(host.panel.webview.html, /<h1>ShortestPath IDE 设置<\/h1>/);
 	assert.match(host.panel.webview.html, /id="indentWidth"/);
+	assert.match(host.panel.webview.html, /查看规则文件/);
+	assert.doesNotMatch(host.panel.webview.html, /\.clang-format|（BasedOnStyle）|（IndentWidth）/);
 	assert.equal(host.handlers.size, 2);
 	for (const match of host.panel.webview.html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) { assert.doesNotThrow(() => new Function(match[1])); }
 	const navigationScript = [...host.panel.webview.html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].at(-1)![1];
@@ -452,7 +455,7 @@ test('tools opens initial setup and dismisses the settings modal', async () => {
 
 test('Error Lens toggle controls the extension enable setting', async () => {
 	const host = createSettingsHost();
-	assert.match(renderSettings(), /<label for="errorLensEnabled">Error Lens Enable<\/label>/);
+	assert.match(renderSettings(), /<label for="errorLensEnabled">突出显示错误行<\/label>/);
 	host.onConfiguration({ affectsConfiguration: key => key === 'errorLens.enabled' });
 	assert.equal((host.messages.find(message => message.type === 'state')?.value as { errorLensEnabled: boolean }).errorLensEnabled, true);
 	await host.receive({ type: 'save', value: { errorLensEnabled: false } });
