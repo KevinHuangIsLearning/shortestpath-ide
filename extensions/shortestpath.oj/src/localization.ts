@@ -46,7 +46,7 @@ const english: Readonly<Record<string, string>> = {
 	'本地测试执行失败': 'Local Test Failed',
 	'测试输入或期望输出无效。': 'Invalid test input or expected output.',
 	'交互题不支持本地样例运行。': 'Interactive problems do not support local sample runs.',
-	'SPJ 本地测试按期望输出比较，结果仅供参考，请以网站评测为准。': 'Local SPJ tests compare against the expected output. Results are for reference only; the website judge is authoritative.',
+	'这类题的本地测试只比较输出，请以网站评测结果为准。': 'Local tests only compare the output for this type of problem. Check the verdict on the website.',
 	'本地测试暂时不可用，请重试。': 'Local testing is unavailable. Try again.',
 	'删除这个测试用例？': 'Delete this test case?',
 	'未找到该题目的本地代码文件。': 'The local source file for this problem was not found.',
@@ -93,6 +93,22 @@ const english: Readonly<Record<string, string>> = {
 	'交互轨迹': 'Interaction Trace',
 	'费用': 'Cost',
 	'AI 订正': 'AI Correction',
+	'等待订正': 'Waiting to start',
+	'正在订正…': 'Correcting…',
+	'订正已结束': 'Correction finished',
+	'订正超时': 'Correction timed out',
+	'订正已取消': 'Correction cancelled',
+	'已达到订正次数上限': 'No correction attempts remain',
+	'解题思路需要调整': 'The solution needs a different approach',
+	'提交的代码与题目不匹配': 'The submitted code does not match the problem',
+	'这次订正已失效': 'This correction is out of date',
+	'订正失败': 'Correction failed',
+	'第 {0} 轮，最多 {1} 轮': 'Attempt {0} of up to {1}',
+	'发现的问题': 'Issues found',
+	'验证结果': 'Verification result',
+	'代码改动': 'Code changes',
+	'订正后的代码': 'Corrected code',
+	'在编辑器中打开': 'Open in Editor',
 	'退款': 'Refund',
 	'诊断': 'Diagnosis',
 	'另存订正源码': 'Save Corrected Source As',
@@ -178,7 +194,7 @@ const english: Readonly<Record<string, string>> = {
 	'状态': 'Status',
 	'时间': 'Time',
 	'内存': 'Memory'
-	, '解题报告已打开，但未能保存到本地缓存；请稍后重新打开。': 'The editorial opened, but could not be saved to the local cache. Please reopen it later.'
+	, '已打开解题报告。下次打开时需要重新加载。': 'The editorial opened. It will need to load again next time.'
 	, '题目视图': 'Problem View'
 	, '题面': 'Problem Statement'
 	, '题面版本': 'Statement Version'
@@ -222,7 +238,8 @@ const english: Readonly<Record<string, string>> = {
 	, '连接恢复后将继续更新对拍结果。': 'Stress-test results will continue updating once the connection is restored.'
 	, '提交出现 WA，可以使用对拍找到错误数据。': 'The submission received WA. Use stress testing to find a counterexample.'
 	, '发起对拍': 'Start Stress Test'
-	, 'ShortestPath OJ 集成无法启动：端口 {0} 已被占用。请关闭占用该端口的程序后重启 ShortestPath IDE。': 'ShortestPath OJ integration cannot start: port {0} is already in use. Close the program using it and restart ShortestPath IDE.'
+	, '暂时无法连接 ShortestPath OJ。请尝试关闭其他 IDE 窗口后重新启动。': 'Could not connect to ShortestPath OJ. Try closing other IDE windows and restarting.'
+	, '查看连接详情': 'View Connection Details'
 	, '网页连接已断开，请从网站重新打开。': 'The webpage connection was lost. Reopen the problem from the website.'
 	, '正在通过网页提交；如浏览器出现安全验证，请在浏览器中完成。': 'Submitting through the webpage. Complete any browser verification if prompted.'
 	, '请先打开当前提示后再查看答案。': 'Open the current hint before viewing its answer.'
@@ -237,6 +254,7 @@ const english: Readonly<Record<string, string>> = {
 	, '继续': 'Continue'
 	, '重试': 'Retry'
 	, '新建提交': 'Create New Submission'
+	, '上一次提交结果未知。重试会发送 {0} 上次提交时的代码。': 'The previous submission result is unknown. Retry sends the same version of {0}.'
 	, '上一次对拍启动结果未知。再次发起可能创建另一个任务，是否继续？': 'The previous stress-test start result is unknown. Starting again may create another task. Continue?'
 	, '请先在 ShortestPath IDE 中打开一个文件夹，再从网站导入题目。': 'Open a folder in ShortestPath IDE before importing a problem from the website.'
 	, '提交 ID 必须是十进制字符串。': 'The submission ID must be a decimal string.'
@@ -324,7 +342,7 @@ export function localizeWebviewHtml(html: string): string {
 	}
 	const strings = JSON.stringify(english).replace(/</g, '\\u003c');
 	const nonce = randomBytes(16).toString('base64');
-	const script = `<script nonce="${nonce}">(()=>{const strings=${strings};const ignoredText=new Set(['CODE','PRE','SCRIPT','STYLE','TEXTAREA','INPUT']);const translate=value=>{if(strings[value])return strings[value];return value.replace(/^样例 (\\d+)$/,'Sample $1').replace(/^提示 (\\d+)，已查看答案$/,'Hint $1, answer viewed').replace(/^提示 (\\d+)，已解锁$/,'Hint $1, unlocked').replace(/^提示 (\\d+)，提示尚未解锁$/,'Hint $1, locked').replace(/^提示 (\\d+)$/,'Hint $1').replace(/^提示尚未解锁，剩余 (.+)。$/,'The hint is locked. Remaining: $1.').replace(/^解题报告尚未解锁，剩余 (.+)$/,'The editorial is locked. Remaining $1').replace(/^查看提示后仍需等待，剩余 (.+)$/,'You must still wait after viewing hints. Remaining $1').replace(/^解题报告暂不可查看：(.+)。$/,'The editorial is temporarily unavailable: $1.').replace(/^剩余 (.+)$/,'Remaining $1').replace(/^(\\d+) 个标签$/,'$1 tags').replace(/^复制样例输入$/,'Copy sample input').replace(/^复制样例输出$/,'Copy sample output').replace(/^点赞提示问题，当前 (\\d+) 赞$/,'Like hint question, currently $1 likes').replace(/^点赞提示答案，当前 (\\d+) 赞$/,'Like hint answer, currently $1 likes').replace(/^取消点赞提示问题，当前 (\\d+) 赞$/,'Unlike hint question, currently $1 likes').replace(/^取消点赞提示答案，当前 (\\d+) 赞$/,'Unlike hint answer, currently $1 likes').replace(/^上一次提交结果未知。重试将原样提交 (.+)，并复用同一个操作 ID。$/,'The previous submission result is unknown. Retry will submit $1 unchanged and reuse the same operation ID.').replace(/^拒绝提交工作区之外的文件：(.+)$/,'Refusing to submit a file outside the workspace: $1').replace(/^旧题目缓存的键 (.+) 与题目路径 (.+) 不一致。$/,'The legacy problem cache key $1 does not match the problem path $2.').replace(/^结果已结束，详情暂不可用：(.+)$/,'The result has finished, but details are unavailable: $1').replace(/^提交 (.+) · (.+)$/,'Submission $1 · $2').replace(/^对拍任务 (.+) · (.+)$/,'Stress test $1 · $2').replace(/ 分 · /g,' points · ');};const visit=node=>{if(node.nodeType===Node.TEXT_NODE){const parent=node.parentElement;if(parent&&!ignoredText.has(parent.tagName)&&!parent.closest('[data-i18n-ignore]')){const current=node.nodeValue||'';const translated=translate(current);if(translated!==current)node.nodeValue=translated;}return;}if(!(node instanceof HTMLElement)||node.closest('[data-i18n-ignore]'))return;for(const attribute of ['aria-label','placeholder','title']){if(node.hasAttribute(attribute)){const current=node.getAttribute(attribute)||'';const translated=translate(current);if(translated!==current)node.setAttribute(attribute,translated);}}if(ignoredText.has(node.tagName))return;node.childNodes.forEach(visit);};document.documentElement.lang='en';visit(document.body);new MutationObserver(records=>records.forEach(record=>{if(record.type==='characterData')visit(record.target);else if(record.type==='attributes')visit(record.target);else record.addedNodes.forEach(visit)})).observe(document.body,{childList:true,characterData:true,attributes:true,subtree:true,attributeFilter:['aria-label','placeholder','title']});})();</script>`;
+	const script = `<script nonce="${nonce}">(()=>{const strings=${strings};const ignoredText=new Set(['CODE','PRE','SCRIPT','STYLE','TEXTAREA','INPUT']);const translate=value=>{if(strings[value])return strings[value];return value.replace(/^样例 (\\d+)$/,'Sample $1').replace(/^提示 (\\d+)，已查看答案$/,'Hint $1, answer viewed').replace(/^提示 (\\d+)，已解锁$/,'Hint $1, unlocked').replace(/^提示 (\\d+)，提示尚未解锁$/,'Hint $1, locked').replace(/^提示 (\\d+)$/,'Hint $1').replace(/^提示尚未解锁，剩余 (.+)。$/,'The hint is locked. Remaining: $1.').replace(/^解题报告尚未解锁，剩余 (.+)$/,'The editorial is locked. Remaining $1').replace(/^查看提示后仍需等待，剩余 (.+)$/,'You must still wait after viewing hints. Remaining $1').replace(/^解题报告暂不可查看：(.+)。$/,'The editorial is temporarily unavailable: $1.').replace(/^剩余 (.+)$/,'Remaining $1').replace(/^(\\d+) 个标签$/,'$1 tags').replace(/^复制样例输入$/,'Copy sample input').replace(/^复制样例输出$/,'Copy sample output').replace(/^点赞提示问题，当前 (\\d+) 赞$/,'Like hint question, currently $1 likes').replace(/^点赞提示答案，当前 (\\d+) 赞$/,'Like hint answer, currently $1 likes').replace(/^取消点赞提示问题，当前 (\\d+) 赞$/,'Unlike hint question, currently $1 likes').replace(/^取消点赞提示答案，当前 (\\d+) 赞$/,'Unlike hint answer, currently $1 likes').replace(/^拒绝提交工作区之外的文件：(.+)$/,'Refusing to submit a file outside the workspace: $1').replace(/^旧题目缓存的键 (.+) 与题目路径 (.+) 不一致。$/,'The legacy problem cache key $1 does not match the problem path $2.').replace(/^结果已结束，详情暂不可用：(.+)$/,'The result has finished, but details are unavailable: $1').replace(/^提交 (.+) · (.+)$/,'Submission $1 · $2').replace(/^对拍任务 (.+) · (.+)$/,'Stress test $1 · $2').replace(/ 分 · /g,' points · ');};const visit=node=>{if(node.nodeType===Node.TEXT_NODE){const parent=node.parentElement;if(parent&&!ignoredText.has(parent.tagName)&&!parent.closest('[data-i18n-ignore]')){const current=node.nodeValue||'';const translated=translate(current);if(translated!==current)node.nodeValue=translated;}return;}if(!(node instanceof HTMLElement)||node.closest('[data-i18n-ignore]'))return;for(const attribute of ['aria-label','placeholder','title']){if(node.hasAttribute(attribute)){const current=node.getAttribute(attribute)||'';const translated=translate(current);if(translated!==current)node.setAttribute(attribute,translated);}}if(ignoredText.has(node.tagName))return;node.childNodes.forEach(visit);};document.documentElement.lang='en';visit(document.body);new MutationObserver(records=>records.forEach(record=>{if(record.type==='characterData')visit(record.target);else if(record.type==='attributes')visit(record.target);else record.addedNodes.forEach(visit)})).observe(document.body,{childList:true,characterData:true,attributes:true,subtree:true,attributeFilter:['aria-label','placeholder','title']});})();</script>`;
 	const htmlWithNonce = /script-src[^;]*'unsafe-inline'/.test(html)
 		? html
 		: html.replace(/(script-src[^;]*)(;)/, `$1 'nonce-${nonce}'$2`);

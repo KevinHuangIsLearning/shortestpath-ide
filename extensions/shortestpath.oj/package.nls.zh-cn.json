@@ -1,0 +1,11 @@
+{
+	"displayName": "ShortestPath OJ",
+	"description": "在 IDE 中查看 ShortestPath OJ 的题目并提交答案。",
+	"viewContainer.title": "ShortestPath OJ",
+	"view.name": "题目",
+	"configuration.problemSplitRatio": "并排打开题目和代码时，代码区占编辑区域宽度的百分比。",
+	"configuration.cppSubmissionLanguage": "提交 C++ 答案时默认使用的语言版本。选择“每次询问”可在提交前选择。",
+	"command.openIntegratedBrowser": "ShortestPath OJ：打开网站",
+	"command.showProblem": "ShortestPath OJ：查看题目",
+	"command.openIntegratedBrowserDirect": "ShortestPath OJ：打开登录页面"
+}

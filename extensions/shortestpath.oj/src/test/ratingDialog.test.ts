@@ -44,7 +44,7 @@ test('rating updates retain keyboard focus and confirmation overlays preserve th
 	const end = source.indexOf('/* ---- Submission collapse/expand animation ---- */', start);
 	const context = vm.createContext({
 		document, window: { addEventListener() { } }, HTMLElement: FakeElement, HTMLButtonElement: FakeElement,
-		vscode: { postMessage() { } }, setTimeout: (callback: () => void) => { queued.push(callback); },
+		vscode: { postMessage() { } }, afterTransientMotion: (callback: () => void) => { queued.push(callback); },
 	});
 	vm.runInContext(`${source.slice(start, end)}; globalThis.sync = syncRatingDialog; globalThis.remember = rememberRatingFocus; globalThis.show = showModal; globalThis.close = closeModal;`, context);
 	outside.focus();

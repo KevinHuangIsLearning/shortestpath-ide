@@ -228,6 +228,45 @@ type ProblemPanelActions = {
 };
 
 class ShortestPathOjProblemPanel {
+	private getSampleExplanations(): string[] {
+		const problem = this.state?.problem;
+		return problem?.samples.map(sample => sample.explanation.trim() ? renderProblemMarkdown(sample.explanation, problem.url) : '') ?? [];
+	}
+	private embeddedJudge?: { html: string; handleMessage(message: object): Promise<void>; refresh(): Promise<void>; dispose(): void };
+	private embeddedJudgeSource?: string;
+	private embeddedJudgeGeneration = 0;
+
+	private async connectEmbeddedJudge(): Promise<void> {
+		const panel = this.panel;
+		const source = this.state?.sourcePath;
+		if (!panel || !source) { return; }
+		if (this.embeddedJudgeSource === source && this.embeddedJudge) {
+			await panel.webview.postMessage({ type: 'judgerInit', html: this.embeddedJudge.html, explanations: this.getSampleExplanations() });
+			return;
+		}
+		const generation = ++this.embeddedJudgeGeneration;
+		this.embeddedJudge?.dispose();
+		this.embeddedJudge = undefined;
+		this.embeddedJudgeSource = undefined;
+		const extension = vscode.extensions.getExtension<{ createEmbeddedJudge(webview: vscode.Webview, sourcePath: string, post: (message: object) => void): NonNullable<ShortestPathOjProblemPanel['embeddedJudge']> }>('shortestpath.judger');
+		const api = await extension?.activate();
+		if (!api || generation !== this.embeddedJudgeGeneration || this.panel !== panel || this.state?.sourcePath !== source) { return; }
+		this.embeddedJudge = api.createEmbeddedJudge(panel.webview, source, message => {
+			if (generation === this.embeddedJudgeGeneration) { void panel.webview.postMessage({ type: 'judgerEvent', message }); }
+		});
+		this.embeddedJudgeSource = source;
+		let snapshot: LocalTestsSnapshot | undefined;
+		try {
+			snapshot = readLocalTestsSnapshot(await vscode.commands.executeCommand('judger.integratedTests', {
+				action: 'load', sourcePath: source, samples: this.state.problem.samples.map(({ input, output }) => ({ input, output })),
+			}));
+		} catch (error) {
+			console.error('Failed to synchronize official samples for shared Judger', error);
+		}
+		if (generation !== this.embeddedJudgeGeneration || this.state?.sourcePath !== source) { return; }
+		if (snapshot) { this.updateLocalTests(snapshot); }
+		await panel.webview.postMessage({ type: 'judgerInit', html: this.embeddedJudge.html, explanations: this.getSampleExplanations() });
+	}
 	get problemRef(): string | undefined { return this.state?.problem.ref; }
 	get currentProblem(): ImportedProblem | undefined { return this.state?.problem; }
 	private panel: vscode.WebviewPanel | undefined;
@@ -486,19 +525,6 @@ class ShortestPathOjProblemPanel {
 		return true;
 	}
 
-	async hideProblemForCph(problemRef: string, sourcePath?: string): Promise<void> {
-		if (this.state?.problem.ref !== problemRef) {
-			return;
-		}
-		if (sourcePath && isActiveEditor(sourcePath)) {
-			return;
-		}
-		this.actions.stopRecovery();
-		this.state?.rating?.dispose();
-		this.state = undefined;
-		this.panel?.dispose();
-	}
-
 	registerSubmission(problemRef: string, submission: SubmissionSnapshot, message: string): void {
 		if (!this.state || this.state.problem.ref !== problemRef) {
 			return;
@@ -522,6 +548,7 @@ class ShortestPathOjProblemPanel {
 		if (!this.state || this.state.sourcePath !== snapshot.sourcePath) { return; }
 		this.state.localTests = snapshot;
 		this.state.localTestsError = undefined;
+		if (snapshot.status === 'idle') { void this.embeddedJudge?.refresh(); }
 		this.render();
 	}
 
@@ -768,8 +795,19 @@ class ShortestPathOjProblemPanel {
 	}
 
 	restorePanel(panel: vscode.WebviewPanel): void {
+		// Configure before rendering: changing options after the ready handshake
+		// reloads the Webview and can discard reader keys and initial test messages.
+		const judgerUri = vscode.extensions.getExtension('shortestpath.judger')?.extensionUri;
+		panel.webview.options = {
+			...panel.webview.options, enableScripts: true,
+			localResourceRoots: [this.extensionUri, ...(judgerUri ? [judgerUri] : [])],
+		};
 		panel.onDidDispose(() => {
 			if (this.panel === panel) {
+				this.embeddedJudgeGeneration++;
+				this.embeddedJudge?.dispose();
+				this.embeddedJudge = undefined;
+				this.embeddedJudgeSource = undefined;
 				this.panel = undefined;
 				this.sentSections = undefined;
 				this.pendingSections = undefined;
@@ -832,6 +870,12 @@ class ShortestPathOjProblemPanel {
 	private async handleMessage(message: unknown): Promise<void> {
 		const state = this.state;
 		if (!state || typeof message !== 'object' || message === null) {
+			return;
+		}
+		const judgeMessage = message as { command?: string; message?: object };
+		if (judgeMessage.command === 'judgerConnect') { await this.connectEmbeddedJudge(); return; }
+		if (judgeMessage.command === 'judgerMessage') {
+			if (this.embeddedJudgeSource === state.sourcePath && judgeMessage.message && typeof judgeMessage.message === 'object') { await this.embeddedJudge?.handleMessage(judgeMessage.message); }
 			return;
 		}
 		const connected = state.connected && !this.longRunningOperationNoticeVisible;
@@ -1083,7 +1127,7 @@ class ShortestPathOjProblemPanel {
 								state.cachedEditorial = result;
 								void this.actions.saveEditorial(state.problem, result).catch(error => {
 									console.error('Failed to save ShortestPath OJ editorial.', error);
-									void vscode.window.showWarningMessage(localize('解题报告已打开，但未能保存到本地缓存；请稍后重新打开。'));
+									void vscode.window.showWarningMessage(localize('已打开解题报告。下次打开时需要重新加载。'));
 								});
 							} else if (this.state === state && state.problem.ref === problemRef) {
 								state.problem = applyEditorialLockRemaining(state.problem, result.remainingMs);
@@ -1350,7 +1394,7 @@ class ShortestPathOjProblemPanel {
 		const timer = this.pendingTimer;
 		this.sentSections = sections;
 		this.sentTimerJson = timerJson;
-		void this.panel.webview.postMessage({ type: 'update', sections: changed, connected: sections.connected, timer });
+		void this.panel.webview.postMessage({ type: 'update', sections: changed, connected: sections.connected, timer, ...(changed['oj-statement-content'] !== undefined ? { sampleExplanations: this.getSampleExplanations() } : {}) });
 	}
 }
 
@@ -1416,8 +1460,6 @@ class ShortestPathOjProblemPanels {
 		}
 	}
 
-	// Switching files hides the whole composite tab through the workbench, without closing it.
-	async hideProblemForCph(_problemRef: string, _sourcePath?: string): Promise<void> { }
 	updateProblemState(...args: Parameters<ShortestPathOjProblemPanel['updateProblemState']>): void { for (const child of this.panels.values()) { child.updateProblemState(...args); } }
 	handleEvent(...args: Parameters<ShortestPathOjProblemPanel['handleEvent']>): void { for (const child of this.panels.values()) { child.handleEvent(...args); } }
 	setDisconnected(ref: string): void { for (const child of this.panels.values()) { child.setDisconnected(ref); } }
@@ -1788,7 +1830,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 	bridge.onError(error => {
 		log(`WebSocket bridge error: ${error.message}`);
 		if (isAddressInUseError(error)) {
-			void vscode.window.showErrorMessage(localizeFormat('ShortestPath OJ 集成无法启动：端口 {0} 已被占用。请关闭占用该端口的程序后重启 ShortestPath IDE。', String(bridgePort)));
+			const details = localize('查看连接详情');
+			void vscode.window.showErrorMessage(localize('暂时无法连接 ShortestPath OJ。请尝试关闭其他 IDE 窗口后重新启动。'), details).then(choice => {
+				if (choice === details) { output.show(true); }
+			});
 		}
 	});
 	context.subscriptions.push(new vscode.Disposable(() => { void bridge.close(); }));
@@ -1860,13 +1905,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 		const problem = Object.values(cache.problems).find(item => item.url === url && cache.sourcePaths[item.ref] === sourcePath);
 		return problem ? { ...problem.state.timer } : undefined;
 	}));
-	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.oj.showProblemForCph', (url: string, activeSourcePath?: string) => coordinator.openUrl(url, activeSourcePath)));
-	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.oj.hideProblemForCphSourcePath', async (sourcePath: string) => {
-		const ref = findProblemRefForSourcePath((await readWorkspaceProblemCache()).sourcePaths, sourcePath);
-		if (ref) {
-			panel.hideProblemForCph(ref, sourcePath);
+	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.oj.getTimersForJudger', async (requests: { url: string; sourcePath: string }[]) => {
+		const timers = requests.map(({ url, sourcePath }) => panel.getTimerForJudger(url, sourcePath));
+		if (timers.every(Boolean)) { return timers; }
+		const cache = await readWorkspaceProblemCache().catch(error => {
+			log(`Unable to read cached timers: ${String(error)}`);
+			return undefined;
+		});
+		const bySource = new Map<string, Map<string, ProblemState['timer']>>();
+		for (const problem of Object.values(cache?.problems ?? {})) {
+			const sourcePath = cache?.sourcePaths[problem.ref];
+			if (!sourcePath) { continue; }
+			let byUrl = bySource.get(sourcePath);
+			if (!byUrl) { byUrl = new Map(); bySource.set(sourcePath, byUrl); }
+			if (!byUrl.has(problem.url)) { byUrl.set(problem.url, problem.state.timer); }
 		}
+		return requests.map(({ url, sourcePath }, index) => timers[index] ?? bySource.get(sourcePath)?.get(url));
 	}));
+	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.oj.showProblemForCph', (url: string, activeSourcePath?: string) => coordinator.openUrl(url, activeSourcePath)));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.oj.submitProblem', async (problem: CphProblemForSubmission) => {
 		await submitCphProblem(problem, bridge, panel, unknownSubmissions, identity => recovery.select(identity));
 	}));
@@ -2086,10 +2142,6 @@ async function readWorkspaceProblemCacheFiles(directory = getWorkspaceCacheDirec
 		const entries = await listProblemRecords(problemRecordRoot(directory), problemRecordFileSystem(directory));
 		for (const entry of entries) {
 			const name = entry.name;
-			const type = vscode.FileType.File;
-			if (type !== vscode.FileType.File || name === legacyWorkspaceCacheFileName || name === '.source-paths.json' || !name.endsWith('.json')) {
-				continue;
-			}
 			try {
 				const content = new TextDecoder().decode(await vscode.workspace.fs.readFile(problemRecordUri(directory, entry.file)));
 				if (!content.trim()) {
@@ -2371,7 +2423,10 @@ async function submitProblem(
 				return;
 			}
 		}
-		const choice = await panel.confirm(`上一次提交结果未知。重试将原样提交 ${retry.sourcePath}，并复用同一个操作 ID。`, '重试', '新建提交');
+		const choice = await panel.confirm(
+			localizeFormat('上一次提交结果未知。重试会发送 {0} 上次提交时的代码。', path.basename(retry.sourcePath)),
+			localize('重试'), localize('新建提交')
+		);
 		if (choice) {
 			await sendSubmissionAttempt(problem, bridge, panel, unknownSubmissions, retry);
 			return;
@@ -3336,7 +3391,7 @@ function renderPublicContent(problem: ImportedProblem): string {
 	if (content.local_judging) { parts.push(section('local-judging', localize('本地评测'), renderLocalJudgingMarkdown(content.local_judging))); }
 	if (problem.localTest?.enabled === false) {
 		const notice = canRunLocalTests(problem)
-			? localize('SPJ 本地测试按期望输出比较，结果仅供参考，请以网站评测为准。')
+			? localize('这类题的本地测试只比较输出，请以网站评测结果为准。')
 			: problem.localTest.reason;
 		parts.push(`<p class="warning">${escapeHtml(notice)}</p>`);
 	}
