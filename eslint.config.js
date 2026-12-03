@@ -166,6 +166,8 @@ export default defineConfig(
 		files: [
 			'extensions/shortestpath.oj/src/**/*.ts',
 			'extensions/shortestpath.draw/src/drawingFiles.ts',
+			'extensions/shortestpath.draw/src/embeddedDrawing.ts',
+			'extensions/shortestpath.draw/src/test/embeddedDrawing.test.ts',
 			'extensions/shortestpath.draw/src/drawingTree.ts',
 			'extensions/shortestpath.draw/src/test/drawingFiles.test.ts',
 			'extensions/shortestpath.setup/src/**/*.ts',
@@ -182,6 +184,9 @@ export default defineConfig(
 			'build/lib/test/moduleIgnore.test.ts',
 			'build/lib/test/oiPackageContents.test.ts',
 			'extensions/shortestpath.oj/.esbuild.mts',
+			'extensions/shortestpath.oj/.reader-build.mts',
+			'test/ide-bridge/host.cjs',
+			'resources/oi-defaults/first-run-preload.js',
 			'extensions/shortestpath.ojbetter/src/**/*.ts',
 			'build/lib/darwinBundleVersion.ts',
 			'build/lib/electronLocales.ts',
@@ -294,6 +299,11 @@ export default defineConfig(
 			'extensions/shortestpath.judger/scripts/test-problem-notes.cjs',
 			'extensions/shortestpath.judger/webpack.config.js',
 			'extensions/shortestpath.judger/webpack.frontend.config.js',
+			'scripts/download-github-release.mjs',
+			'scripts/publish-gitcode-release.mjs',
+			'scripts/test/download-github-release.test.mjs',
+			'scripts/test/publish-gitcode-release.test.mjs',
+			'scripts/check-workbench-services.mts',
 		],
 		rules: {
 			'header/header': [
@@ -314,6 +324,7 @@ export default defineConfig(
 	{
 		files: [
 			'extensions/shortestpath.setup/resources/linux.js',
+			'extensions/shortestpath.setup/resources/mac.js',
 			'extensions/shortestpath.setup/resources/windows.js',
 		],
 		rules: {
@@ -348,6 +359,22 @@ export default defineConfig(
 			]
 		]
 		}
+	},
+	// Preserve existing Microsoft/MIT headers in setup.
+	{
+		files: [
+			'extensions/shortestpath.setup/src/bundledFont.ts',
+			'extensions/shortestpath.setup/src/fontSelection.ts',
+			'extensions/shortestpath.setup/src/rememberedCodeFolder.ts',
+			'extensions/shortestpath.setup/src/test/bundledFont.test.ts',
+			'extensions/shortestpath.setup/src/test/rememberedCodeFolder.test.ts',
+		],
+		rules: { 'header/header': [2, 'block', [
+			'---------------------------------------------------------------------------------------------',
+			' *  Copyright (c) Microsoft Corporation. All rights reserved.',
+			' *  Licensed under the MIT License. See License.txt in the project root for license information.',
+			' *--------------------------------------------------------------------------------------------',
+		]] },
 	},
 	// These inherited CPH files have no upstream copyright header.
 	{

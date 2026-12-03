@@ -3,6 +3,13 @@
 # Todos
 
 - [ ] 继续检查其他应用了新设计的页面，调整背景和卡片的对比度。
+- [ ] 删除 Terminal 与主 Editor 之间的空隙，使其衔接方式与 Sidebar 和主 Editor 一致。
+
+- [ ] **P1 · Markdown 关闭前可能丢失最后一段输入。** Vditor 的 `input` 回调默认延迟 800 毫秒，原生输入监听只设置 `dirty`，此时关闭标签页可能未同步宿主，也没有未保存提示。及时同步输入，让关闭和保存流程等待同步完成。（人类意见：关闭之前线保存一次）位置：`extensions/shortestpath.judger/static/markdown-editor.js:53–58`。
+- [ ] **P2 · 重命名源码后速记和画图失去关联。** 存储名由源码路径计算，现有 `sourceLifecycle` 只迁移 `.prob` 和 `.prob.judger`，遗漏新增的 `.notes.md` 与 `.drawing`；重命名源码或父目录后打开速记会显示空内容，旧数据仍留在原存储位置。将这些文件纳入源码迁移，并更新已打开面板的存储绑定。位置：`extensions/shortestpath.judger/src/problemNotes.ts:46–48`。
+- [ ] **P2 · 官方样例仍可点击“设为期望输出”。** `readonlyData` 只保护输入框，该操作仍调用没有样例保护的 `updateCase`，使界面显示用户程序输出作为官方答案，而宿主保存时恢复官方内容。隐藏该操作，并在 `updateCase` 中拒绝修改官方样例。位置：`extensions/shortestpath.judger/src/webview/frontend/CaseView.tsx:291–300`。
+- [ ] **P2 · 关闭内嵌 Judger 后控制器始终被保留。** `dispose` 只移除消息监听，没有从 `embeddedViews` 移除控制器或清理 `currentProblem`、`recentProblems`；长时间刷题会持续保留测试数据，已关闭控制器仍参与消息路由遍历。在最后一个宿主关闭、相关运行结束后回收控制器。位置：`extensions/shortestpath.judger/src/webview/JudgeView.ts:125–132`。
+- [ ] **P3 · JSX 中的 lint 标记会显示在界面上。** JSX 子节点中的 `// allow-any-unicode-next-line` 会成为可见文字，影响 `ONLINE_JUDGE` 按钮和差异预览。改为 JSX 注释或移到 JSX 表达式外。位置：`extensions/shortestpath.judger/src/webview/frontend/components/TaskStatusBar.tsx:55–56`、`extensions/shortestpath.judger/src/webview/frontend/CaseView.tsx:316`。
 
 ## Verifying
 

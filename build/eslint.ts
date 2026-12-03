@@ -4,6 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { ESLint } from 'eslint';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { eslintFilter } from './filters.ts';
 
 export function getEslintFilePatterns(args: readonly string[]): string[] {
@@ -18,18 +20,28 @@ export function shouldErrorOnUnmatchedPattern(args: readonly string[]): boolean 
 	return args.length > 0;
 }
 
-async function eslint(args: readonly string[]): Promise<void> {
-	const started = Date.now();
-	console.log(args.length > 0
-		? `ESLint: checking ${args.length} requested target${args.length === 1 ? '' : 's'}.`
-		: 'ESLint: checking the full repository.');
-	const linter = new ESLint({
+export function createLinter(args: readonly string[]): ESLint {
+	return new ESLint({
+		// ESLint 10 discovers extension-local configs per file. Apply the shared
+		// generated-file exclusions even when such a config is selected.
+		overrideConfig: [{
+			basePath: fileURLToPath(new URL('..', import.meta.url)),
+			ignores: readFileSync(new URL('../.eslint-ignore', import.meta.url), 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#')),
+		}],
 		cache: true,
 		cacheLocation: '.eslintcache',
 		cacheStrategy: 'content',
 		concurrency: 'auto',
 		errorOnUnmatchedPattern: shouldErrorOnUnmatchedPattern(args),
 	});
+}
+
+async function eslint(args: readonly string[]): Promise<void> {
+	const started = Date.now();
+	console.log(args.length > 0
+		? `ESLint: checking ${args.length} requested target${args.length === 1 ? '' : 's'}.`
+		: 'ESLint: checking the full repository.');
+	const linter = createLinter(args);
 	const formatter = await linter.loadFormatter('compact');
 
 	const results = await linter.lintFiles(getEslintFilePatterns(args));

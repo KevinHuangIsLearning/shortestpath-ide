@@ -21,7 +21,7 @@ test('a new profile receives the bundled segment tree once, including concurrent
 	assert.equal(source, await fs.readFile(path.join(extensionPath, 'resources', 'cpp.code-snippets'), 'utf8'));
 	const snippets = JSON.parse(source);
 	assert.deepEqual(Object.keys(snippets), ['线段树单点更新']);
-	assert.equal(snippets['线段树单点更新'].prefix, 'seg_tree');
+	assert.equal(snippets.线段树单点更新.prefix, 'seg_tree');
 	await fs.writeFile(file, '{}\n');
 	await installBundledCppSnippets(file, extensionPath);
 	assert.equal(await fs.readFile(file, 'utf8'), '{}\n');

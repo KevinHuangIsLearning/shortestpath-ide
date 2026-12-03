@@ -15,9 +15,11 @@ export function createEmbeddedDrawing(folder: string, post: (message: HostMessag
 			if (!isClientMessage(message)) { return; }
 			if (message.type === 'ready') {
 				try { post({ type: 'init', snapshot: await storage.read() }); }
+				// allow-any-unicode-next-line
 				catch { post({ type: 'init', error: zh ? '无法读取画图，原文件已保留。' : 'Could not load the drawing. The original file was kept.' }); }
 			} else if (message.type === 'save') {
 				try { await storage.save(message.snapshot); post({ type: 'saved', revision: message.revision }); }
+				// allow-any-unicode-next-line
 				catch { post({ type: 'saved', revision: message.revision, error: zh ? '无法保存画图。' : 'Could not save the drawing.' }); }
 			}
 		},
