@@ -18,7 +18,7 @@ export class AuxiliaryOperationRecovery {
 	private writeQueue: Promise<void> = Promise.resolve();
 	private save(key: string, attempt?: Attempt): Promise<void> {
 		const write = this.writeQueue.then(async () => { const values = this.read(); if (attempt) { values[key] = attempt; } else { delete values[key]; } await this.storage.update(this.storageKey, values); });
-		this.writeQueue = write.catch(() => {});
+		this.writeQueue = write.catch(() => { });
 		return write;
 	}
 	constructor(private readonly storage: Memento) { }

@@ -78,8 +78,7 @@ function Sketchpad({ container }: { container: HTMLElement }) {
 	const getSnapshot = useRef<() => DraftSnapshot>();
 	useEffect(() => {
 		session.onStatus = setStatus;
-		const receive = (event: MessageEvent<HostMessage>) => {
-			const message = event.data;
+		const handleMessage = (message: HostMessage) => {
 			if (message.type === 'documentAction') {
 				if (message.action === 'export') { void exportDrawing(message.format ?? 'excalidraw'); }
 				else { action(message.action); }
@@ -93,7 +92,8 @@ function Sketchpad({ container }: { container: HTMLElement }) {
 			}
 		};
 		const flushEmbedded = () => session.flush();
-		const receiveEmbedded = (event: Event) => receive({ data: (event as CustomEvent<HostMessage>).detail } as MessageEvent<HostMessage>);
+		const receive = (event: MessageEvent<HostMessage>) => handleMessage(event.data);
+		const receiveEmbedded = (event: Event) => handleMessage((event as CustomEvent<HostMessage>).detail);
 		const pointers = new Set<number>();
 		const releasePointers = () => { pointers.clear(); session.activity(false); };
 		const flush = () => { releasePointers(); session.flush(); };

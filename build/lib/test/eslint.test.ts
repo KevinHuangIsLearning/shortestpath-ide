@@ -6,10 +6,24 @@
 import assert from 'assert';
 import { ESLint } from 'eslint';
 import { suite, test } from 'node:test';
-import { getEslintFilePatterns, shouldErrorOnUnmatchedPattern } from '../../eslint.ts';
+import { createLinter, getEslintFilePatterns, shouldErrorOnUnmatchedPattern } from '../../eslint.ts';
 import { eslintFilter } from '../../filters.ts';
 
 suite('eslint', () => {
+	test('excludes generated files and bundled third-party extensions', async () => {
+		const linter = createLinter([]);
+		for (const file of [
+			'extensions/mermaid-markdown-features/webview-out/index.js',
+			'extensions/danielpinto8zz6.c-cpp-compile-run/src/extension.ts',
+			'extensions/llvm-vs-code-extensions.vscode-clangd/src/extension.ts',
+			'extensions/mathematic.pdf/src/extension.ts',
+			'extensions/usernamehw.errorlens/src/extension.ts',
+			'extensions/shortestpath.judger/src/extension.ts',
+		]) {
+			assert.equal(await linter.isPathIgnored(file), true, file);
+		}
+		assert.equal(await linter.isPathIgnored('extensions/shortestpath.setup/src/extension.ts'), false);
+	});
 
 	test('type-aware extension linting works with the retained extension projects', async () => {
 		const linter = new ESLint();
@@ -35,17 +49,10 @@ suite('eslint', () => {
 `;
 		const authored = header('2026 ShortestPath IDE contributors.', 'GPL-3.0-or-later license. See LICENSE in the project root for license information.');
 		const upstream = header('Microsoft Corporation. All rights reserved.', 'MIT License. See License.txt in the project root for license information.');
-		const runnerNotice = `/*---------------------------------------------------------------------------------------------
- * Part of ShortestPath Judger.
- * Licensed under GPL-3.0-or-later. See LICENSE for license information.
- *--------------------------------------------------------------------------------------------*/
-`;
 		const cases = [
-			['extensions/shortestpath.judger/src/problemDisplay.ts', authored, upstream],
 			['extensions/shortestpath.setup/resources/windows.js', authored, upstream],
 			['src/vs/base/node/portablePaths.ts', authored, upstream],
 			['src/vs/base/common/arrays.ts', upstream, authored],
-			['extensions/shortestpath.judger/src/nativeRunner.ts', runnerNotice, upstream],
 		];
 		const results = [];
 		for (const [filePath, accepted, rejected] of cases) {
@@ -53,7 +60,7 @@ suite('eslint', () => {
 			const invalid = (await linter.lintText(rejected, { filePath }))[0];
 			results.push([valid.messages.filter(message => message.ruleId === 'header/header').length, invalid.messages.filter(message => message.ruleId === 'header/header').length]);
 		}
-		assert.deepStrictEqual(results, [[0, 1], [0, 1], [0, 1], [0, 1], [0, 1]]);
+		assert.deepStrictEqual(results, [[0, 1], [0, 1], [0, 1]]);
 	});
 
 	test('uses the full filter when no positional arguments are provided', () => {

@@ -4,12 +4,27 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import es from 'event-stream';
 import { suite, test } from 'node:test';
 import { stylelintFilter } from '../../filters.ts';
 import gulpstylelint, { resolveStylelintMatches, resolveStylelintSources } from '../../stylelint.ts';
 
 suite('stylelint', () => {
+	test('CLI fails when an enforced CSS check reports an error', () => {
+		const directory = mkdtempSync(join('extensions', '.stylelint-test-'));
+		try {
+			const file = join(directory, 'invalid.css');
+			writeFileSync(file, '.example[class*=active] {}');
+			const result = spawnSync(process.execPath, ['build/stylelint.ts', file], { encoding: 'utf8' });
+			assert.equal(result.status, 1);
+			assert.match(result.stderr, /Class attribute substring selectors/);
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
+	});
 
 	test('uses the full filter without positional arguments', () => {
 		assert.deepStrictEqual(resolveStylelintSources(['node', 'build/stylelint.ts']), {

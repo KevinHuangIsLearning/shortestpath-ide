@@ -35,10 +35,10 @@ function createFixture() {
 	}
 	return {
 		writeMetadata, writeTranslations, invalidations: () => invalidations,
-		async transform(source = "localize('browse', 'Browse')") {
+		async transform(source = `localize('browse', 'Browse')`) {
 			assert.equal(typeof plugin.transform, 'function');
 			if (typeof plugin.transform === 'function') {
-				const result = await plugin.transform.call({} as never, "import { localize } from './nls.js';\n" + source, join(root, 'src/module.ts'));
+				const result = await plugin.transform.call({} as never, `import { localize } from './nls.js';\n` + source, join(root, 'src/module.ts'));
 				return result && typeof result === 'object' && typeof result.code === 'string' ? result.code.split('\n').at(-1) : result;
 			}
 		},
@@ -56,14 +56,14 @@ function createFixture() {
 test('window reload refreshes Vite indices and translated messages together after a rebuild', async () => {
 	const fixture = createFixture();
 	try {
-		assert.equal(await fixture.transform(), "localize(1, 'Browse')");
+		assert.equal(await fixture.transform(), `localize(1, 'Browse')`);
 		assert.deepEqual(JSON.parse(fixture.request().body), { language: 'zh-cn', messages: ['Selection background', '浏览'] });
 		fixture.writeMetadata(['browse', 'background'], ['Browse', 'Selection background']);
 		const response = fixture.request();
 		assert.equal(response.status, 200);
 		assert.equal(response.headers.get('Cache-Control'), 'no-store');
 		assert.deepEqual(JSON.parse(response.body).messages, ['浏览', 'Selection background']);
-		assert.equal(await fixture.transform(), "localize(0, 'Browse')");
+		assert.equal(await fixture.transform(), `localize(0, 'Browse')`);
 		assert.equal(fixture.invalidations(), 1);
 		fixture.request();
 		assert.equal(fixture.invalidations(), 1);
@@ -76,8 +76,8 @@ test('uses fresh translations, English defaults, and source fallback for new or 
 		fixture.writeTranslations('浏览网页');
 		assert.deepEqual(JSON.parse(fixture.request().body).messages, ['Selection background', '浏览网页']);
 		assert.deepEqual(JSON.parse(fixture.request('/@shortestpath/nls?language=en').body), { language: 'en', messages: ['Selection background', 'Browse'] });
-		assert.equal(await fixture.transform("localize('browse', 'Changed label')"), undefined);
-		assert.equal(await fixture.transform("localize('newLabel', 'New label')"), undefined);
+		assert.equal(await fixture.transform(`localize('browse', 'Changed label')`), undefined);
+		assert.equal(await fixture.transform(`localize('newLabel', 'New label')`), undefined);
 		assert.equal(fixture.request('/other-resource').forwarded, true);
 	} finally { fixture.dispose(); }
 });
@@ -88,10 +88,10 @@ test('does not publish incomplete build metadata or replace the last coherent tr
 		fixture.writeMetadata(['browse'], ['Browse', 'Selection background']);
 		assert.equal(fixture.request().status, 503);
 		assert.equal(fixture.invalidations(), 0);
-		assert.equal(await fixture.transform(), "localize(1, 'Browse')");
+		assert.equal(await fixture.transform(), `localize(1, 'Browse')`);
 		fixture.writeMetadata(['browse'], ['Browse']);
 		assert.deepEqual(JSON.parse(fixture.request().body).messages, ['浏览']);
-		assert.equal(await fixture.transform(), "localize(0, 'Browse')");
+		assert.equal(await fixture.transform(), `localize(0, 'Browse')`);
 	} finally { fixture.dispose(); }
 });
 

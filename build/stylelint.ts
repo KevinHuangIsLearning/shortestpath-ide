@@ -155,6 +155,7 @@ function stylelint(sources: string[] = Array.from(stylelintFilter), explicit = f
 	const started = Date.now();
 	const resolvedSources = explicit ? resolveStylelintMatches(sources) : sources;
 	let fileCount = 0;
+	let hasErrors = false;
 	console.info(explicit
 		? `Stylelint: checking ${resolvedSources.length} CSS file${resolvedSources.length === 1 ? '' : 's'} matched by ${sources.length} requested path${sources.length === 1 ? '' : 's'}.`
 		: 'Stylelint: checking CSS files in the default src and extensions scope.');
@@ -162,6 +163,7 @@ function stylelint(sources: string[] = Array.from(stylelintFilter), explicit = f
 		.src(resolvedSources, { base: '.', follow: true, allowEmpty: !explicit })
 		.pipe(gulpstylelint((message, isError) => {
 			if (isError) {
+				hasErrors = true;
 				console.error(message);
 			} else {
 				console.info(message);
@@ -172,6 +174,9 @@ function stylelint(sources: string[] = Array.from(stylelintFilter), explicit = f
 			this.emit('data', file);
 		}, function () {
 			console.info(`Stylelint: checked ${fileCount} CSS file${fileCount === 1 ? '' : 's'} in ${Date.now() - started}ms.`);
+			if (hasErrors) {
+				process.exitCode = 1;
+			}
 			this.emit('end');
 		}));
 }

@@ -1,6 +1,6 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (c) ShortestPath IDE contributors. All rights reserved.
- *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *  Copyright (c) 2026 ShortestPath IDE contributors.
+ *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
 import { spawn } from 'node:child_process';
@@ -45,6 +45,7 @@ function formatBytes(bytes) {
 function formatProgressBar(percent) {
 	const width = 20;
 	const complete = Math.floor(percent / 100 * width);
+	// allow-any-unicode-next-line
 	return `[${'█'.repeat(complete)}${'░'.repeat(width - complete)}] ${percent}%`;
 }
 

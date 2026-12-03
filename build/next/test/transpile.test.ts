@@ -70,9 +70,9 @@ console.log(first, second);
 		assert.match(code, /localize2\(0, "Original"\)/);
 		let values: unknown[] = [];
 		const translated = ['原文', '回退 {0}'];
-		const localize = (index: number, fallback: string, value?: number) => (translated[index] ?? fallback).replace('{0}', String(value));
+		const mockLocalize = (index: number, fallback: string, value?: number) => (translated[index] ?? fallback).replace('{0}', String(value));
 		vm.runInNewContext(code.replace(/^import .*$/m, ''), {
-			localize, localize2: (index: number, original: string) => ({ value: localize(index, original), original }),
+			localize: mockLocalize, localize2: (index: number, original: string) => ({ value: mockLocalize(index, original), original }),
 			console: { log: (...args: unknown[]) => values = args }
 		});
 		assert.equal(values[0], '回退 7');

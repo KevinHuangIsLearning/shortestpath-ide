@@ -1,4 +1,17 @@
-**/dist/**/*
+**/dist/**
+**/extensions/mermaid-markdown-features/webview-out/**
+**/extensions/shortestpath.judger/preview-dist/**
+**/extensions/shortestpath.oj/resources/katex/**
+# Bundled third-party extensions retain their own source and lint policies.
+**/extensions/aadityanarayan.code-snap/**
+**/extensions/azemoh.one-monokai/**
+**/extensions/danielpinto8zz6.c-cpp-compile-run/**
+**/extensions/jeff-hykin.better-cpp-syntax/**
+**/extensions/llvm-vs-code-extensions.vscode-clangd/**
+**/extensions/mathematic.pdf/**
+**/extensions/shortestpath.judger/**
+**/extensions/usernamehw.errorlens/**
+**/.oi-vsix-backup/**
 **/extensions/**/*.d.ts
 **/extensions/**/build/**
 **/extensions/**/colorize-fixtures/**
