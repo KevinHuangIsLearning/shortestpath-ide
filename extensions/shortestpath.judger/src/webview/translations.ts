@@ -90,6 +90,7 @@ export const translations: Record<string, any> = {
 		resultSection: 'Result',
 		diagnosticsSection: 'Run details',
 		diffPreview: 'Output differences (up to 10)',
+		viewFullDiff: 'View full diff',
 		diffTimedOut: 'Comparison timed out; this preview may be approximate.',
 		previewTruncated: 'Open the file to see the full output.',
 		auxMenu: 'Help and more',
@@ -437,6 +438,7 @@ int main() {
 		resultSection: '结果',
 		diagnosticsSection: '运行详情',
 		diffPreview: '输出差异（最多 10 处）',
+		viewFullDiff: '查看完整 diff',
 		diffTimedOut: '对比超时，预览可能不够精确。',
 		previewTruncated: '打开文件可查看完整输出。',
 		auxMenu: '帮助与更多',
@@ -773,6 +775,7 @@ int main() {
 		resultSection: '결과',
 		diagnosticsSection: '진단',
 		diffPreview: '출력 차이 (최대 10개)',
+		viewFullDiff: '전체 diff 보기',
 		diffTimedOut: '비교 시간이 초과되어 미리보기가 부정확할 수 있습니다.',
 		previewTruncated:
 			'미리보기가 잘렸습니다. 전체 출력은 파일을 여세요.',
@@ -1045,6 +1048,7 @@ int main() {
 		resultSection: '結果',
 		diagnosticsSection: '診断',
 		diffPreview: '出力の差分（最大10件）',
+		viewFullDiff: '完全な diff を表示',
 		diffTimedOut: '比較がタイムアウトしたため、プレビューは概算です。',
 		previewTruncated:
 			'プレビューは切り詰められました。全文はファイルを開いてください。',

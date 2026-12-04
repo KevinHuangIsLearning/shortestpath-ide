@@ -2083,6 +2083,13 @@ body.vscode-reduce-motion .cat-flip {
 	min-width: 0;
 }
 
+.output-diff-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--judger-space-2);
+}
+
 .output-diff-lines {
 	border: 1px solid var(--judger-border);
 	background: var(--judger-code-bg);
@@ -2159,7 +2166,23 @@ html.judger-embedded,
 	gap: 12px;
 	padding: 12px 0;
 }
-.sample-judge-toolbar h2 { margin: 0; font-size: 1.5em; font-weight: 600; }
+/* The task sits beside the heading, so the sample list ends the page. */
+.sample-judge-heading {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+	min-width: 0;
+}
+.sample-judge-status {
+	color: var(--judger-fg-muted);
+	font-size: var(--judger-font-size-sm);
+}
+.sample-judge-status .stress-progress-track {
+	flex: none;
+	width: 96px;
+}
+.sample-judge-toolbar h2 { flex: none; margin: 0; font-size: 1.5em; font-weight: 600; }
 .sample-judge-actions { display: flex; align-items: center; gap: 4px; }
 .sample-judge-actions .sample-run-all { gap: 6px; font-weight: 600; }
 .sample-judge-menu { position: absolute; right: 0; top: 100%; z-index: 20; }

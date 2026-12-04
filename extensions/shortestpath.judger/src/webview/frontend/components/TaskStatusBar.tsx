@@ -17,7 +17,13 @@ export default function TaskStatusBar(props: {
 	embedded?: boolean;
 }) {
 	const busy = props.task !== 'idle';
-	if (props.embedded && !busy) { return null; }
+	// A problem page reports the task beside its sample heading, so the bar under
+	// the samples only survives for the antivirus hint that outlives a run.
+	if (props.embedded) {
+		return props.warning
+			? <div className="judge-status" data-page-focus>{props.warning}</div>
+			: null;
+	}
 
 	return (
 		<div className="judge-status" data-page-focus>
@@ -45,7 +51,7 @@ export default function TaskStatusBar(props: {
 					/>
 				</div>
 			)}
-			{!props.embedded && <button
+			<button
 				type="button"
 				className={`oj-box${props.onlineJudgeEnv ? ' oj-enabled' : ''}`}
 				aria-pressed={props.onlineJudgeEnv}
@@ -55,7 +61,7 @@ export default function TaskStatusBar(props: {
 				// allow-any-unicode-next-line
 				<span aria-hidden="true">{props.onlineJudgeEnv ? '☑' : '☐'}</span>{' '}
 				<span className="oj-code">{t('setOnlineJudge')}</span>
-			</button>}
+			</button>
 			{props.warning}
 		</div>
 	);

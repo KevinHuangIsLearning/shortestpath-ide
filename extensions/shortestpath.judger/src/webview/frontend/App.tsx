@@ -1431,6 +1431,7 @@ with open(sys.argv[2], "r") as f:
 				);
 			}}
 			openFile={filePath => sendMessageToVSCode({ command: 'open-file', path: filePath })}
+			compare={() => sendMessageToVSCode({ command: 'testcase-action', problem, id: value.id, action: 'compare', result: value.result })}
 			customCheckerPath={problem.customCheckerPath}
 			drag={value.testcase.origin === 'sample' ? undefined : caseDrag(value.id, position)}
 			stop={() => sendMessageToVSCode({ command: 'kill-running', problem, testcaseId: value.id })}
@@ -1685,7 +1686,7 @@ with open(sys.argv[2], "r") as f:
 				);
 			});
 		if (!hinted) {
-			return <></>;
+			return undefined;
 		}
 		return (
 			<div className="timeout-av-suggestion">
@@ -1874,6 +1875,8 @@ with open(sys.argv[2], "r") as f:
 				<div className="judger-body">
 					{window.embeddedSourcePath ? <SampleJudgeToolbar
 						busy={task !== 'idle'}
+						label={taskLabel}
+						progress={taskProgress}
 						onRun={runAll}
 						onStop={stopActiveTask}
 						onAdd={newCase}
