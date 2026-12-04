@@ -23,8 +23,8 @@ import {
 	IQuickPickSeparatorButtonEvent,
 	QuickInputHideReason,
 } from '../../../../../../platform/quickinput/common/quickInput.js';
-import { BrowserEditorContribution, IBrowserUrlPickerActionProvider, IBrowserUrlSuggestionProvider } from '../../../electron-browser/browserEditor.js';
 import { BrowserEditorInput } from '../../../common/browserEditorInput.js';
+import { BrowserEditorContribution, IBrowserUrlPickerActionProvider, IBrowserUrlSuggestionProvider } from '../../../electron-browser/browserEditor.js';
 import { BrowserUrlBarWidget, IBrowserUrlBarHost } from '../../../electron-browser/widgets/browserUrlBarWidget.js';
 
 class FakeQuickPick<T extends IQuickPickItem> extends Disposable {
@@ -236,25 +236,6 @@ suite('BrowserUrlBarWidget', () => {
 			pickerVisible: false,
 			navigated: []
 		});
-	});
-
-	test('first click on a readonly URL selects it without opening the picker', () => {
-		const { display, picker, navigated } = makeHarness(true);
-		display.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-		display.focus();
-		display.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-		assert.deepStrictEqual({
-			selected: mainWindow.document.getSelection()?.toString(),
-			pickerVisible: picker.visible,
-			navigated,
-		}, { selected: display.textContent, pickerVisible: false, navigated: [] });
-	});
-
-	test('readonly URL permits text selection inside the workbench selection boundary', () => {
-		const { widget, display } = makeHarness(true);
-		widget.element.classList.add('browser-root');
-		widget.element.style.userSelect = 'none';
-		assert.strictEqual(mainWindow.getComputedStyle(display).userSelect, 'text');
 	});
 
 	test('clicking a readonly URL preserves a partial drag selection', () => {

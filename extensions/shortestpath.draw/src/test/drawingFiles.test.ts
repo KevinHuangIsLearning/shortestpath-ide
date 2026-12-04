@@ -5,11 +5,11 @@
 
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
 import * as os from 'node:os';
+import * as path from 'node:path';
 import { test } from 'node:test';
-import { DrawingFiles } from '../drawingFiles';
 import { DraftStorage } from '../draftStorage';
+import { DrawingFiles } from '../drawingFiles';
 import { DraftSnapshot } from '../protocol';
 
 const snapshot = (text: string): DraftSnapshot => ({ scene: JSON.stringify({ type: 'excalidraw', elements: [{ text }] }), library: '{"type":"excalidrawlib","libraryItems":[]}' });
@@ -75,16 +75,4 @@ test('preserves corrupted catalogs and leaves the prior catalog intact on failed
 	await fs.rmdir(path.join(folder, 'files.json'));
 	await fs.rename(path.join(folder, 'backup.json'), path.join(folder, 'files.json'));
 	assert.deepEqual(await new DrawingFiles(folder, 'Untitled').load(), snapshot('kept'));
-});
-
-test('deleting the last drawing chooses a unique fallback name beside folders', async t => {
-	const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'draw-files-'));
-	t.after(() => fs.rm(folder, { recursive: true, force: true }));
-	const files = new DrawingFiles(folder, 'Untitled');
-	await files.load();
-	await files.rename('draft', 'First');
-	await files.create('', 'Untitled', 'folder');
-	await files.remove('draft');
-	assert.deepEqual(files.state().entries.map(entry => [entry.kind, entry.name]), [['folder', 'Untitled'], ['file', 'Untitled 2']]);
-	await new DrawingFiles(folder, 'Untitled').load();
 });

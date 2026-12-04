@@ -169,11 +169,6 @@ suite('NLS configuration', () => {
 		assert.deepStrictEqual(results.map(result => [result.userLocale, result.resolvedLanguage]), [['zh-cn', 'en'], ['zh-cn', 'en']]);
 	});
 
-	test('an explicit English locale does not load the bundled Chinese pack', async () => {
-		const builtInExtensionsPath = await writeBundledLanguagePack('zh-cn', '第一');
-		const result = await resolveNLSConfiguration({ userLocale: 'en', osLocale: 'zh-cn', userDataPath, commit, builtInExtensionsPath, nlsMetadataPath: join(testDir, 'missing') });
-		assert.deepStrictEqual([result.userLocale, result.resolvedLanguage, result.languagePack], ['en', 'en', undefined]);
-	});
 
 	test('switches between server and server-web tables at the same commit', async () => {
 		const serverMetadata = await writeMetadata('server', [

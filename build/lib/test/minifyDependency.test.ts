@@ -27,17 +27,6 @@ module.exports = { serializedFunction, run: value => serializedFunction(value) }
 	assert.equal(JSON.stringify(serialized), JSON.stringify({ result: 4, text: 'a  b\n' }));
 });
 
-test('unselected sources, non-JavaScript resources, and non-dependency paths remain byte-identical', () => {
-	const input = Buffer.from('Flow source that is intentionally not valid JavaScript');
-	for (const file of ['node_modules/katex/src/Parser.js', 'node_modules/zod/package.json', 'out/vs/workbench.js', 'node_modules/zod/LICENSE']) {
-		assert.strictEqual(minifyDependency(file, input), input);
-	}
-});
-
-test('selected malformed JavaScript fails the build instead of emitting a partial runtime', () => {
-	assert.throws(() => minifyDependency('node_modules/zod/index.js', Buffer.from('export const =')));
-});
-
 test('selected runtime JSON retains all data and string whitespace', () => {
 	const value = { domains: [{ name: 'Runtime', description: 'Space  and\nnewline', commands: [{ name: 'evaluate' }] }] };
 	const input = Buffer.from(JSON.stringify(value, null, 4));

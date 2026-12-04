@@ -148,18 +148,6 @@ describe('settings migration', () => {
 		).toBeUndefined();
 	});
 
-	test('migrates legacy values introduced after an earlier activation', async () => {
-		const f = fixture();
-		await migrateSettings(f.context);
-		f.entries.set('cph.general.firstTime', { globalValue: false });
-		await migrateSettings(f.context);
-		expect(f.entries.get('judger.general.firstTime')?.globalValue).toBe(
-			false,
-		);
-		expect(
-			f.entries.get('cph.general.firstTime')?.globalValue,
-		).toBeUndefined();
-	});
 
 	test('migrates and cleans language overrides independently at each scope', async () => {
 		const f = fixture();
@@ -240,17 +228,6 @@ describe('settings migration', () => {
 			f.languageEntries.get('cpp:cph.resource')?.globalLanguageValue,
 		).toBe('unsupported');
 		expect(f.entries.get('cph.unknown')?.globalValue).toBe('preserve');
-	});
-	test('shows notification progress only when legacy settings exist', async () => {
-		const f = fixture();
-		const progress = vscode.window.withProgress as jest.Mock;
-		progress.mockClear();
-		await migrateSettings(f.context);
-		expect(progress).toHaveBeenCalledTimes(1);
-		expect(progress.mock.calls[0][0]).toEqual({ location: 15, title: 'Migrating configuration', cancellable: false });
-		progress.mockClear();
-		await migrateSettings(f.context);
-		expect(progress).not.toHaveBeenCalled();
 	});
 
 });

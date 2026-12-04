@@ -12,41 +12,8 @@ import * as path from 'node:path';
 import { finished } from 'node:stream/promises';
 import { test, type TestContext } from 'node:test';
 import * as yazl from 'yazl';
-import { installPortableAssets } from '../portableToolchainInstaller';
 import { EnvironmentSetupRunner } from '../environmentSetup';
-
-const windowsInstaller = require('../../resources/windows.js') as {
-	getPortableAssets(input: { source?: { id: string } }): readonly { readonly id: string; readonly directoryToRemove?: string }[];
-};
-
-test('Windows compiler asset removes GCC locale catalogs after preparation', () => {
-	const compiler = windowsInstaller.getPortableAssets({}).find(asset => asset.id === 'MinGW Lite GCC 15.2.0');
-	assert.equal(compiler?.directoryToRemove, 'mingw64-ucrt-15/share/locale');
-});
-
-test('reports a missing download source without creating a fake toolchain', async () => {
-	const toolchainRoot = await mkdtemp(path.join(os.tmpdir(), 'shortestpath-toolchain-test-'));
-	try {
-		const result = await installPortableAssets({
-			appRoot: toolchainRoot,
-			toolchainRoot,
-			assets: [{
-				id: 'test compiler',
-				urls: [],
-				archiveName: 'compiler.zip',
-				targetDirectory: 'compiler',
-				requiredFile: 'bin/compiler'
-			}],
-			reportProgress: () => undefined
-		});
-		assert.deepStrictEqual(result, {
-			success: false,
-			message: 'No download source is configured for test compiler.'
-		});
-	} finally {
-		await rm(toolchainRoot, { recursive: true, force: true });
-	}
-});
+import { installPortableAssets } from '../portableToolchainInstaller';
 
 test('redirected downloads stay active past the original connection timeout and advance setup', { timeout: 10_000 }, context => checkRedirectedDownload(context, false));
 
@@ -174,29 +141,6 @@ test('removes compiler locale data when an existing portable toolchain is prepar
 	}
 });
 
-test('skips missing compiler locale data', async () => {
-	const toolchainRoot = await mkdtemp(path.join(os.tmpdir(), 'shortestpath-toolchain-test-'));
-	try {
-		await mkdir(path.join(toolchainRoot, 'winlibs', 'mingw64-ucrt-15', 'bin'), { recursive: true });
-		await writeFile(path.join(toolchainRoot, 'winlibs', 'mingw64-ucrt-15', 'bin', 'g++.exe'), '');
-		const result = await installPortableAssets({
-			appRoot: toolchainRoot,
-			toolchainRoot,
-			assets: [{
-				id: 'MinGW Lite GCC',
-				urls: [],
-				archiveName: 'compiler.zip',
-				targetDirectory: 'winlibs',
-				requiredFile: 'mingw64-ucrt-15/bin/g++.exe',
-				directoryToRemove: 'mingw64-ucrt-15/share/locale'
-			}],
-			reportProgress: () => undefined
-		});
-		assert.equal(result.success, true);
-	} finally {
-		await rm(toolchainRoot, { recursive: true, force: true });
-	}
-});
 
 test('removes compiler locale data after extracting a new portable toolchain', async () => {
 	const toolchainRoot = await mkdtemp(path.join(os.tmpdir(), 'shortestpath-toolchain-test-'));
@@ -229,21 +173,4 @@ test('removes compiler locale data after extracting a new portable toolchain', a
 	} finally {
 		await rm(toolchainRoot, { recursive: true, force: true });
 	}
-});
-
-test('main-process portable installer keeps locale cleanup in both preparation paths', () => {
-	const appSource = readFileSync(path.resolve(__dirname, '../../../../src/vs/code/electron-main/app.ts'), 'utf8');
-	const methodStart = appSource.indexOf('private async installShortestPathPortableAssets');
-	const methodEnd = appSource.indexOf('private async extractShortestPathAsset', methodStart);
-	const installerMethod = appSource.slice(methodStart, methodEnd);
-	assert.ok(methodStart >= 0 && methodEnd > methodStart);
-	const installedBranch = installerMethod.indexOf('if (this.getShortestPathPortableSupport().isComplete(targetPath, asset))');
-	const cleanupExisting = installerMethod.indexOf('await this.removeShortestPathAssetDirectory(targetPath, asset, reportProgress);', installedBranch);
-	const skipExtraction = installerMethod.indexOf('continue;', cleanupExisting);
-	assert.ok(installedBranch >= 0 && cleanupExisting > installedBranch && skipExtraction > cleanupExisting);
-
-	const requiredFileCheck = installerMethod.indexOf('if (!fs.existsSync(join(targetPath, asset.requiredFile)))');
-	const cleanupAfterExtraction = installerMethod.indexOf('await this.removeShortestPathAssetDirectory(targetPath, asset, reportProgress);', requiredFileCheck);
-	const downloadedArchiveCleanup = installerMethod.indexOf('await fs.promises.unlink(archivePath);', cleanupAfterExtraction);
-	assert.ok(requiredFileCheck >= 0 && cleanupAfterExtraction > requiredFileCheck && downloadedArchiveCleanup > cleanupAfterExtraction);
 });

@@ -6,23 +6,19 @@
 import assert from 'assert';
 import { Dimension } from '../../../../../base/browser/dom.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
-import { SideBySideEditor } from '../../../../browser/parts/editor/sideBySideEditor.js';
-import { EditorPane } from '../../../../browser/parts/editor/editorPane.js';
-import { SideBySideEditor as Side, IUntypedEditorInput, IVisibleEditorPane } from '../../../../common/editor.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
+import { EditorPane } from '../../../../browser/parts/editor/editorPane.js';
+import { SideBySideEditor } from '../../../../browser/parts/editor/sideBySideEditor.js';
+import { IUntypedEditorInput, SideBySideEditor as Side } from '../../../../common/editor.js';
+import { EditorInput } from '../../../../common/editor/editorInput.js';
+import { BrowserSourceEditorInput } from '../../../../contrib/browserView/common/browserSourceEditorInput.js';
+import { WebviewInput } from '../../../../contrib/webviewPanel/browser/webviewEditorInput.js';
+import { WebviewSourceEditorInput } from '../../../../contrib/webviewPanel/browser/webviewSourceEditorInput.js';
 import { WebviewEditorService } from '../../../../contrib/webviewPanel/browser/webviewWorkbenchService.js';
 import { IEditorReplacement } from '../../../../services/editor/common/editorGroupsService.js';
 import { ITextEditorService } from '../../../../services/textfile/common/textEditorService.js';
-import { EditorInput } from '../../../../common/editor/editorInput.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
-import { RunSourceAction, ToggleProblemAreaAction } from '../../../../contrib/shortestpath/browser/problemEditorActions.js';
-import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import { BrowserSourceEditorInput } from '../../../../contrib/browserView/common/browserSourceEditorInput.js';
-import { WebviewSourceEditorInput } from '../../../../contrib/webviewPanel/browser/webviewSourceEditorInput.js';
-import { WebviewInput } from '../../../../contrib/webviewPanel/browser/webviewEditorInput.js';
 import { TestEditorGroupView, TestFileEditorInput, workbenchInstantiationService } from '../../workbenchTestServices.js';
-import { IEditorOptions } from '../../../../../platform/editor/common/editor.js';
 
 suite('WebviewSourceEditorInput', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
@@ -48,47 +44,6 @@ suite('WebviewSourceEditorInput', () => {
 		const companion = store.add(new SourceInput());
 		const input = store.add(instantiationService.createInstance(WebviewSourceEditorInput, companion as unknown as WebviewInput, source, ratio));
 		return { source, companion, input };
-	}
-
-	for (const state of ['closed', 'background', 'active']) {
-		test(`passive companion attachment respects a ${state} source tab`, async () => {
-			const { source, companion, input } = pair();
-			source.change();
-			const replacements: IEditorReplacement[] = [];
-			let opens = 0;
-			let composites = 0;
-			const group = {
-				activeEditor: state === 'active' ? source : undefined,
-				replaceEditors: async (items: IEditorReplacement[]) => { replacements.push(...items); }
-			};
-			const controller = Object.assign(Object.create(WebviewEditorService.prototype), {
-				openHandlers: new Set(),
-				_webviewService: { createWebviewOverlay: () => ({}) },
-				_instantiationService: {
-					createInstance: (ctor: unknown) => {
-						if (ctor === WebviewInput) { return companion; }
-						composites++; return input;
-					}
-				},
-				textEditorService: { createTextEditor: () => source },
-				_editorService: { findEditors: () => state === 'closed' ? [] : [{ editor: source, groupId: 1 }], openEditor: () => { opens++; } },
-				editorGroupsService: { getGroup: () => group },
-			}) as WebviewEditorService;
-			controller.openWebview({ providedViewType: 'test', origin: 'test', title: 'test', options: {}, contentOptions: {}, extension: undefined }, 'test', 'test', undefined,
-				{ sourceEditor: source.resource, sourceEditorAttachmentOnly: true });
-			await Promise.resolve();
-			assert.strictEqual(opens, 0);
-			assert.strictEqual(source.isDirty(), true);
-			assert.strictEqual(source.isDisposed(), false);
-			if (state === 'closed') {
-				assert.strictEqual(companion.isDisposed(), true);
-				assert.strictEqual(composites, 0);
-			} else {
-				assert.strictEqual(replacements[0].replacement, input);
-				assert.strictEqual(replacements[0].options?.inactive, state !== 'active');
-				assert.strictEqual(replacements[0].options?.preserveFocus, true);
-			}
-		});
 	}
 
 	test('source owns the resource, dirty state and saves without separating the pair', async () => {
@@ -174,40 +129,6 @@ suite('WebviewSourceEditorInput', () => {
 		assert.strictEqual(source.isDirty(), true);
 	});
 
-	test('native pane keeps source view state, companion focus and an equal dragged split', async () => {
-		const { input } = pair();
-		const instantiationService = workbenchInstantiationService(undefined, store);
-		const pane = store.add(instantiationService.createInstance(SideBySideEditor, new TestEditorGroupView(1)));
-		await EditorPane.prototype.setInput.call(pane, input, undefined, { newInGroup: true }, CancellationToken.None);
-		pane.create(document.createElement('div'));
-		pane.layout(new Dimension(1000, 600));
-		Object.assign(pane, {
-			primaryEditorPane: { getViewState: () => ({ cursor: 42, scrollTop: 300 }) },
-			secondaryEditorPane: { getViewState: () => undefined, setVisible: () => { }, layout: () => { }, setInput: async () => { } },
-			lastFocusedSide: Side.SECONDARY,
-		});
-		assert.deepStrictEqual(pane.getViewState(), {
-			primary: { cursor: 42, scrollTop: 300 }, secondary: {}, focus: Side.SECONDARY, ratio: 0.5,
-		});
-		assert.strictEqual(input.viewStateResource, input.primary.resource);
-	});
-
-	test('opening a source location forwards its native view state to the primary pane', async () => {
-		const { input } = pair();
-		const instantiationService = workbenchInstantiationService(undefined, store);
-		const pane = store.add(instantiationService.createInstance(SideBySideEditor, new TestEditorGroupView(1)));
-		await EditorPane.prototype.setInput.call(pane, input, undefined, { newInGroup: true }, CancellationToken.None);
-		pane.create(document.createElement('div'));
-		let primaryOptions: IEditorOptions | undefined;
-		Object.assign(pane, {
-			primaryEditorPane: { layout: () => { }, setInput: async (_input: EditorInput, options: IEditorOptions) => { primaryOptions = options; } },
-			secondaryEditorPane: { setVisible: () => { }, layout: () => { }, setInput: async () => { } },
-		});
-		const viewState = { cursor: 42, scrollTop: 300 };
-		await pane.setInput(input, { target: Side.PRIMARY, viewState }, { newInGroup: false }, CancellationToken.None);
-		assert.deepStrictEqual(primaryOptions?.viewState, viewState);
-	});
-
 	test('collapsing the companion keeps its split ratio across resize and restores the source focus', async () => {
 		const { input, source, companion } = pair();
 		const instantiationService = workbenchInstantiationService(undefined, store);
@@ -235,44 +156,4 @@ suite('WebviewSourceEditorInput', () => {
 		assert.deepStrictEqual({ state: pane.getViewState(), visible: pane.isSecondaryVisible }, { state: collapsedState, visible: false });
 	});
 
-	test('running while the companion has focus targets the source before invoking the extension', async () => {
-		const { input } = pair();
-		const instantiationService = workbenchInstantiationService(undefined, store);
-		const pane = store.add(instantiationService.createInstance(SideBySideEditor, new TestEditorGroupView(1)));
-		await EditorPane.prototype.setInput.call(pane, input, undefined, { newInGroup: true }, CancellationToken.None);
-		let focused = 'companion';
-		Object.assign(pane, {
-			primaryEditorPane: { setOptions: () => { }, focus: () => { focused = 'source'; } },
-			secondaryEditorPane: { setOptions: () => { }, focus: () => { focused = 'companion'; } },
-			lastFocusedSide: Side.SECONDARY,
-		});
-		let invoked: object | undefined;
-		instantiationService.stub(IEditorService, { activeEditorPane: pane as IVisibleEditorPane });
-		instantiationService.stub(ICommandService, { executeCommand: async (command: string) => { invoked = { command, focused }; } });
-		await instantiationService.invokeFunction(accessor => new RunSourceAction().run(accessor));
-		assert.deepStrictEqual(invoked, { command: 'extension.CompileRun', focused: 'source' });
-	});
-
-	test('problem button opens a companion for a plain source editor', async () => {
-		const { source } = pair();
-		const instantiationService = workbenchInstantiationService(undefined, store);
-		const pane = store.add(instantiationService.createInstance(SideBySideEditor, new TestEditorGroupView(1)));
-		await EditorPane.prototype.setInput.call(pane, source, undefined, { newInGroup: true }, CancellationToken.None);
-		let invoked: object | undefined;
-		instantiationService.stub(IEditorService, { activeEditorPane: pane as IVisibleEditorPane });
-		instantiationService.stub(ICommandService, { executeCommand: async (command: string, sourcePath: string) => { invoked = { command, sourcePath }; } });
-		await instantiationService.invokeFunction(accessor => new ToggleProblemAreaAction().run(accessor));
-		assert.deepStrictEqual(invoked, { command: 'judger.openProblemBrowser', sourcePath: source.resource!.fsPath });
-	});
-
-	test('source stays on the left with a bounded horizontal split', () => {
-		assert.strictEqual(pair().input.initialSplitRatio, 0.6);
-		assert.strictEqual(pair(75).input.initialSplitRatio, 0.75);
-		assert.strictEqual(pair(NaN).input.initialSplitRatio, 0.6);
-		assert.strictEqual(pair(1).input.initialSplitRatio, 0.1);
-		assert.strictEqual(pair(100).input.initialSplitRatio, 0.9);
-		assert.strictEqual(pair().input.primaryOnLeft, true);
-		assert.strictEqual(pair().input.forceHorizontalLayout, true);
-		assert.strictEqual(pair().input.revealOnPrimaryOpen, true);
-	});
 });

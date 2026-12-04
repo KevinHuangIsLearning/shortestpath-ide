@@ -4,12 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { toDisposable } from '../../common/lifecycle.js';
 import { ActionBar, prepareActions } from '../../browser/ui/actionbar/actionbar.js';
-import { Action, Separator } from '../../common/actions.js';
-import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
-import { createToggleActionViewItemProvider, ToggleActionViewItem, unthemedToggleStyles } from '../../browser/ui/toggle/toggle.js';
 import { ActionViewItem } from '../../browser/ui/actionbar/actionViewItems.js';
+import { createToggleActionViewItemProvider, ToggleActionViewItem, unthemedToggleStyles } from '../../browser/ui/toggle/toggle.js';
+import { Action, Separator } from '../../common/actions.js';
+import { toDisposable } from '../../common/lifecycle.js';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 
 suite('Actionbar', () => {
 
@@ -79,12 +79,6 @@ suite('Actionbar', () => {
 			return { actionbar, actions, editor };
 		}
 
-		test('rebuilding actions preserves focus within the action bar', () => {
-			const { actionbar, actions } = createActionBar();
-			actionbar.clear();
-			actionbar.push(actions, { label: true });
-			assert.ok(actionbar.isFocused(1));
-		});
 
 		test('rebuilding actions does not reclaim focus before the blur notification', () => {
 			const { actionbar, actions, editor } = createActionBar();

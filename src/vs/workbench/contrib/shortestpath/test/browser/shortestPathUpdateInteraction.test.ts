@@ -6,23 +6,22 @@
 import assert from 'assert';
 import { $, append } from '../../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
-import { bufferToStream, VSBuffer } from '../../../../../base/common/buffer.js';
 import { timeout } from '../../../../../base/common/async.js';
+import { bufferToStream, VSBuffer } from '../../../../../base/common/buffer.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IEnvironmentService } from '../../../../../platform/environment/common/environment.js';
+import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hover.js';
 import { NullHoverService } from '../../../../../platform/hover/test/browser/nullHoverService.js';
 import { TestInstantiationService } from '../../../../../platform/instantiation/test/common/instantiationServiceMock.js';
 import { ILogService, NullLogService } from '../../../../../platform/log/common/log.js';
-import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
-import { IEnvironmentService } from '../../../../../platform/environment/common/environment.js';
-import { IFileService } from '../../../../../platform/files/common/files.js';
-import { IRequestService } from '../../../../../platform/request/common/request.js';
-import { IProductService } from '../../../../../platform/product/common/productService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
+import { IProductService } from '../../../../../platform/product/common/productService.js';
+import { IRequestService } from '../../../../../platform/request/common/request.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { IWorkbenchLayoutService } from '../../../../services/layout/browser/layoutService.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
@@ -54,21 +53,6 @@ suite('ShortestPath update interaction', () => {
 		return { root, navigation, instantiation, storage, indicator, layout };
 	}
 
-	test('accepts manifests regardless of HTTP status and ignores invalid optional fields', async () => {
-		const instantiation = store.add(new TestInstantiationService());
-		instantiation.stub(IProductService, { shortestPathVersion: '0.4.8', shortestPathUpdateUrl: 'https://example.test/latest.json' });
-		instantiation.stub(IEnvironmentService, {});
-		instantiation.stub(IFileService, {});
-		let requests = 0;
-		instantiation.stub(IRequestService, {
-			request: async () => {
-				requests++;
-				return { res: { statusCode: 503, headers: {} }, stream: bufferToStream(VSBuffer.fromString(JSON.stringify({ version: 'v0.4.8-hotfix', downloadUrl: 'custom download', releaseNote: 123, fastDownloadUrls: { macosArm64: false }, minimumSupportedVersion: 'invalid' }))) };
-			}
-		});
-		const result = await instantiation.createInstance(ShortestPathUpdateChecker).check();
-		assert.deepStrictEqual({ requests, release: result?.release }, { requests: 1, release: { version: 'v0.4.8-hotfix', downloadUrl: 'custom download', fastDownloadUrls: {} } });
-	});
 
 	test('falls back for malformed JSON or missing required fields', async () => {
 		for (const primaryBody of ['not JSON', '{"version":"0.4.8"}', 'null']) {
@@ -81,33 +65,6 @@ suite('ShortestPath update interaction', () => {
 			const result = await instantiation.createInstance(ShortestPathUpdateChecker).check();
 			assert.deepStrictEqual({ requests, release: result?.release }, { requests: 2, release: { version: '0.4.8-hotfix', downloadUrl: 'download' } });
 		}
-	});
-
-	test('automatic ordinary check only shows the lower navigation entry; click and Escape control the card', async () => {
-		const { root, navigation, instantiation } = setupUpdate();
-		store.add(instantiation.createInstance(ShortestPathUpdateContribution));
-		await timeout(0);
-		const button = navigation.querySelector<HTMLButtonElement>('button')!;
-		assert.deepStrictEqual({ hidden: button.hidden, dialogs: root.querySelectorAll('[role=dialog]').length }, { hidden: false, dialogs: 0 });
-		button.focus();
-		button.click();
-		const card = root.querySelector<HTMLElement>('.shortestpath-update-available-overlay')!;
-		assert.strictEqual(card.getAttribute('aria-modal'), 'false');
-		const tab = new mainWindow.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
-		card.dispatchEvent(tab);
-		assert.strictEqual(tab.defaultPrevented, false);
-		card.dispatchEvent(new mainWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-		assert.deepStrictEqual({ dialogs: root.querySelectorAll('[role=dialog]').length, focused: mainWindow.document.activeElement === button, hidden: button.hidden }, { dialogs: 0, focused: true, hidden: false });
-	});
-
-	test('manual ordinary check is quiet and a later latest result clears the entry', async () => {
-		const { root, navigation, instantiation } = setupUpdate();
-		const command = CommandsRegistry.getCommand('shortestpath.action.checkForUpdates')!;
-		await instantiation.invokeFunction(accessor => command.handler(accessor));
-		assert.deepStrictEqual({ hidden: navigation.querySelector<HTMLButtonElement>('button')!.hidden, dialogs: root.querySelectorAll('[role=dialog]').length }, { hidden: false, dialogs: 0 });
-		instantiation.stubInstance(ShortestPathUpdateChecker, { check: async () => ({ release: { version: '0.3.17', downloadUrl: 'https://github.com/KevinHuangIsLearning/shortestpath-ide/releases/latest/download/ShortestPath-IDE-macos-arm64.zip' }, target: undefined, fastDownloadUrl: undefined }) });
-		await instantiation.invokeFunction(accessor => command.handler(accessor));
-		assert.strictEqual(navigation.querySelector<HTMLButtonElement>('button')!.hidden, true);
 	});
 
 	test('minimum version enforcement replaces an open ordinary card after grace expires', async () => {

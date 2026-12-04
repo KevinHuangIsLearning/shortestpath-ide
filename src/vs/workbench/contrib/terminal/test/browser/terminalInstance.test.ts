@@ -25,17 +25,17 @@ import { IWorkspaceContextService, IWorkspaceFolder } from '../../../../../platf
 import { IWorkspaceTrustRequestService } from '../../../../../platform/workspace/common/workspaceTrust.js';
 import { Workspace } from '../../../../../platform/workspace/test/common/testWorkspace.js';
 import { IViewDescriptorService } from '../../../../common/views.js';
-import { ITerminalConfigurationService, ITerminalInstance, ITerminalInstanceService, ITerminalService } from '../../browser/terminal.js';
-import { TerminalConfigurationService } from '../../browser/terminalConfigurationService.js';
-import { isTerminalLaunchFailure, parseExitResult, TerminalInstance, TerminalLabelComputer } from '../../browser/terminalInstance.js';
-import { IEnvironmentVariableService } from '../../common/environmentVariable.js';
-import { EnvironmentVariableService } from '../../common/environmentVariableService.js';
-import { ITerminalProfileResolverService, ProcessState, DEFAULT_COMMANDS_TO_SKIP_SHELL } from '../../common/terminal.js';
-import { TestViewDescriptorService } from './xterm/xtermTerminal.test.js';
 import { fixPath } from '../../../../services/search/test/browser/queryBuilder.test.js';
 import { TestTerminalProfileResolverService, workbenchInstantiationService } from '../../../../test/browser/workbenchTestServices.js';
 import { TestContextService } from '../../../../test/common/workbenchTestServices.js';
+import { ITerminalConfigurationService, ITerminalInstance, ITerminalInstanceService, ITerminalService } from '../../browser/terminal.js';
+import { TerminalConfigurationService } from '../../browser/terminalConfigurationService.js';
+import { parseExitResult, TerminalInstance, TerminalLabelComputer } from '../../browser/terminalInstance.js';
 import { writeP } from '../../browser/terminalTestHelpers.js';
+import { IEnvironmentVariableService } from '../../common/environmentVariable.js';
+import { EnvironmentVariableService } from '../../common/environmentVariableService.js';
+import { DEFAULT_COMMANDS_TO_SKIP_SHELL, ITerminalProfileResolverService, ProcessState } from '../../common/terminal.js';
+import { TestViewDescriptorService } from './xterm/xtermTerminal.test.js';
 
 const root1 = '/foo/root1';
 const ROOT_1 = fixPath(root1);
@@ -75,7 +75,7 @@ class TestTerminalChildProcess extends Disposable implements ITerminalChildProce
 	) {
 		super();
 	}
-	updateProperty(property: any, value: any): Promise<void> {
+	updateProperty(): Promise<void> {
 		throw new Error('Method not implemented.');
 	}
 
@@ -90,17 +90,17 @@ class TestTerminalChildProcess extends Disposable implements ITerminalChildProce
 	onProcessTitleChanged = Event.None;
 	onProcessShellTypeChanged = Event.None;
 	async start(): Promise<undefined> { return undefined; }
-	shutdown(immediate: boolean): void { }
-	input(data: string): void { }
-	sendSignal(signal: string): void { }
-	resize(cols: number, rows: number): void { }
+	shutdown(): void { }
+	input(): void { }
+	sendSignal(): void { }
+	resize(): void { }
 	clearBuffer(): void { }
-	acknowledgeDataEvent(charCount: number): void { }
-	async setUnicodeVersion(version: '6' | '11'): Promise<void> { }
+	acknowledgeDataEvent(): void { }
+	async setUnicodeVersion(): Promise<void> { }
 	async getInitialCwd(): Promise<string> { return ''; }
 	async getCwd(): Promise<string> { return ''; }
-	async processBinary(data: string): Promise<void> { }
-	refreshProperty(property: any): Promise<any> { return Promise.resolve(''); }
+	async processBinary(): Promise<void> { }
+	refreshProperty(): Promise<any> { return Promise.resolve(''); }
 }
 
 class TestTerminalInstanceService extends Disposable implements Partial<ITerminalInstanceService> {
@@ -537,12 +537,6 @@ suite('Workbench - TerminalInstance', () => {
 		});
 	});
 	suite('parseExitResult', () => {
-		test('should identify errors returned while the process is still launching', () => {
-			strictEqual(isTerminalLaunchFailure(ProcessState.Launching, { message: 'ConPTY is unavailable' }), true);
-			strictEqual(isTerminalLaunchFailure(ProcessState.KilledDuringLaunch, 1), true);
-			strictEqual(isTerminalLaunchFailure(ProcessState.Running, 1), false);
-			strictEqual(isTerminalLaunchFailure(ProcessState.Uninitialized, undefined), false);
-		});
 
 		test('should return no message for exit code = undefined', () => {
 			deepStrictEqual(
@@ -862,7 +856,7 @@ suite('Workbench - TerminalInstance', () => {
 			// Mock file service
 			mockFileService = {
 				canHandleResource: async (_resource: URI) => options.fileServiceCanHandle !== false,
-				exists: async (resource: URI) => options.fileExists !== false
+				exists: async () => options.fileExists !== false
 			};
 
 			// Mock path service

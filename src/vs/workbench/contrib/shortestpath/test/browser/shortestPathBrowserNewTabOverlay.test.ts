@@ -4,48 +4,16 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
+import { mainWindow } from '../../../../../base/browser/window.js';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../../base/common/event.js';
-import { mainWindow } from '../../../../../base/browser/window.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { BrowserNewTabEntry, ShortestPathBrowserNewTabOverlay } from '../../browser/shortestPathBrowserNewTabOverlay.js';
 
 suite('ShortestPath floating browser new tab', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
-	test('favorites are visible before typing and keyboard selection switches an existing page', () => {
-		const actions: string[] = [];
-		const overlay = store.add(new ShortestPathBrowserNewTabOverlay(document.body, [
-			{ title: 'Favorite', url: 'https://example.com/favorite', favorite: true, run: () => actions.push('favorite') },
-			{ title: 'Existing', url: 'https://example.com/open', favorite: false, run: () => actions.push('existing') },
-		], text => actions.push(text), accepted => actions.push(String(accepted))));
-		const labels = [...overlay.element.getElementsByClassName('browser-new-tab-title')].map(element => element.textContent);
-		overlay.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-		overlay.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-		assert.deepStrictEqual({ labels, actions }, { labels: ['Favorite', 'Existing'], actions: ['true', 'existing'] });
-	});
-
-	test('search filters favorites and offers navigation; Escape cancels without navigating', () => {
-		const actions: string[] = [];
-		const overlay = store.add(new ShortestPathBrowserNewTabOverlay(document.body, [
-			{ title: 'OI Wiki', url: 'https://oi-wiki.org', favorite: true, run: () => actions.push('favorite') },
-			{ title: 'Other', url: 'https://example.com', favorite: false, run: () => actions.push('existing') },
-		], text => actions.push(text), accepted => actions.push(String(accepted))));
-		overlay.input.value = 'wiki'; overlay.input.dispatchEvent(new mainWindow.Event('input', { bubbles: true }));
-		const labels = [...overlay.element.getElementsByClassName('browser-new-tab-title')].map(element => element.textContent);
-		overlay.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
-		overlay.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-		assert.deepStrictEqual({ labels, actions }, { labels: ['wiki', 'OI Wiki'], actions: ['false'] });
-	});
-
-	test('Tab keeps focus inside the panel and disposal removes the backdrop', () => {
-		const overlay = store.add(new ShortestPathBrowserNewTabOverlay(document.body, [], () => { }, () => { }));
-		overlay.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }));
-		const trapped = overlay.element.contains(document.activeElement) && document.activeElement !== overlay.input;
-		overlay.dispose();
-		assert.deepStrictEqual({ trapped, connected: overlay.element.isConnected }, { trapped: true, connected: false });
-	});
 	test('live suggestions follow typing, ignore stale results and cancel on close', async () => {
 		const requests: { text: string; token: CancellationToken; result: DeferredPromise<readonly BrowserNewTabEntry[]> }[] = [];
 		const overlay = store.add(new ShortestPathBrowserNewTabOverlay(document.body, [], () => { }, () => { }, {

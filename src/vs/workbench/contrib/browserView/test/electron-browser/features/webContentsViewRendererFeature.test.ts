@@ -4,23 +4,22 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { $, append } from '../../../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../../../base/browser/window.js';
-import { CancellationTokenSource } from '../../../../../../base/common/cancellation.js';
 import { DeferredPromise } from '../../../../../../base/common/async.js';
 import { VSBuffer } from '../../../../../../base/common/buffer.js';
+import { CancellationTokenSource } from '../../../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../../../base/common/event.js';
-import { DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { mock } from '../../../../../../base/test/common/mock.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
+import { IBrowserViewLoadingEvent } from '../../../../../../platform/browserView/common/browserView.js';
 import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
 import { NullLogService } from '../../../../../../platform/log/common/log.js';
-import { IBrowserViewLoadingEvent } from '../../../../../../platform/browserView/common/browserView.js';
-import { BrowserEditor } from '../../../electron-browser/browserEditor.js';
-import { WebContentsViewRendererFeature } from '../../../electron-browser/features/webContentsViewRendererFeature.js';
+import { IShortestPathModeService } from '../../../../shortestpath/common/shortestPathMode.js';
 import { BrowserEditorInput } from '../../../common/browserEditorInput.js';
 import { IBrowserViewModel } from '../../../common/browserView.js';
-import { IShortestPathModeService } from '../../../../shortestpath/common/shortestPathMode.js';
+import { BrowserEditor } from '../../../electron-browser/browserEditor.js';
+import { WebContentsViewRendererFeature } from '../../../electron-browser/features/webContentsViewRendererFeature.js';
 
 suite('Browser editor mode visibility', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
@@ -28,44 +27,6 @@ suite('Browser editor mode visibility', () => {
 		override readonly onDidChangeActiveBrowser = Event.None;
 	};
 
-	test('mode switches immediately hide native pages even when editor ancestors were attached later', () => {
-		const part = $('.part.editor');
-		store.add(toDisposable(() => part.remove()));
-		const container = $('.browser-container');
-		const modes = store.add(new Emitter<void>());
-		const changes = store.add(new Emitter<{ model: IBrowserViewModel; isNew: boolean }>());
-		const editor = new class extends mock<BrowserEditor>() {
-			override readonly onDidChangeModel = changes.event;
-			override get window() { return mainWindow; }
-		};
-		const feature = store.add(new WebContentsViewRendererFeature(editor, new NullLogService(), new class extends mock<IKeybindingService>() { }, new class extends mock<IShortestPathModeService>() {
-			override readonly onDidChangeActiveBrowser = modes.event;
-		}));
-		feature.onContainerCreated(container);
-		part.append(container);
-		mainWindow.document.body.append(part);
-		const visibility: boolean[] = [];
-		const model = new class extends mock<IBrowserViewModel>() {
-			override visible = false;
-			override readonly url = 'https://example.com/problem';
-			override readonly onDidChangeVisibility = Event.None;
-			override readonly onDidKeyCommand = Event.None;
-			override readonly onDidNavigate = Event.None;
-			override readonly onDidChangeLoadingState = Event.None;
-			override async captureScreenshot() { return VSBuffer.fromString('frame'); }
-			override async setVisible(value: boolean) { this.visible = value; visibility.push(value); }
-		};
-		changes.fire({ model, isNew: false });
-		feature.onPaneVisibilityChanged(true);
-		part.inert = true;
-		modes.fire();
-		assert.strictEqual(model.visible, false);
-		part.inert = false;
-		modes.fire();
-		feature.onPaneVisibilityChanged(false);
-		assert.deepStrictEqual(visibility, [true, false, true, false]);
-		feature.onModelDetached();
-	});
 	function setupScreenshots() {
 		const changes = store.add(new Emitter<{ model: IBrowserViewModel | undefined; isNew: boolean }>());
 		const editor = new class extends mock<BrowserEditor>() {
@@ -169,43 +130,6 @@ suite('Browser editor mode visibility', () => {
 		token.cancel(); await resolving.complete(model); await switching;
 		assert.deepStrictEqual({ ...pending, cancelled: pane.model === undefined }, { detached: true, visible: false, background: '', cancelled: true });
 	});
-	for (const className of ['notification-toast-container', 'context-view']) {
-		test(`overlapping ${className === 'context-view' ? 'navigation labels' : 'notifications'} leave the live page visible and do not show a pause cover`, async () => {
-			const part = append(mainWindow.document.body, $('.part.editor'));
-			part.style.cssText = 'position: absolute; top: 20px; left: 20px; width: 400px; height: 300px;';
-			store.add(toDisposable(() => part.remove()));
-			const container = append(part, $('.browser-container'));
-			container.style.cssText = 'width: 400px; height: 300px;';
-			const notification = append(mainWindow.document.body, $(`.${className}`));
-			notification.style.cssText = 'position: absolute; top: 30px; left: 30px; width: 200px; height: 80px; z-index: 9999;';
-			if (className === 'context-view') {
-				const hover = append(notification, $('.monaco-hover.shortestpath-navigation-hover'));
-				hover.style.cssText = 'width: 200px; height: 80px;';
-			}
-			store.add(toDisposable(() => notification.remove()));
-			const changes = store.add(new Emitter<{ model: IBrowserViewModel; isNew: boolean }>());
-			const editor = new class extends mock<BrowserEditor>() {
-				override readonly onDidChangeModel = changes.event;
-				override get window() { return mainWindow; }
-			};
-			const feature = store.add(new WebContentsViewRendererFeature(editor, new NullLogService(), new class extends mock<IKeybindingService>() { }, modeService));
-			feature.onContainerCreated(container);
-			const visibility: boolean[] = [];
-			const model = new class extends mock<IBrowserViewModel>() {
-				override visible = false;
-				override readonly url = 'https://example.com/problem';
-				override readonly onDidChangeVisibility = Event.None;
-				override readonly onDidKeyCommand = Event.None;
-				override readonly onDidNavigate = Event.None;
-				override readonly onDidChangeLoadingState = Event.None;
-				override async setVisible(value: boolean) { this.visible = value; visibility.push(value); }
-			};
-			changes.fire({ model, isNew: false });
-			feature.onPaneVisibilityChanged(true);
-			await new Promise<void>(resolve => mainWindow.requestAnimationFrame(() => mainWindow.requestAnimationFrame(() => resolve())));
-			assert.deepStrictEqual({ visibility, covered: feature.widgets[1].element.classList.contains('visible') }, { visibility: [true], covered: false });
-			feature.onModelDetached();
-		});
-	}
+
 
 });

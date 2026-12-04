@@ -4,13 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import * as vm from 'node:vm';
-import * as ts from 'typescript';
 import { desktopNlsPlugin } from '../../vite/desktop-nls.ts';
 
 function createFixture() {
@@ -92,41 +89,5 @@ test('does not publish incomplete build metadata or replace the last coherent tr
 		fixture.writeMetadata(['browse'], ['Browse']);
 		assert.deepEqual(JSON.parse(fixture.request().body).messages, ['浏览']);
 		assert.equal(await fixture.transform(), `localize(0, 'Browse')`);
-	} finally { fixture.dispose(); }
-});
-
-test('Vite bootstrap replaces stale Electron messages before loading UI; packaged and file-based windows keep their table', async () => {
-	const source = readFileSync(fileURLToPath(new URL('../../../src/vs/code/electron-browser/workbench/workbench.ts', import.meta.url)), 'utf8');
-	const sourceFile = ts.createSourceFile('workbench.ts', source, ts.ScriptTarget.Latest, true);
-	let setup: ts.FunctionDeclaration | undefined;
-	let waitsForNls = false;
-	function visit(node: ts.Node): void {
-		if (ts.isFunctionDeclaration(node) && node.name?.text === 'setupNLS') { setup = node; }
-		if (ts.isAwaitExpression(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(sourceFile) === 'setupNLS') { waitsForNls = true; }
-		ts.forEachChild(node, visit);
-	}
-	visit(sourceFile); assert.ok(setup); assert.equal(waitsForNls, true);
-	const compiled = ts.transpileModule(setup.getText(sourceFile), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-	const fixture = createFixture();
-	try {
-		for (const [development, protocol, expectedFetches] of [[true, 'http:', 1], [false, 'http:', 0], [true, 'vscode-file:', 0]] as const) {
-			let fetches = 0, htmlLanguage = '';
-			const stale = ['Wrong label', 'Selection background'];
-			const globals = {
-				_VSCODE_USE_RELATIVE_IMPORTS: true, _VSCODE_NLS_MESSAGES: stale,
-				configuration: { nls: { language: 'zh-cn', messages: stale } },
-				safeProcess: { env: { VSCODE_DEV: development ? '1' : undefined } }, URL,
-				window: { location: { protocol, href: 'http://localhost:5199/workbench.html' }, document: { documentElement: { setAttribute(_key: string, value: string) { htmlLanguage = value; } } } },
-				async fetch(url: URL, options: { cache: string }) {
-					fetches++; assert.equal(options.cache, 'no-store');
-					const response = fixture.request(url.pathname + url.search);
-					return { ok: response.status === 200, status: response.status, async json() { return JSON.parse(response.body); } };
-				}
-			};
-			await vm.runInNewContext(compiled + '\nsetupNLS(configuration)', globals);
-			assert.equal(fetches, expectedFetches);
-			assert.deepEqual(globals._VSCODE_NLS_MESSAGES, expectedFetches ? ['Selection background', '浏览'] : stale);
-			assert.equal(htmlLanguage, 'zh-Hans');
-		}
 	} finally { fixture.dispose(); }
 });

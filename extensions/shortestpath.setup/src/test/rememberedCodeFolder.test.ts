@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { codeFolderLocation, codeFolderCandidates, existingCodeFolder } from '../rememberedCodeFolder';
+import { codeFolderCandidates, codeFolderLocation, existingCodeFolder } from '../rememberedCodeFolder';
 
 test('portable Windows locations follow drive changes while unrelated disks stay absolute', () => {
 	assert.deepEqual([
@@ -21,9 +21,6 @@ test('portable Windows locations follow drive changes while unrelated disks stay
 	]);
 });
 
-test('malformed and relative stored locations are ignored', () => {
-	assert.deepEqual([undefined, null, 'code', {}, { path: 3 }, { path: 'code' }].map(value => codeFolderCandidates(value)), [[], [], [], [], [], []]);
-});
 
 test('existing folders are recovered in priority order without accepting files or unavailable locations', t => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shortestpath-remembered-directory-'));

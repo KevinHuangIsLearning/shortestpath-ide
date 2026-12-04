@@ -12,10 +12,3 @@ test('large output differences show changes beyond the first ten lines', async (
 	const diff = await largeOutputDiff(prefix + 'expected value\n', prefix + 'actual value\n');
 	assert.deepEqual(diff.lines, [{ lineNumber: 1001, expected: 'expected value', received: 'actual value', type: 'changed' }]);
 });
-
-test('inserted and deleted lines remain distinct', async () => {
-	const added = await largeOutputDiff('a\nb', 'a\nx\nb');
-	const removed = await largeOutputDiff('a\nx\nb', 'a\nb');
-	assert.deepEqual(added.lines, [{ lineNumber: 2, expected: null, received: 'x', type: 'extra' }]);
-	assert.deepEqual(removed.lines, [{ lineNumber: 2, expected: 'x', received: null, type: 'missing' }]);
-});

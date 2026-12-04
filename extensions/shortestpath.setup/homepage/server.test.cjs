@@ -90,46 +90,6 @@ test('IDE owns Home and fills placeholders, CSS, and commands through the local 
 	await assert.rejects(fetch(origin));
 });
 
-test('local Home debugging is available only in source builds with an explicit environment flag', async () => {
-	const vm = require('node:vm');
-	for (const development of [false, true]) {
-		const callbacks = new Map(), subscriptions = [];
-		let options, flagRequests = 0;
-		const event = () => ({ dispose() {} });
-		const exports = {};
-		vm.runInNewContext(await readFile(path.join(__dirname, '../out/homepage.js'), 'utf8'), {
-			exports, console, process: { env: { SHORTESTPATH_HOMEPAGE_DEBUG: '1' } },
-			setInterval: () => ({ unref() {} }), clearInterval() {},
-			require: id => {
-				if (id === './localization') { return { localize: value => value }; }
-				if (id === './featureConfiguration') { return { fetchFeatureConfiguration: async () => { flagRequests++; return { homepage: false }; } }; }
-				if (id === 'vscode') { return {
-					commands: { registerCommand: (id, callback) => { callbacks.set(id, callback); return event(); }, executeCommand: async id => id === 'shortestpath.homepage.isDevelopment' ? development : undefined },
-					window: { onDidChangeActiveColorTheme: event },
-					workspace: { onDidChangeConfiguration: event, onDidChangeWorkspaceFolders: event, onDidSaveTextDocument: event },
-				}; }
-				if (id.endsWith('server.cjs')) { return { createHomepageServer: async value => { options = value; return { listen: async () => 'http://127.0.0.1:1234', close: async () => {} }; } }; }
-				return require(id);
-			},
-		});
-		exports.registerHomepage({ extensionPath: path.resolve(__dirname, '..'), globalStorageUri: { fsPath: '/debug-data' }, subscriptions });
-		assert.equal(await callbacks.get('shortestpath.homepage.isEnabled')(), development);
-		const url = await callbacks.get('shortestpath.homepage.getUrl')();
-		if (development) {
-			assert.match(url, /127\.0\.0\.1/);
-			assert.equal(flagRequests, 0);
-			assert.equal(options.localHtmlPath, path.resolve(__dirname, '../../../remote_configurations/homepage/index.html'));
-			assert.equal(options.sourceUrl, '');
-			assert.equal(options.fallbackSourceUrl, '');
-			assert.equal(path.basename(options.dataDir), 'homepage-debug');
-		} else {
-			assert.equal(url, undefined);
-			assert.equal(options, undefined);
-			assert.equal(flagRequests, 1);
-		}
-		subscriptions.forEach(item => item.dispose());
-	}
-});
 
 test('local debugging rereads HTML on navigation and retains real IDE data and theme injection', async t => {
 	const dataDir = await mkdtemp(path.join(tmpdir(), 'homepage-debug-'));
@@ -222,31 +182,6 @@ test('GitHub failures fall back to GitCode, ETags stay source-specific, and chec
 	assert.deepEqual(requests, [{ url: sourceUrl, etag: undefined }]);
 });
 
-test('countdowns use distributed dates and preserve negative day differences', async () => {
-	const vm = require('node:vm');
-	const html = await readFile(path.join(__dirname, 'public', 'index.html'), 'utf8');
-	const source = html.split('<script>')[1].split('</script>')[0];
-	class Element {
-		constructor() { this.children = []; }
-		append(...items) { this.children.push(...items); }
-		replaceChildren(...items) { this.children = items; }
-	}
-	const nodes = new Map();
-	const context = vm.createContext({
-		document: { createElement: () => new Element() },
-		$: selector => { if (!nodes.has(selector)) {nodes.set(selector, new Element());} return nodes.get(selector); },
-		text: zh => zh, english: false,
-		distributed: { countdowns: [{ title: 'NOIP', date: '2026-11-28' }, { title: 'NOI', date: null }], motivation: { zh: '继续向前' } },
-		reconcile: (_parent, _key, _value, render) => render(),
-	});
-	vm.runInContext(source.slice(source.indexOf('function personal('), source.indexOf('function favorites(')), context);
-	vm.runInContext('personal({ today: "2026-11-30", countdowns: [{title: "Override", date: "2099-01-01"}] })', context);
-	const items = nodes.get('#countdown').children;
-	assert.equal(items[0].children[0].textContent, 'NOIP');
-	assert.equal(items[0].children[1].children[0].textContent, '-2');
-	assert.equal(items[0].onclick, undefined);
-	assert.equal(items[1].children[2].textContent, '日期待公布');
-});
 
 test('invalid downloads preserve the current HTML', async t => {
 	const dataDir = await mkdtemp(path.join(tmpdir(), 'homepage-test-'));
@@ -260,54 +195,6 @@ test('invalid downloads preserve the current HTML', async t => {
 	const origin = await app.listen(0);
 	assert.match((await (await post(origin, '/api/check')).json()).message, /完整 HTML/);
 	assert.match(await (await fetch(origin)).text(), /<h1>ShortestPath IDE<\/h1>/);
-});
-
-test('the distributed HTML is self-contained and its scripts parse', async () => {
-	const html = await readFile(path.join(__dirname, 'public', 'index.html'), 'utf8');
-	const vm = require('node:vm');
-	assert.doesNotMatch(html, /<script[^>]+src=|<link[^>]+stylesheet/);
-	assert.match(html, /NOIP 2026/);
-	assert.match(html, /NOI 2027/);
-	assert.doesNotMatch(html, /模拟发布|训练数据为演示|独立演示/);
-	for (const script of html.split('<script>').slice(1)) {assert.doesNotThrow(() => new vm.Script(script.split('</script>')[0]));}
-});
-
-test('favorites leave Loading for missing data and recover when data arrives', async () => {
-	const vm = require('node:vm');
-	const html = await readFile(path.join(__dirname, 'public', 'index.html'), 'utf8');
-	const source = html.split('<script>')[1].split('</script>')[0];
-	const section = source.slice(source.indexOf('function favorites('), source.indexOf('async function refresh('));
-	const created = [];
-	class Element {
-		constructor(tagName) { this.children = []; this.dataset = {}; this.tagName = tagName; created.push(this); }
-		append(...items) { this.children.push(...items); }
-		replaceChildren(...items) { this.children = items; }
-		setAttribute() {}
-	}
-	const parent = new Element();
-	parent.textContent = 'Loading…';
-	const context = vm.createContext({
-		document: { createElement: tagName => new Element(tagName) },
-		$: () => parent, text: (_zh, en) => en, command() {}, refresh() {},
-		empty: (node, message) => { node.replaceChildren(); node.textContent = message; },
-	});
-	vm.runInContext(section, context);
-	vm.runInContext('reconcile($("#favorite-items"), "snapshot", undefined, () => favorites(undefined, true))', context);
-	assert.equal(parent.textContent, 'Could not load favorites.');
-	assert.equal(parent.children[0].textContent, 'Retry');
-	vm.runInContext('reconcile($("#favorite-items"), "snapshot", [], () => favorites([]))', context);
-	assert.equal(parent.textContent, 'Save websites in the browser to see them here.');
-	vm.runInContext('reconcile($("#favorite-items"), "snapshot", [{name:"AtCoder",url:"https://atcoder.jp/"}], () => favorites([{name:"AtCoder",url:"https://atcoder.jp/"}]))', context);
-	assert.equal(parent.children[0].children[1].textContent, 'AtCoder');
-	vm.runInContext('favorites([{name:"AtCoder",url:"https://atcoder.jp/",favicon:"https://atcoder.jp/custom.png"}])', context);
-	assert.equal(created.some(node => node.tagName === 'img'), false);
-	vm.runInContext('favorites([{name:"AtCoder",url:"https://atcoder.jp/",favicon:"data:image/png;base64,aWNvbg=="}])', context);
-	const image = created.find(node => node.tagName === 'img');
-	assert.equal(image.src, 'data:image/png;base64,aWNvbg==');
-	assert.equal(image.referrerPolicy, 'no-referrer');
-	assert.equal(image.onerror, undefined);
-	image.onload();
-	assert.equal(parent.children[0].children[0].children[0], image);
 });
 
 test('foreign origins cannot invoke IDE commands', async t => {

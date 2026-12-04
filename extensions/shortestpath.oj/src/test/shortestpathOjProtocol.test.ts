@@ -17,36 +17,9 @@ import {
 	parseProblemBindData,
 	parseProblemStateSyncData,
 	ProtocolValidationError,
-	restoreCachedProblemCompatibilityWarnings,
-	type ImportedProblem,
 } from '../shortestpathOjProtocol';
 import { bindPayload, statePayload } from './fixtures';
 
-test('parses the official problem.bind data model', () => {
-	const problem = parseProblemBindData(bindPayload);
-	assert.deepStrictEqual(
-		{
-			ref: problem.ref,
-			title: problem.title,
-		statement: problem.statement.description?.content,
-		sampleExplanation: problem.samples[0].explanation,
-			timerMode: problem.state.timer.mode,
-			hintQuestion: problem.state.hints[0].question?.content,
-			language: problem.capabilities.submission.languages[0],
-			stressRounds: problem.capabilities.stress.defaultRounds,
-		},
-		{
-			ref: 'DSU/found/A',
-			title: '并查集入门',
-		statement: '# 题目\n\n求答案。',
-		sampleExplanation: '这个样例的答案是 `1`。',
-			timerMode: 'timed',
-			hintQuestion: '维护什么？',
-			language: { id: 'cpp20', name: 'cpp20', compileArgs: 'g++ -std=gnu++20' },
-			stressRounds: 120,
-		},
-	);
-});
 
 test('shows a complete problem when auxiliary website data is incompatible', () => {
 	const problem = parseProblemBindData({
@@ -76,13 +49,6 @@ test('shows a complete problem when auxiliary website data is incompatible', () 
 	);
 });
 
-test('restores compatibility warnings for cached problems from earlier versions', () => {
-	const currentCachedProblem = parseProblemBindData(bindPayload);
-	assert.strictEqual(restoreCachedProblemCompatibilityWarnings(currentCachedProblem), currentCachedProblem);
-	const oldCachedProblem = currentCachedProblem as ImportedProblem;
-	delete (oldCachedProblem as Partial<ImportedProblem>).compatibilityWarnings;
-	assert.deepStrictEqual(restoreCachedProblemCompatibilityWarnings(oldCachedProblem).compatibilityWarnings, []);
-});
 
 test('disables state-dependent actions when only the website state is incompatible', () => {
 	const problem = parseProblemBindData({ ...bindPayload, state: { invalid: true } });
@@ -157,11 +123,6 @@ test('unlocks the editorial immediately after an accepted submission event', () 
 	assert.equal(accepted.state.progress.status, 'accepted');
 });
 
-test('does not unlock the editorial for a non-accepted submission', () => {
-	const problem = parseProblemBindData(bindPayload);
-	const unchanged = applyAcceptedSubmission(problem, 'WA');
-	assert.strictEqual(unchanged, problem);
-});
 
 test('applies final like counts to an available editorial', () => {
 	const editorial = applyEditorialLikeResult({

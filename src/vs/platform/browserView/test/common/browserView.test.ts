@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { URI } from '../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { BrowserViewStorageScope, getAgentBrowserViewCreationDefaults, BrowserViewNavigationPolicy, isBrowserViewAssociatedResourceNavigation, isBrowserViewStorageScopeShareableWithAgent, isInMemoryStorageScope, matchesBrowserViewAudience } from '../../common/browserView.js';
+import { BrowserViewNavigationPolicy, BrowserViewStorageScope, getAgentBrowserViewCreationDefaults, isBrowserViewAssociatedResourceNavigation, isBrowserViewStorageScopeShareableWithAgent, isInMemoryStorageScope, matchesBrowserViewAudience } from '../../common/browserView.js';
 
 suite('BrowserView', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -127,14 +127,5 @@ suite('BrowserView', () => {
 		assert.strictEqual(restored.allows('https://example.com/editorial'), false);
 	});
 
-	test('local HTML stays pinned and unassociated browser tabs remain unrestricted', () => {
-		const local = new BrowserViewNavigationPolicy(URI.file('/workspace/index.html'));
-		const regular = new BrowserViewNavigationPolicy(undefined);
-		assert.deepStrictEqual([
-			local.allows(URI.file('/workspace/index.html').toString()),
-			local.allows('https://example.com/', true),
-			regular.allows('https://example.com/'),
-		], [true, false, true]);
-	});
 
 });

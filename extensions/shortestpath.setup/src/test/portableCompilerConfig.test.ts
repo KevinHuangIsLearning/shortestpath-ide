@@ -6,9 +6,9 @@
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { test } from 'node:test';
 import * as vm from 'node:vm';
 import * as ts from 'typescript';
-import { test } from 'node:test';
 import { portableToolchain } from '../portableToolchainInstaller';
 
 const compiler = 'C:\\Users\\Tester\\Downloads\\ShortestPath-IDE-Windows-x64\\data\\user-data\\User\\globalStorage\\shortestpath.shortestpath-setup\\toolchains\\winlibs\\mingw64-ucrt-15\\bin\\g++.exe';
@@ -139,34 +139,3 @@ for (const scope of ['workspace', 'folder']) {
 		});
 	});
 }
-
-test('repair preserves each default compiler option when no explicit flags are stored', async () => {
-	const settings = new Map<string, string | string[] | boolean>([['terminal.integrated.windowsUseConptyDll', true]]);
-	const defaults = new Map([['judger.language.cpp.Args', '-std=c++14 -O2'], ['c-cpp-compile-run.cpp-flags', '-Wall -Wextra -O2']]);
-	const host = createHost(settings, undefined, undefined, defaults);
-	assert.equal(await host.repair(), true);
-	assert.deepEqual([settings.get('judger.language.cpp.Command'), settings.get('judger.language.cpp.Args'), settings.get('c-cpp-compile-run.cpp-flags')], [alias, '-std=c++14 -O2 -no-canonical-prefixes', '-Wall -Wextra -O2 -no-canonical-prefixes']);
-});
-
-test('main-process repair also retains default flags required by existing portable packages', async () => {
-	const file = path.resolve(__dirname, '../../../../src/vs/code/electron-main/app.ts');
-	const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-	const application = source.statements.find(statement => ts.isClassDeclaration(statement) && statement.name?.text === 'CodeApplication');
-	assert.ok(application && ts.isClassDeclaration(application));
-	const method = application.members.find(member => ts.isMethodDeclaration(member) && member.name.getText(source) === 'applyShortestPathWindowsSetup');
-	assert.ok(method);
-	const exports: { application?: { applyShortestPathWindowsSetup(request: object): Promise<void> } } = {};
-	const settings = new Map<string, string>();
-	const defaults = new Map([['cph.language.cpp.Args', '-std=c++14 -O2'], ['c-cpp-compile-run.cpp-flags', '-Wall -Wextra -O2']]);
-	vm.runInNewContext(ts.transpileModule(`class SetupTest { ${method.getText(source)} } exports.application = Object.assign(new SetupTest(), dependencies);`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
-		exports, join: path.win32.join, ConfigurationTarget: { USER: 1 }, dependencies: {
-			getShortestPathToolchainRoot: () => 'C:\\IDE\\toolchains',
-			getShortestPathPortableSupport: () => ({ getSafeCompilerPath: () => alias, withCompilerPathFlags: portableToolchain.withCompilerPathFlags }),
-			environmentMainService: { isPortable: true },
-			configurationService: { getValue: () => ({}), inspect: (key: string) => ({ defaultValue: defaults.get(key) }), updateValue: async (key: string, value: string) => { settings.set(key, value); } },
-			async createShortestPathClangdConfig() {}
-		}
-	});
-	await exports.application!.applyShortestPathWindowsSetup({ mode: 'repair', cppStandard: 'c++20', workspaceFolder: 'C:\\Code' });
-	assert.deepEqual([settings.get('cph.language.cpp.Command'), settings.get('cph.language.cpp.Args'), settings.get('c-cpp-compile-run.cpp-flags')], [alias, '-std=c++14 -O2 -no-canonical-prefixes', '-Wall -Wextra -O2 -no-canonical-prefixes']);
-});

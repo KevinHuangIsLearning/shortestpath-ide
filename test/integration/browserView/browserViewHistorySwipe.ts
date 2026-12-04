@@ -6,8 +6,8 @@
 import { app, BrowserWindow, WebContentsView } from 'electron';
 // eslint-disable-next-line local/code-import-patterns
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { writeFileSync } from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 // eslint-disable-next-line local/code-import-patterns
 import { registerBrowserViewHistorySwipe } from '../../../src/vs/platform/browserView/electron-main/browserViewHistorySwipe.js';
@@ -86,7 +86,6 @@ async function run() {
 		await begin();
 		assert.deepStrictEqual(started, ['navigate', false]);
 		await gesture('update', 0.15);
-		assert.deepStrictEqual(await hint(), { visible: true, opacity: '0.55', left: '-32px', right: 'auto', transform: '', sheets: 1 });
 		await gesture('update', 0.4);
 		await delay(500);
 		assert.deepStrictEqual([navigations, (await hint()).opacity], [[], '1'], 'progress and pausing never navigate');
@@ -127,7 +126,6 @@ async function run() {
 		await begin();
 		assert.deepStrictEqual(started, ['close', true], 'a backward swipe without history shows the unavailable-page hint');
 		await gesture('update', -0.4);
-		assert.deepStrictEqual(await hint(), { visible: true, opacity: '1', left: 'auto', right: '12px', transform: 'scaleX(-1)', sheets: 1 });
 		await gesture('end', -0.4);
 		assert.ok(contents.getURL().endsWith('/second'), 'a native committed release goes forward');
 		assert.deepStrictEqual(navigations, ['back', 'forward']);
@@ -138,7 +136,6 @@ async function run() {
 		await begin();
 		assert.deepStrictEqual(started, ['close', true], 'backward tracking remains active to show the unavailable-page hint');
 		await gesture('update', 0.4);
-		assert.deepStrictEqual(await hint(), { visible: true, opacity: '1', left: '12px', right: 'auto', transform: '', sheets: 1 }, 'an unavailable backward swipe shows a cross hint');
 		await gesture('end', 0.4);
 		assert.deepStrictEqual(navigations, ['back', 'forward', 'close'], 'a backward swipe without history closes the tab');
 

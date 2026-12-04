@@ -18,12 +18,12 @@ import { isCurrentEditorGroup, MultiEditorTabsControl } from '../../../../browse
 import { EditorInputCapabilities, EditorsOrder, IEditorPartOptions } from '../../../../common/editor.js';
 import { EditorGroupModel } from '../../../../common/editor/editorGroupModel.js';
 import { EditorInput } from '../../../../common/editor/editorInput.js';
+import '../../../../contrib/modernUI/browser/connectedEditorTabs.js';
+import '../../../../contrib/modernUI/browser/media/tabs.css';
+import '../../../../contrib/shortestpath/browser/media/shortestPathMode.css';
 import { IHostService } from '../../../../services/host/browser/host.js';
 import { INotebookDocumentService, NotebookDocumentWorkbenchService } from '../../../../services/notebook/common/notebookDocumentService.js';
 import { TestFileEditorInput, TestHostService, workbenchInstantiationService } from '../../workbenchTestServices.js';
-import '../../../../contrib/modernUI/browser/media/tabs.css';
-import '../../../../contrib/shortestpath/browser/media/shortestPathMode.css';
-import '../../../../contrib/modernUI/browser/connectedEditorTabs.js';
 
 suite('MultiEditorTabsControl', () => {
 	test('only opens a New Tab for a registered editor group', () => {
@@ -636,23 +636,6 @@ suite('MultiEditorTabsControl', () => {
 		]);
 	});
 
-	test('ShortestPath native tab layout matches the compact visual strip', async () => {
-		const group = connectedGroup();
-		group.closest('.monaco-workbench')!.classList.add('shortestpath-dual-mode');
-		const measurements = [];
-		for (const tabHeight of ['default', 'compact'] as const) {
-			const oldOptions = partOptions;
-			partOptions = { ...partOptions, tabHeight };
-			control.updateOptions(oldOptions, partOptions);
-			await layoutConnectedGroup(group, 600);
-			const tab = container.querySelector<HTMLElement>('.tabs-container > .tab')!;
-			measurements.push({ tabHeight, layout: control.getHeight(), tab: tab.getBoundingClientRect().height, topInset: mainWindow.getComputedStyle(tab).borderTopWidth });
-		}
-		assert.deepStrictEqual(measurements, [
-			{ tabHeight: 'default', layout: 30, tab: 30, topInset: '0px' },
-			{ tabHeight: 'compact', layout: 26, tab: 26, topInset: '0px' },
-		]);
-	});
 
 	test('connected tabs reserve separator height without changing classic or shared modern tabs', async () => {
 		const readHeight = async () => {

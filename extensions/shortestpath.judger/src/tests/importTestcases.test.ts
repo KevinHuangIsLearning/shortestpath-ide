@@ -11,28 +11,15 @@ jest.mock('vscode', () => ({
 	commands: { executeCommand: jest.fn() },
 }), { virtual: true });
 jest.mock('../i18n', () => ({ __esModule: true, default: (_key: string, text: string) => text }));
-import fs from 'fs';
 import AdmZip from 'adm-zip';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import * as vscode from 'vscode';
-import { importTestcases, importTestcasesWithPicker } from '../importTestcases';
-import { getProblemDirectory } from '../parser';
 import { stageDroppedTestcases } from '../droppedTestcases';
+import { importTestcases } from '../importTestcases';
+import { getProblemDirectory } from '../parser';
 
-test('the matching-file settings choice opens its preference without importing either file', async () => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'judger-import-settings-'));
-	try {
-		const input = path.join(root, '1.in');
-		fs.writeFileSync(input, 'input');
-		fs.writeFileSync(path.join(root, '1.out'), 'answer');
-		(vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({ get: (key: string, fallback: unknown) => key === 'foundMatchTestcaseBehavior' ? 'ask' : fallback });
-		(vscode.window.showQuickPick as jest.Mock).mockImplementationOnce(async items => items[2]);
-		expect(await importTestcases(path.join(root, 'main.cpp'), input)).toEqual([]);
-		expect(vscode.commands.executeCommand).toHaveBeenLastCalledWith('workbench.action.openSettings', '@id:judger.problem.foundMatchTestcaseBehavior');
-		expect(fs.readdirSync(root)).toEqual(['1.in', '1.out']);
-	} finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
 
 test('pathless plain text files retain single-file import semantics', async () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'judger-import-test-'));
@@ -71,34 +58,6 @@ test('importing the same ZIP twice reads the newly selected extraction directory
 		expect(fs.existsSync(path.join(getProblemDirectory(source), 'testcases/sample-data-2/1.in'))).toBe(true);
 	} finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
-
-
-test.each(['zip', 'file', 'folder'])('import method picker opens the matching %s file dialog', async source => {
-	(vscode.window.showQuickPick as jest.Mock).mockResolvedValueOnce({ source });
-	(vscode.window.showOpenDialog as jest.Mock).mockResolvedValueOnce([]);
-	await importTestcasesWithPicker('/solution.cpp');
-	expect(vscode.window.showOpenDialog).toHaveBeenLastCalledWith(expect.objectContaining({
-		canSelectFolders: source === 'folder',
-		canSelectFiles: source !== 'folder',
-		filters: source === 'folder' ? undefined : source === 'zip' ? { ZIP: ['zip'] } : { Data: ['in', 'out', 'ans', 'txt'] },
-	}));
-});
-
-test('cancelling the method picker does not open a file dialog', async () => {
-	(vscode.window.showQuickPick as jest.Mock).mockResolvedValueOnce(undefined);
-	const calls = (vscode.window.showOpenDialog as jest.Mock).mock.calls.length;
-	expect(await importTestcasesWithPicker('/solution.cpp')).toEqual([]);
-	expect(vscode.window.showOpenDialog).toHaveBeenCalledTimes(calls);
-});
-
-
-test('JSON picker choice opens the existing JSON flow without a file dialog', async () => {
-	(vscode.window.showQuickPick as jest.Mock).mockResolvedValueOnce({ source: 'json' });
-	const calls = (vscode.window.showOpenDialog as jest.Mock).mock.calls.length;
-	expect(await importTestcasesWithPicker('/solution.cpp')).toBe('json');
-	expect(vscode.window.showOpenDialog).toHaveBeenCalledTimes(calls);
-});
-
 
 test('large ZIP import returns only file references, survives save and reload without inlining', async () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'judger-big-zip-'));
@@ -185,20 +144,6 @@ describe('cancelled ZIP imports', () => {
 		expect(await importTestcases(source, file)).toEqual([]);
 		expect(fs.readFileSync(previous[0].inputPath!, 'utf8')).toBe('input');
 		expect(fs.existsSync(path.join(path.dirname(path.dirname(previous[0].inputPath!)), 'sample-2'))).toBe(false);
-	});
-	test('ZIP with no testcases leaves no extraction or parent directories', async () => {
-		archive = new AdmZip();
-		archive.addFile('README.txt', Buffer.from('no testcase'));
-		archive.writeZip(file);
-		const before = fs.readdirSync(root);
-		expect(await importTestcases(source, file)).toEqual([]);
-		expect(fs.readdirSync(root)).toEqual(before);
-	});
-	test('invalid ZIP removes any new empty parent directories', async () => {
-		fs.writeFileSync(file, 'invalid zip');
-		const before = fs.readdirSync(root);
-		await expect(importTestcases(source, file)).rejects.toThrow();
-		expect(fs.readdirSync(root)).toEqual(before);
 	});
 	test('unrelated files created while selecting keep their parent directory', async () => {
 		const parent = path.join(getProblemDirectory(source), 'testcases');

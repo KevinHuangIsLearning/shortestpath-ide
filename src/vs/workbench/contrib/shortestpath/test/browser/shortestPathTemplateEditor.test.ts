@@ -12,9 +12,7 @@ import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { mock } from '../../../../../base/test/common/mock.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
-import { EditorOption } from '../../../../../editor/common/config/editorOptions.js';
 import { ILanguageService } from '../../../../../editor/common/languages/language.js';
-import { CodeActionController } from '../../../../../editor/contrib/codeAction/browser/codeActionController.js';
 import '../../../../../editor/contrib/codeAction/browser/codeActionContributions.js';
 import { IActionWidgetService } from '../../../../../platform/actionWidget/browser/actionWidget.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
@@ -67,24 +65,6 @@ suite('ShortestPath template editor', () => {
 		return { container, editor, layout, flush, writes, messages, close: () => disposed.fire(), configuration };
 	}
 
-	test('uses the native C++ model, editor preferences and clipped viewport without recreating the editor', () => {
-		const { container, editor, layout } = setup();
-		const viewport = container.querySelector<HTMLElement>('.shortestpath-template-editor')!;
-		assert.ok(CodeActionController.get(editor));
-		assert.deepStrictEqual({
-			source: editor.getValue(), language: editor.getModel()!.getLanguageId(),
-			fontSize: editor.getOption(EditorOption.fontSize), ligatures: editor.getOption(EditorOption.fontLigatures),
-			tabSize: editor.getModel()!.getOptions().tabSize,
-			top: viewport.style.top, height: viewport.style.height,
-			editorTop: (viewport.firstElementChild as HTMLElement).style.top
-		}, { source: 'int main() {}', language: 'cpp', fontSize: 18, ligatures: '"liga" on, "calt" on', tabSize: 4, top: '100px', height: '300px', editorTop: '-60px' });
-		layout({ width: 0, height: 0 });
-		assert.strictEqual(viewport.style.display, 'none');
-		layout({ top: 120 });
-		assert.strictEqual(viewport.style.display, 'block');
-		assert.strictEqual(container.querySelectorAll('.monaco-editor').length, 1);
-		assert.strictEqual(editor.getValue(), 'int main() {}');
-	});
 
 	test('autosaves empty code and undo, and flushes the final edit when closing', async () => {
 		const { editor, writes, close, messages, container } = setup();

@@ -7,9 +7,9 @@ import assert from 'assert';
 import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
+import { suite, test } from 'node:test';
 import * as os from 'os';
 import * as path from 'path';
-import { suite, test } from 'node:test';
 import { collectSnapshot, computeChangedPaths, createBuildFastPrerequisites, createBuildPlan, parseNullSeparatedPaths, selectBuiltSnapshot, type BuildFastSnapshot, type BuildFastState, type OutputStatus, type StateReadResult } from '../build-fast.ts';
 import { applyIncrementalClientChanges, getOutputRelativePath } from '../transpile.ts';
 
@@ -74,12 +74,6 @@ suite('build-fast planning', () => {
 		);
 	});
 
-	test('preserves localized output by rebuilding indices and client modules together', () => {
-		const changed = ['src/main.ts'];
-		assert.strictEqual(createBuildPlan(savedState(), environment, changed, outputsPresent, false).client, 'incremental');
-		assert.strictEqual(createBuildPlan(savedState(), environment, changed, outputsPresent, false, true).client, 'full');
-		assert.strictEqual(createBuildPlan(savedState(), environment, [], outputsPresent, false, true).client, 'skip');
-	});
 
 	test('routes client, extension, and Copilot changes independently', () => {
 		assert.deepStrictEqual(

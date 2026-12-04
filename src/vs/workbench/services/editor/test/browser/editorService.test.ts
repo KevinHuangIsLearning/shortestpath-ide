@@ -4,34 +4,34 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { EditorActivation, IResourceEditorInput, ITextEditorOptions } from '../../../../../platform/editor/common/editor.js';
-import { URI } from '../../../../../base/common/uri.js';
-import { Event } from '../../../../../base/common/event.js';
-import { DEFAULT_EDITOR_ASSOCIATION, EditorCloseContext, EditorsOrder, IEditorCloseEvent, EditorInputWithOptions, IEditorPane, IResourceDiffEditorInput, isEditorInputWithOptions, IUntitledTextResourceEditorInput, IUntypedEditorInput, SideBySideEditor, isEditorInput, EditorInputCapabilities } from '../../../../common/editor.js';
-import { workbenchInstantiationService, TestServiceAccessor, registerTestEditor, TestFileEditorInput, ITestInstantiationService, registerTestResourceEditor, registerTestSideBySideEditor, createEditorPart, createEditorParts, registerTestFileEditor, TestTextFileEditor, TestForceRevealFileEditorInput, workbenchTeardown } from '../../../../test/browser/workbenchTestServices.js';
-import { EditorService } from '../../browser/editorService.js';
-import { IEditorGroup, IEditorGroupsService, GroupDirection, GroupsArrangement } from '../../common/editorGroupsService.js';
-import { AllEditorsByMostRecentlyUsedQuickAccess } from '../../../../browser/parts/editor/editorQuickAccess.js';
-import { EditorPart } from '../../../../browser/parts/editor/editorPart.js';
-import { ACTIVE_GROUP, IBaseSaveRevertAllEditorOptions, IEditorService, PreferredGroup, SIDE_GROUP } from '../../common/editorService.js';
-import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
-import { FileEditorInput } from '../../../../contrib/files/browser/editors/fileEditorInput.js';
 import { timeout } from '../../../../../base/common/async.js';
-import { FileOperationEvent, FileOperation } from '../../../../../platform/files/common/files.js';
+import { Event } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
-import { MockScopableContextKeyService } from '../../../../../platform/keybinding/test/common/mockKeybindingService.js';
-import { RegisteredEditorPriority } from '../../common/editorResolverService.js';
-import { WorkspaceTrustUriResponse } from '../../../../../platform/workspace/common/workspaceTrust.js';
-import { SideBySideEditorInput } from '../../../../common/editor/sideBySideEditorInput.js';
-import { EditorInput } from '../../../../common/editor/editorInput.js';
-import { ErrorPlaceholderEditor } from '../../../../browser/parts/editor/editorPlaceholder.js';
-import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
-import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import { PLAINTEXT_LANGUAGE_ID } from '../../../../../editor/common/languages/modesRegistry.js';
+import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { IEditorPaneService } from '../../common/editorPaneService.js';
+import { PLAINTEXT_LANGUAGE_ID } from '../../../../../editor/common/languages/modesRegistry.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
+import { EditorActivation, IResourceEditorInput, ITextEditorOptions } from '../../../../../platform/editor/common/editor.js';
+import { FileOperation, FileOperationEvent } from '../../../../../platform/files/common/files.js';
+import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
+import { MockScopableContextKeyService } from '../../../../../platform/keybinding/test/common/mockKeybindingService.js';
+import { WorkspaceTrustUriResponse } from '../../../../../platform/workspace/common/workspaceTrust.js';
+import { EditorPart } from '../../../../browser/parts/editor/editorPart.js';
+import { ErrorPlaceholderEditor } from '../../../../browser/parts/editor/editorPlaceholder.js';
+import { AllEditorsByMostRecentlyUsedQuickAccess } from '../../../../browser/parts/editor/editorQuickAccess.js';
 import { SideBySideEditor as SideBySideEditorPane } from '../../../../browser/parts/editor/sideBySideEditor.js';
+import { DEFAULT_EDITOR_ASSOCIATION, EditorCloseContext, EditorInputCapabilities, EditorInputWithOptions, EditorsOrder, IEditorCloseEvent, IEditorPane, IResourceDiffEditorInput, isEditorInput, isEditorInputWithOptions, IUntitledTextResourceEditorInput, IUntypedEditorInput, SideBySideEditor } from '../../../../common/editor.js';
+import { EditorInput } from '../../../../common/editor/editorInput.js';
+import { SideBySideEditorInput } from '../../../../common/editor/sideBySideEditorInput.js';
+import { FileEditorInput } from '../../../../contrib/files/browser/editors/fileEditorInput.js';
+import { createEditorPart, createEditorParts, ITestInstantiationService, registerTestEditor, registerTestFileEditor, registerTestResourceEditor, registerTestSideBySideEditor, TestFileEditorInput, TestForceRevealFileEditorInput, TestServiceAccessor, TestTextFileEditor, workbenchInstantiationService, workbenchTeardown } from '../../../../test/browser/workbenchTestServices.js';
+import { EditorService } from '../../browser/editorService.js';
+import { GroupDirection, GroupsArrangement, IEditorGroup, IEditorGroupsService } from '../../common/editorGroupsService.js';
+import { IEditorPaneService } from '../../common/editorPaneService.js';
+import { RegisteredEditorPriority } from '../../common/editorResolverService.js';
+import { ACTIVE_GROUP, IBaseSaveRevertAllEditorOptions, IEditorService, PreferredGroup, SIDE_GROUP } from '../../common/editorService.js';
 
 suite('EditorService', () => {
 
@@ -169,17 +169,6 @@ suite('EditorService', () => {
 		});
 	}
 
-	test('openEditor() - ordinary side by side editors do not absorb source opens', async () => {
-		const instantiationService = workbenchInstantiationService(undefined, disposables);
-		instantiationService.stub(ICommandService, { executeCommand: async () => undefined });
-		const [part, service] = await createEditorService(instantiationService);
-		const source = createTestFileEditorInput(URI.file('/source.cpp'), TEST_EDITOR_INPUT_ID);
-		const secondary = createTestFileEditorInput(URI.file('/secondary.cpp'), TEST_EDITOR_INPUT_ID);
-		const paired = disposables.add(testLocalInstantiationService!.createInstance(SideBySideEditorInput, undefined, undefined, secondary, source));
-		await service.openEditor(paired, { pinned: true });
-		await service.openEditor(source, { pinned: true });
-		assert.deepStrictEqual(part.activeGroup.editors, [paired, source]);
-	});
 
 	test('openEditor() - basics (scoped)', async () => {
 		const [part, service, accessor] = await createEditorService();

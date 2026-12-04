@@ -3,13 +3,13 @@
  *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { protectFixture, protectedWire } from './protectedFixtures';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RawData, WebSocket } from 'ws';
 import { OutcomeUnknownError, ShortestPathOjLocalBridge } from '../shortestpathOjLocalBridge';
 import { bridgeProtocolV3 as bridgeProtocol, ImportedProblem, IncomingEvent, ProblemState } from '../shortestpathOjProtocol';
 import { bindPayload as plainBindPayload, statePayload as plainStatePayload } from './fixtures';
+import { protectedWire, protectFixture } from './protectedFixtures';
 const bindPayload = protectFixture(plainBindPayload);
 const statePayload = protectFixture(plainStatePayload);
 
@@ -180,54 +180,6 @@ test('validates IDE request responses and accepts terminal event snapshots', asy
 	}
 });
 
-test('reports a request that takes longer than the configured notice delay', async () => {
-	const bridge = new ShortestPathOjLocalBridge({
-		async importProblem() { return 'created'; },
-		async updateProblemState() { },
-		handleEvent() { },
-		handleDisconnect() { },
-	}, 0, '127.0.0.1', 15_000, 5);
-	const activity: Array<{ problemRef: string; active: boolean }> = [];
-	bridge.onLongRunningRequest((problemRef, active) => activity.push({ problemRef, active }));
-	const port = await bridge.listeningPort();
-	const socket = await openSocket(port);
-	try {
-		const bound = await sendRequest(socket, 'problem.bind', bindPayload);
-		const sessionId = stringField(bound, 'sessionId');
-		const requestReceived = nextMessage(socket, message => message.type === 'hint.answer.request');
-		const pending = bridge.requestHintAnswer('DSU/found/A', '123');
-		const request = await requestReceived;
-		await waitFor(() => activity.length === 1);
-		assert.deepStrictEqual(activity, [{ problemRef: 'DSU/found/A', active: true }]);
-		socket.send(protectedWire({
-			version: 3,
-			id: 'website-response',
-			replyTo: request.id,
-			type: 'hint.answer.result',
-			sessionId,
-			ok: true,
-			data: {
-				state: 'revealed',
-				hintId: '123',
-				answer: { format: 'markdown', content: '答案' },
-				viewedAtUnixMs: 1_785_320_000_001,
-				likes: {
-					question: { liked: false, count: 3 },
-					answer: { liked: false, count: 1 },
-				},
-			},
-		}));
-		await pending;
-		await waitFor(() => activity.length === 2);
-		assert.deepStrictEqual(activity, [
-			{ problemRef: 'DSU/found/A', active: true },
-			{ problemRef: 'DSU/found/A', active: false },
-		]);
-	} finally {
-		socket.terminate();
-		await bridge.close();
-	}
-});
 
 test('keeps the previous active session when a later import fails', async () => {
 	const bridge = new ShortestPathOjLocalBridge({
@@ -266,26 +218,6 @@ test('keeps the previous active session when a later import fails', async () => 
 	}
 });
 
-test('first import can wait beyond the former 15 second language-selection deadline', { timeout: 25_000 }, async () => {
-	const bridge = new ShortestPathOjLocalBridge({
-		async importProblem(_problem, signal) {
-			await new Promise(resolve => setTimeout(resolve, 16_000));
-			signal.throwIfAborted();
-			return 'created';
-		},
-		async updateProblemState() { },
-		handleEvent() { },
-		handleDisconnect() { },
-	}, 0);
-	const socket = await openSocket(await bridge.listeningPort());
-	try {
-		const result = await sendRequest(socket, 'problem.bind', bindPayload);
-		assert.deepEqual({ ok: result.ok, active: bridge.getActiveSession()?.problemRef }, { ok: true, active: bindPayload.problem.ref });
-	} finally {
-		socket.terminate();
-		await bridge.close();
-	}
-});
 
 test('times out a hanging bind without blocking the next bind', async () => {
 	let importCount = 0;

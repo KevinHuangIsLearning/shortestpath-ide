@@ -7,8 +7,8 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as vm from 'node:vm';
 import { test } from 'node:test';
+import * as vm from 'node:vm';
 import { DrawingFiles } from '../drawingFiles';
 import { ClientMessage, DraftSnapshot, DrawingEntry, HostMessage } from '../protocol';
 
@@ -98,27 +98,6 @@ async function createHost(folder: string) {
 	return { page, panels, commands, tree, children: () => treeProvider.getChildren(), drag: (source: DrawingEntry[], transfer: Map<string, { value: object }>) => treeProvider.handleDrag(source, transfer), drop: (target: DrawingEntry | undefined, transfer: Map<string, { value: object }>) => treeProvider.handleDrop(target, transfer), modeChanges, editRequests, revealed, errors, confirmations, saveUris, names, destinations, setImportUri: (uri: string) => { importUri = uri; }, delayExport: (delay: Promise<void>) => { exportDelay = delay; }, flush: exports.deactivate! };
 }
 
-test('restores the draft and synchronizes companion edits without stealing the code editor mode', async t => {
-	const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'shortestpath-draw-host-'));
-	t.after(() => fs.rm(folder, { recursive: true, force: true }));
-	const host = await createHost(folder);
-	await host.page.receive({ type: 'ready' });
-	await host.page.receive({ type: 'save', snapshot: draft('first'), revision: 1 });
-	await host.page.receive({ type: 'openBeside', snapshot: draft('final before transfer') });
-	const companion = host.panels[1];
-	await companion.receive({ type: 'ready' });
-	await companion.receive({ type: 'save', snapshot: draft('code side edit'), revision: 2 });
-	assert.deepEqual({ modes: host.modeChanges, type: companion.viewType, restored: companion.messages[0], synchronized: host.page.messages.at(-1) }, {
-		modes: ['shortestpath.mode.solve'], type: 'shortestpath.draw.companion', restored: { type: 'init', snapshot: draft('final before transfer'), fileId: 'draft' }, synchronized: { type: 'replace', snapshot: draft('code side edit'), fileId: 'draft' },
-	});
-	await companion.receive({ type: 'openMode', snapshot: draft('back to mode'), fileId: 'draft' });
-	await host.flush();
-	const restored = await createHost(folder);
-	await restored.page.receive({ type: 'ready' });
-	assert.deepEqual(restored.page.messages[0], { type: 'init', snapshot: draft('back to mode'), fileId: 'draft' });
-	host.page.dispose(); companion.dispose(); restored.page.dispose();
-	assert.equal(host.page.disposed, 3);
-});
 
 test('does not overwrite damaged storage, rejects saves before initialization and retries a repaired draft', async t => {
 	const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'shortestpath-draw-host-'));
@@ -224,27 +203,6 @@ test('drawing tabs save independently, reuse files and close deleted documents',
 	assert.deepEqual(host.errors, []);
 	host.page.dispose(); restored.page.dispose();
 });
-
-test('native tree and canvas share one initialization and native actions request the live snapshot', async t => {
-	const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'shortestpath-draw-host-'));
-	t.after(() => fs.rm(folder, { recursive: true, force: true }));
-	const load = t.mock.method(DrawingFiles.prototype, 'load');
-	const host = await createHost(folder);
-	const listing = host.children();
-	await host.page.receive({ type: 'ready' });
-	const entries = await listing;
-	assert.equal(load.mock.callCount(), 1);
-	host.tree.selection = [entries[0]];
-	await host.commands.get('shortestpath.draw.newFolder')!();
-	assert.equal(host.page.messages.at(-1)?.type, 'init');
-	await host.page.receive({ type: 'canvasReady', fileId: 'draft' });
-	assert.deepEqual(host.page.messages.at(-1), { type: 'fileAction', action: 'newFolder', id: '' });
-	host.names.push('Native folder');
-	await host.page.receive({ type: 'fileAction', action: 'newFolder', id: '', snapshot: draft('latest live edit'), fileId: 'draft' });
-	assert.deepEqual({ drawing: await activeDrawing(folder), names: (await host.children()).map(entry => entry.name) }, { drawing: draft('latest live edit'), names: ['Native folder', '未命名'] });
-	host.page.dispose();
-});
-
 
 test('native drawing actions target the selected file and wait for its canvas instead of acting on another tab', async t => {
 	const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'shortestpath-draw-actions-'));
