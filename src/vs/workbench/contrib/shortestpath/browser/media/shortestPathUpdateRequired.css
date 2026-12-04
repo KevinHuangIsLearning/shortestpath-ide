@@ -24,7 +24,7 @@
 	padding: 24px;
 	border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder, transparent));
 	border-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
-	background: var(--vscode-editorWidget-background);
+	background: color-mix(in srgb, var(--vscode-editorWidget-background) 85%, var(--vscode-editor-background));
 	color: var(--vscode-editorWidget-foreground);
 	box-shadow: 0 12px 36px var(--vscode-widget-shadow);
 	outline: none;
@@ -186,7 +186,7 @@
 	overflow: auto;
 	padding: var(--vscode-spacing-size200, 20px);
 	border: var(--vscode-strokeThickness, 1px) solid var(--vscode-widget-border, transparent);
-	background: var(--vscode-editorWidget-background);
+	background: color-mix(in srgb, var(--vscode-editorWidget-background) 85%, var(--vscode-editor-background));
 	box-shadow: 0 4px 16px var(--vscode-widget-shadow);
 	text-align: left;
 }

@@ -1578,16 +1578,7 @@ export class EditorGroupView extends Themable implements IEditorGroupView {
 			return false;
 		}
 
-		// Check for confirmation and veto
-		const veto = await this.handleCloseConfirmation([editor]);
-		if (veto) {
-			return false;
-		}
-
-		// Do close
-		this.doCloseEditor(editor, options?.preserveFocus, internalOptions);
-
-		return true;
+		return this.withCloseConfirmation([editor], () => this.doCloseEditor(editor, options?.preserveFocus, internalOptions));
 	}
 
 	private doCloseEditor(editor: EditorInput, preserveFocus = (this.groupsView.activeGroup !== this), internalOptions?: IInternalEditorCloseOptions): void {
@@ -1712,6 +1703,28 @@ export class EditorGroupView extends Themable implements IEditorGroupView {
 
 		// Update model
 		this.model.closeEditor(editor, internalOptions?.context);
+	}
+
+	private async withCloseConfirmation(editors: readonly EditorInput[], close: () => void): Promise<boolean> {
+		const preparations = new DisposableStore();
+		try {
+			for (const editor of editors) {
+				if (editor.prepareClose) {
+					const preparation = await editor.prepareClose(this.id);
+					if (!preparation) {
+						return false;
+					}
+					preparations.add(preparation);
+				}
+			}
+			if (await this.handleCloseConfirmation([...editors])) {
+				return false;
+			}
+			close();
+			return true;
+		} finally {
+			preparations.dispose();
+		}
 	}
 
 	private async handleCloseConfirmation(editors: EditorInput[]): Promise<boolean /* veto */> {
@@ -1918,16 +1931,7 @@ export class EditorGroupView extends Themable implements IEditorGroupView {
 			return true;
 		}
 
-		// Check for confirmation and veto
-		const veto = await this.handleCloseConfirmation(editors.slice(0));
-		if (veto) {
-			return false;
-		}
-
-		// Do close
-		this.doCloseEditors(editors, options);
-
-		return true;
+		return this.withCloseConfirmation(editors, () => this.doCloseEditors(editors, options));
 	}
 
 	private doGetEditorsToClose(args: EditorInput[] | ICloseEditorsFilter): EditorInput[] {
@@ -2014,20 +2018,16 @@ export class EditorGroupView extends Themable implements IEditorGroupView {
 			return true;
 		}
 
-		return this.handleCloseConfirmation(editors).then(veto => {
-			if (veto) {
-				return false;
-			}
-
-			this.doCloseAllEditors(options);
-			return true;
-		});
+		return this.withCloseConfirmation(editors, () => this.doCloseAllEditors(options, editors));
 	}
 
-	private doCloseAllEditors(options?: ICloseAllEditorsOptions): void {
+	private doCloseAllEditors(options?: ICloseAllEditorsOptions, confirmedEditors?: readonly EditorInput[]): void {
 		let editors = this.model.getEditors(EditorsOrder.SEQUENTIAL, options).filter(editor => options?.force || !editor.hasCapability(EditorInputCapabilities.CannotClose));
 		if (options?.excludeConfirming) {
-			editors = editors.filter(editor => !this.shouldConfirmClose(editor));
+			editors = editors.filter(editor => !editor.prepareClose && !this.shouldConfirmClose(editor));
+		} else if (confirmedEditors) {
+			const confirmed = new Set(confirmedEditors);
+			editors = editors.filter(editor => confirmed.has(editor));
 		}
 
 		// Close all inactive editors first

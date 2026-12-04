@@ -77,7 +77,7 @@ export function buildDashboard(records: DashboardRecord[], year?: number, filter
 		const id = dashboardIdentity(record);
 		const problem: DashboardProblem = {
 			id, name: record.name, url: record.originalUrl || record.url, srcPath: record.srcPath, group: record.group, sourceAvailable: record.sourceAvailable,
-			recordId: record.recordId, recordFingerprint: record.recordFingerprint, createdAtUnixMs: created, timeCapped: capped, manuallyMarked: record.dashboardTimeCapped === true, creationActivity, clockRunning: server && !marked ? record.serverRunning === true : created !== undefined || record.timeStartedAtUnixMs !== undefined,
+			recordId: record.recordId, recordFingerprint: record.recordFingerprint, createdAtUnixMs: created, timeCapped: capped, manuallyMarked: record.dashboardTimeCapped === true, creationActivity, clockRunning: server && !marked ? record.serverRunning === true : record.timePausedAtUnixMs === undefined && (created !== undefined || record.timeStartedAtUnixMs !== undefined),
 			source: record.local ? 'local' : dashboardDomain(record.originalUrl || record.url) || 'unknown',
 			importedFrom: record.importedFrom || dashboardDomain(record.importedUrl || '') || (dashboardDomain(record.url) === 'vjudge.net' ? 'vjudge.net' : 'unknown'),
 			status: accepted ? 'accepted' : partial ? 'partial' : unmarked ? 'unmarked' : 'pending',

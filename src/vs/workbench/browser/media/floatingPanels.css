@@ -89,9 +89,23 @@
 	margin-bottom: var(--modern-ui-floating-card-outer-margin);
 }
 
-/* A bottom panel below the editor keeps the inter-card gap. */
+/* The bottom panel meets the editor edge without an extra gap. */
 .monaco-workbench.floating-panels.panel-position-bottom:not(.nopanel):not(.nomaineditorarea) .part.panel.bottom {
-	margin-top: var(--modern-ui-floating-card-margin);
+	margin-top: var(--modern-ui-floating-card-inner-margin);
+}
+
+/* Continue the solving editor surface through the panel, with gutters only at the window edges. */
+.monaco-workbench.shortestpath-dual-mode.floating-panels.panel-position-bottom:not(.nopanel):not(.nomaineditorarea) .part.panel.bottom {
+	border-width: 0 !important;
+	background-image: none !important;
+}
+
+.monaco-workbench.shortestpath-dual-mode.floating-panels.panel-position-bottom:not(.nopanel):not(.nomaineditorarea) .part.panel.bottom:not(.floating-part-outer-left) {
+	margin-left: var(--modern-ui-floating-card-inner-margin);
+}
+
+.monaco-workbench.shortestpath-dual-mode.floating-panels.panel-position-bottom:not(.nopanel):not(.nomaineditorarea) .part.panel.bottom > .composite.title {
+	border-top-width: 0;
 }
 
 .monaco-workbench.floating-panels .part.editor > .content {
@@ -567,6 +581,11 @@
 	transform: translateY(calc((var(--modern-ui-floating-card-margin) - var(--modern-ui-floating-card-inner-margin)) / 2 - (max(var(--vscode-sash-size), var(--modern-ui-floating-card-margin)) - var(--vscode-sash-size)) / 2));
 }
 
+.monaco-workbench.floating-panels.panel-position-bottom:not(.nopanel):not(.nomaineditorarea) .monaco-sash.horizontal:not(.part .monaco-sash) {
+	height: var(--vscode-sash-size);
+	transform: none;
+}
+
 /*
  * A vertical grid sash (between the editor and a side/auxiliary bar) spans the full
  * height of the content region, but the floating cards it divides are inset from the
@@ -618,6 +637,10 @@
 	left: var(--modern-ui-floating-card-margin);
 	right: var(--modern-ui-floating-card-inner-margin);
 	width: auto;
+}
+
+.monaco-workbench.shortestpath-dual-mode.floating-panels.panel-position-bottom:not(.nopanel):not(.nomaineditorarea):not(.floating-panel-outer-left) .monaco-sash.horizontal:not(.part .monaco-sash)::before {
+	left: var(--modern-ui-floating-card-inner-margin);
 }
 
 /* Panel owns the left cluster edge; match its outer gutter. */

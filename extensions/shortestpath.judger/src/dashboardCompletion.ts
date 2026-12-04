@@ -24,6 +24,7 @@ export function updateDashboardCompletion(problem: DashboardProblem, completion:
 	metadata.dashboardTimeCapped = true;
 	metadata.timeSpentMs = DASHBOARD_TIME_LIMIT_MS;
 	metadata.timeStartedAtUnixMs = now - DASHBOARD_TIME_LIMIT_MS;
+	delete metadata.timePausedAtUnixMs;
 	delete metadata.timeAcceptedAtUnixMs;
 	delete metadata.timePartialAcceptedAtUnixMs;
 	if (completion === 'accepted') { metadata.timeAcceptedAtUnixMs = now; }

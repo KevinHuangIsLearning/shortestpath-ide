@@ -13,7 +13,18 @@ export function initializeProblemTimer(problem: Problem, now = Date.now()): Prob
 export function elapsedProblemTime(problem: Problem, now = Date.now()): number {
 	if (problem.dashboardTimeCapped) { return 5 * 60 * 60 * 1000; }
 	if (problem.timeStartedAtUnixMs === undefined) { return Math.max(0, problem.timeSpentMs ?? 0); }
-	return Math.max(0, (problem.timeAcceptedAtUnixMs ?? problem.timePartialAcceptedAtUnixMs ?? now) - problem.timeStartedAtUnixMs);
+	return Math.max(0, (problem.timeAcceptedAtUnixMs ?? problem.timePartialAcceptedAtUnixMs ?? problem.timePausedAtUnixMs ?? now) - problem.timeStartedAtUnixMs);
+}
+
+/** Freeze elapsed time when its source tab closes; reopening resumes the clock. */
+export function pauseProblemTimer(problem: Problem, now = Date.now()): Problem {
+	if (problem.timePausedAtUnixMs !== undefined || problem.timeAcceptedAtUnixMs !== undefined || problem.timePartialAcceptedAtUnixMs !== undefined) { return problem; }
+	return { ...initializeProblemTimer(problem, now), timePausedAtUnixMs: now };
+}
+
+export function resumeProblemTimer(problem: Problem, now = Date.now()): Problem {
+	if (problem.timePausedAtUnixMs === undefined) { return problem; }
+	return { ...problem, timeStartedAtUnixMs: problem.timeStartedAtUnixMs! + Math.max(0, now - problem.timePausedAtUnixMs), timePausedAtUnixMs: undefined };
 }
 
 /** Completion freezes the clock. Switching status or cancelling preserves the frozen duration. */
@@ -22,10 +33,11 @@ export function setProblemCompletion(problem: Problem, completion: 'none' | 'par
 	if (completion === 'accepted' && initialized.timeAcceptedAtUnixMs !== undefined || completion === 'partial' && initialized.timePartialAcceptedAtUnixMs !== undefined && initialized.timeAcceptedAtUnixMs === undefined) {
 		return initialized;
 	}
-	const pausedAt = initialized.timeAcceptedAtUnixMs ?? initialized.timePartialAcceptedAtUnixMs;
+	const pausedAt = initialized.timeAcceptedAtUnixMs ?? initialized.timePartialAcceptedAtUnixMs ?? initialized.timePausedAtUnixMs;
 	return {
 		...initialized,
 		timeStartedAtUnixMs: initialized.timeStartedAtUnixMs! + (pausedAt === undefined ? 0 : Math.max(0, now - pausedAt)),
+		timePausedAtUnixMs: undefined,
 		timeAcceptedAtUnixMs: completion === 'accepted' ? now : undefined,
 		timePartialAcceptedAtUnixMs: completion === 'partial' ? now : undefined,
 	};

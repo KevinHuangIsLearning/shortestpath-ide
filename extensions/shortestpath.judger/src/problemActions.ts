@@ -21,7 +21,7 @@ export async function copyProblem(problem: Problem, target: string): Promise<Pro
     try {
         await fs.promises.copyFile(problem.srcPath, target, fs.constants.COPYFILE_EXCL);
         sourceCreated = true;
-        const copied = { ...problem, srcPath: target, timeSpentMs: 0, timeStartedAtUnixMs: undefined, timeAcceptedAtUnixMs: undefined, name: path.parse(target).name, tests: problem.tests.map(test => ({ ...test })) };
+        const copied = { ...problem, srcPath: target, timeSpentMs: 0, timeStartedAtUnixMs: undefined, timePausedAtUnixMs: undefined, timeAcceptedAtUnixMs: undefined, name: path.parse(target).name, tests: problem.tests.map(test => ({ ...test })) };
         for (const test of copied.tests) {
             for (const field of ['inputPath', 'outputPath'] as const) {
                 if (!test[field]) { continue; }

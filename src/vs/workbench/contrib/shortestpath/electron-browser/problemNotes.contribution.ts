@@ -10,10 +10,13 @@ import { Codicon } from '../../../../base/common/codicons.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
+import { URI } from '../../../../base/common/uri.js';
 import { isEqual } from '../../../../base/common/resources.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { FileOperation, IFileService } from '../../../../platform/files/common/files.js';
+import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
@@ -21,27 +24,61 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
 import { IWebviewWorkbenchService } from '../../webviewPanel/browser/webviewWorkbenchService.js';
 
+interface NotesEntry {
+	readonly input: WebviewInput;
+	readonly store: DisposableStore;
+	resource: URI;
+	source?: EditorInput;
+	width: number;
+	height: number;
+	maximized: boolean;
+	layout?: () => void;
+}
+
 /** Hosts one note overlay per source tab without replacing the source editor. */
 class ProblemNotesContribution extends Disposable {
 	static readonly ID = 'shortestpath.problemNotes';
 	private readonly changed = this._register(new Emitter<void>());
-	private readonly entries = new Map<EditorInput, { input: WebviewInput; store: DisposableStore; width: number; height: number; maximized: boolean; layout?: () => void }>();
+	private readonly entries = new Map<string, NotesEntry>();
 	private readonly surface = this._register(new DisposableStore());
 	private current?: EditorInput;
+	private claimed?: WebviewInput;
 	private anchor?: HTMLElement;
 	private host?: HTMLElement;
 	private root?: HTMLElement;
 	private readonly buttonPositions = new WeakMap<EditorInput, { left: number; top: number }>();
 
+	private key(resource: URI): string {
+		return this.uriIdentity.extUri.getComparisonKey(resource);
+	}
+
+	private entry(input: EditorInput | undefined): NotesEntry | undefined {
+		return input?.resource && this.entries.get(this.key(input.resource));
+	}
+
+	private bindSource(entry: NotesEntry, source: EditorInput): void {
+		if (entry.source === source) { return; }
+		entry.source = source;
+		const listener = source.onWillDispose(() => {
+			entry.store.delete(listener);
+			if (entry.source !== source) { return; }
+			const replacement = this.editors.editors.find(editor => editor !== source && !editor.isDisposed() && this.entry(editor) === entry);
+			if (replacement) { this.bindSource(entry, replacement); }
+			else { entry.input.dispose(); }
+		});
+		entry.store.add(listener);
+	}
+
 	private close(input: EditorInput): void {
-		const entry = this.entries.get(input);
+		const entry = this.entry(input);
 		if (!entry) { return; }
-		this.entries.delete(input);
+		this.entries.delete(this.key(entry.resource));
 		entry.store.dispose();
 		// Remove the visible surface before disposing the webview and notifying its owner.
 		this.surface.clear();
 		this.anchor = undefined;
 		try {
+			if (this.claimed === entry.input) { this.claimed = undefined; }
 			entry.input.webview.release(this);
 			entry.input.dispose();
 		} finally {
@@ -54,10 +91,12 @@ class ProblemNotesContribution extends Disposable {
 		@ICommandService private readonly commands: ICommandService,
 		@IWebviewWorkbenchService webviews: IWebviewWorkbenchService,
 		@ICodeEditorService private readonly codeEditors: ICodeEditorService,
+		@IFileService fileService: IFileService,
+		@IUriIdentityService private readonly uriIdentity: IUriIdentityService,
 	) {
 		super();
 		this._register(CommandsRegistry.registerCommand('shortestpath.problemNotes.toggleMaximize', (_accessor, sourcePath: string) => {
-			const entry = [...this.entries].find(([source]) => source.resource?.fsPath === sourcePath)?.[1];
+			const entry = this.entries.get(this.key(URI.file(sourcePath)));
 			if (!entry) { return false; }
 			entry.maximized = !entry.maximized;
 			entry.layout?.();
@@ -74,25 +113,49 @@ class ProblemNotesContribution extends Disposable {
 		});
 		this._register(webviews.registerOpenHandler({
 			onDidChange: this.changed.event,
-			getActiveWebview: () => this.current ? this.entries.get(this.current)?.input : undefined,
+			getActiveWebview: () => this.entry(this.current)?.input,
 			getViewState: input => {
-				const entry = [...this.entries].find(([, value]) => value.input === input);
-				return entry ? { visible: entry[0] === this.current && !!this.anchor, active: entry[0] === this.current && !!this.anchor } : undefined;
+				const entry = [...this.entries.values()].find(value => value.input === input);
+				if (!entry) { return undefined; }
+				const visible = entry === this.entry(this.current) && !!this.anchor;
+				return { visible, active: visible };
 			},
 			shouldOpenEditor: input => {
 				if (input.webview.providedViewType !== 'shortestpath.problemNotes') { return true; }
 				const source = this.editors.activeEditor;
 				if (!source?.resource || source.resource.scheme !== 'file') { input.dispose(); return false; }
-				this.entries.get(source)?.input.dispose();
+				this.entry(source)?.input.dispose();
 				const store = new DisposableStore();
-				this.entries.set(source, { input, store, width: 540, height: 480, maximized: false });
-				store.add(input.onWillDispose(() => { this.entries.delete(source); store.dispose(); this.refresh(true); }));
-				store.add(source.onWillDispose(() => input.dispose()));
+				const entry: NotesEntry = { input, store, resource: source.resource, width: 540, height: 480, maximized: false };
+				this.entries.set(this.key(entry.resource), entry);
+				store.add(input.onWillDispose(() => { this.entries.delete(this.key(entry.resource)); store.dispose(); this.refresh(true); }));
+				this.bindSource(entry, source);
 				this.refresh(true);
 				return false;
 			}
 		}));
+		this._register(fileService.onDidRunOperation(event => {
+			if (!event.isOperation(FileOperation.MOVE)) { return; }
+			const extUri = this.uriIdentity.extUri;
+			for (const [key, entry] of [...this.entries]) {
+				if (!extUri.isEqualOrParent(entry.resource, event.resource)) { continue; }
+				const relative = extUri.relativePath(event.resource, entry.resource);
+				const resource = relative ? extUri.joinPath(event.target.resource, relative) : event.target.resource;
+				const targetKey = this.key(resource);
+				if (targetKey !== key && this.entries.has(targetKey)) { entry.input.dispose(); continue; }
+				this.entries.delete(key);
+				entry.source = undefined;
+				entry.resource = resource;
+				this.entries.set(targetKey, entry);
+			}
+		}));
 		this._register(editors.onDidActiveEditorChange(() => this.refresh()));
+		this._register(editors.onDidCloseEditor(({ editor }) => {
+			const entry = this.entry(editor);
+			if (entry && !entry.source && !editors.editors.some(open => open !== editor && this.entry(open) === entry)) {
+				entry.input.dispose();
+			}
+		}));
 		this.refresh();
 	}
 
@@ -102,8 +165,8 @@ class ProblemNotesContribution extends Disposable {
 		const container = pane instanceof EditorPane ? pane.getContainer() : undefined;
 		// Active-webview updates must not replace live buttons between press and release.
 		if (!force && input === this.current && container === this.host && this.root?.isConnected) { return; }
-		const previous = this.current && this.entries.get(this.current)?.input;
-		previous?.webview.release(this);
+		this.claimed?.webview.release(this);
+		this.claimed = undefined;
 		this.surface.clear();
 		this.anchor = undefined;
 		this.current = input;
@@ -131,7 +194,7 @@ class ProblemNotesContribution extends Disposable {
 		const layout = () => {
 			const hostBounds = container.getBoundingClientRect();
 			const codeBounds = codeNode.getBoundingClientRect();
-			const maximized = this.entries.get(input)?.maximized;
+			const maximized = this.entry(input)?.maximized;
 			root.style.left = `${maximized ? 0 : codeBounds.left - hostBounds.left}px`;
 			root.style.top = `${maximized ? 0 : codeBounds.top - hostBounds.top}px`;
 			root.style.width = `${maximized ? container.clientWidth : codeBounds.width}px`;
@@ -184,12 +247,13 @@ class ProblemNotesContribution extends Disposable {
 			event.preventDefault();
 			event.stopPropagation();
 			if (Date.now() < ignoreClickUntil) { return; }
-			const entry = this.entries.get(input);
+			const entry = this.entry(input);
 			if (entry) { this.close(input); }
 			else { void this.commands.executeCommand('judger.openProblemNotes', input.resource!.fsPath); }
 		}));
-		const entry = this.entries.get(input);
+		const entry = this.entry(input);
 		if (entry) {
+			this.bindSource(entry, input);
 			const frame = append(root, $('.shortestpath-notes-frame'));
 			const layoutPanel = () => {
 				layout();
@@ -203,6 +267,7 @@ class ProblemNotesContribution extends Disposable {
 			layoutPanel();
 			this.anchor = append(frame, $('.shortestpath-notes-webview'));
 			entry.input.claim(this, mainWindow, undefined);
+			this.claimed = entry.input;
 			entry.input.webview.setAnchorElement(this.anchor);
 			const anchor = this.anchor;
 			const observer = new mainWindow.ResizeObserver(() => entry.input.webview.setAnchorElement(anchor));

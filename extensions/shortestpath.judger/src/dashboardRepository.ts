@@ -52,7 +52,7 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 				const stored = JSON.parse(contents);
 				const versioned = path.basename(manifest) === 'problem.json';
 				const metadata = versioned ? stored?.problem : stored;
-				if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || !Object.keys(metadata).some(key => ['name', 'url', 'srcPath', 'workspaceRelativeSourcePath', 'timeAcceptedAtUnixMs', 'timePartialAcceptedAtUnixMs', 'timeSpentMs', 'timeStartedAtUnixMs', 'local', 'group', 'importedFrom', 'importedUrl', 'tests'].includes(key))) { throw new Error('Invalid metadata'); }
+				if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || !Object.keys(metadata).some(key => ['name', 'url', 'srcPath', 'workspaceRelativeSourcePath', 'timeAcceptedAtUnixMs', 'timePartialAcceptedAtUnixMs', 'timePausedAtUnixMs', 'timeSpentMs', 'timeStartedAtUnixMs', 'local', 'group', 'importedFrom', 'importedUrl', 'tests'].includes(key))) { throw new Error('Invalid metadata'); }
 				const text = (key: string): string => typeof metadata[key] === 'string' ? metadata[key] : '';
 				// Shared custom storage must never assign another workspace's record to this root.
 				if (includeBackups && !dashboardContains(root, manifest) && path.isAbsolute(text('srcPath')) && !dashboardContains(root, text('srcPath'))) { continue; }
@@ -81,7 +81,7 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 					local: typeof metadata.local === 'boolean' ? metadata.local : undefined,
 					importedFrom: text('importedFrom') || undefined, importedUrl: text('importedUrl') || undefined,
 				};
-				for (const key of ['timeAcceptedAtUnixMs', 'timePartialAcceptedAtUnixMs', 'timeStartedAtUnixMs', 'timeSpentMs'] as const) {
+				for (const key of ['timeAcceptedAtUnixMs', 'timePartialAcceptedAtUnixMs', 'timePausedAtUnixMs', 'timeStartedAtUnixMs', 'timeSpentMs'] as const) {
 					const value = metadata[key];
 					if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && (key === 'timeSpentMs' || !Number.isNaN(new Date(value).getTime()))) { record[key] = value; }
 				}

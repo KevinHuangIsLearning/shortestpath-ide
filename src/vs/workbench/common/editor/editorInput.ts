@@ -93,6 +93,13 @@ export abstract class EditorInput extends AbstractEditorInput {
 	readonly closeHandler?: IEditorCloseHandler;
 
 	/**
+	 * Synchronize editor state before checking whether it can close, even when
+	 * its model is still clean. Returning false cancels the close. Otherwise,
+	 * release the returned pause when the close operation ends.
+	 */
+	readonly prepareClose?: (groupId: GroupIdentifier) => Promise<IDisposable | false>;
+
+	/**
 	 * Unique type identifier for this input. Every editor input of the
 	 * same class should share the same type identifier. The type identifier
 	 * is used for example for serialising/deserialising editor inputs

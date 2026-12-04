@@ -147,7 +147,7 @@ export const removeProblem = (srcPath: string): void => {
 
 export const getProblemDirectory = (srcPath: string): string => `${getProbSaveLocation(srcPath)}.judger`;
 
-export const saveProblem = (srcPath: string, problem: Problem, preserveRevision = false, updateCompletion = false): void => {
+export const saveProblem = (srcPath: string, problem: Problem, preserveRevision = false, updateCompletion = false, updateTimer = false): void => {
 	const location = getProbSaveLocation(srcPath);
 	const current = readStoredProblem(location);
 	// A delayed webview save must not undo AC or restart a persisted timer.
@@ -156,11 +156,12 @@ export const saveProblem = (srcPath: string, problem: Problem, preserveRevision 
 		...problem,
 		workspaceRelativeSourcePath: workspaceRoot ? path.relative(workspaceRoot, srcPath) : undefined,
 		storageRevision: preserveRevision ? current?.storageRevision : crypto.randomUUID(),
-		timeStartedAtUnixMs: updateCompletion ? problem.timeStartedAtUnixMs : current?.timeStartedAtUnixMs ?? problem.timeStartedAtUnixMs,
+		timeStartedAtUnixMs: updateCompletion || updateTimer ? problem.timeStartedAtUnixMs : current ? current.timeStartedAtUnixMs : problem.timeStartedAtUnixMs,
+		timePausedAtUnixMs: updateCompletion || updateTimer ? problem.timePausedAtUnixMs : current ? current.timePausedAtUnixMs : problem.timePausedAtUnixMs,
 		timeAcceptedAtUnixMs: updateCompletion ? problem.timeAcceptedAtUnixMs : current ? current.timeAcceptedAtUnixMs : problem.timeAcceptedAtUnixMs,
 		timePartialAcceptedAtUnixMs: updateCompletion ? problem.timePartialAcceptedAtUnixMs : current ? current.timePartialAcceptedAtUnixMs : problem.timePartialAcceptedAtUnixMs,
 	});
-	Object.assign(problem, { storageRevision: initialized.storageRevision, timeStartedAtUnixMs: initialized.timeStartedAtUnixMs, timeAcceptedAtUnixMs: initialized.timeAcceptedAtUnixMs, timePartialAcceptedAtUnixMs: initialized.timePartialAcceptedAtUnixMs });
+	Object.assign(problem, { storageRevision: initialized.storageRevision, timeStartedAtUnixMs: initialized.timeStartedAtUnixMs, timePausedAtUnixMs: initialized.timePausedAtUnixMs, timeAcceptedAtUnixMs: initialized.timeAcceptedAtUnixMs, timePartialAcceptedAtUnixMs: initialized.timePartialAcceptedAtUnixMs });
 	writeStoredProblem(location, initialized);
 };
 

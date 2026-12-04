@@ -289,7 +289,7 @@ export default function CaseView(props: {
 							>
 								{t(copied?.key === 'result' ? 'copiedToClipboard' : 'copy')}
 							</button>
-							{!props.case.testcase.outputPath && !result?.stdoutPath && <div
+							{!props.readonlyData && !props.case.testcase.outputPath && !result?.stdoutPath && <div
 								className="expectedoutput"
 								onClick={() => {
 									props.updateCase(id, input, resultText);
@@ -317,7 +317,7 @@ export default function CaseView(props: {
 							<div className="output-diff-lines">
 								{result.diff.lines.map((line, index) => <React.Fragment key={index}>
 									{line.expected !== null && <div className="output-diff-line diff-removed" aria-label={t('expectedOutputLabel')}>
-										// allow-any-unicode-next-line
+										{/* allow-any-unicode-next-line */}
 										<span className="output-diff-line-number">{line.lineNumber}</span><span className="output-diff-sign">−</span><pre>{line.expected}</pre>
 									</div>}
 									{line.received !== null && <div className="output-diff-line diff-added" aria-label={t('receivedOutputLabel')}>

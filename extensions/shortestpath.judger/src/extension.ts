@@ -16,6 +16,7 @@ import runTestCases from './runTestCases';
 import {
 	editorChanged,
 	editorClosed,
+	editorTabsChanged,
     refreshActiveJudgeTab,
     checkLaunchWebview,
 } from './webview/editorChange';
@@ -195,7 +196,10 @@ export async function activate(context: vscode.ExtensionContext) {
 	// use the tab model rather than visible editors to distinguish closing a
 	// source tab from merely moving focus to another editor.
 	context.subscriptions.push(
-		vscode.window.tabGroups.onDidChangeTabs(() => tabChangeScheduler.schedule(refreshActiveJudgeTab)),
+		vscode.window.tabGroups.onDidChangeTabs(event => {
+			editorTabsChanged(event.opened, event.closed);
+			tabChangeScheduler.schedule(refreshActiveJudgeTab);
+		}),
 	);
 
 	const activeEditorChangeScheduler = createLatestTaskScheduler(

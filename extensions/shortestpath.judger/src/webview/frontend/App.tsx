@@ -1062,6 +1062,7 @@ function Judge(props: {
 	};
 
 	const updateCase = (id: number, input: string, output: string) => {
+		if (cases.find(testCase => testCase.id === id)?.testcase.origin === 'sample') { return; }
 		const newCases: Case[] = cases.map((testCase) => {
 			if (testCase.id === id) {
 				return {

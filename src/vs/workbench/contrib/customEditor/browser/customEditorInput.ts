@@ -6,14 +6,16 @@
 import { getWindow } from '../../../../base/browser/dom.js';
 import { CodeWindow } from '../../../../base/browser/window.js';
 import { toAction } from '../../../../base/common/actions.js';
+import { promiseWithResolvers, raceTimeout } from '../../../../base/common/async.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { IMarkdownString } from '../../../../base/common/htmlContent.js';
-import { IReference } from '../../../../base/common/lifecycle.js';
+import { Disposable, IDisposable, IReference, RefCountedDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { basename } from '../../../../base/common/path.js';
 import { dirname, isEqual } from '../../../../base/common/resources.js';
 import { assertReturnsDefined } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -21,8 +23,9 @@ import { IResourceEditorInput } from '../../../../platform/editor/common/editor.
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IUndoRedoService } from '../../../../platform/undoRedo/common/undoRedo.js';
-import { EditorInputCapabilities, GroupIdentifier, IMoveResult, IRevertOptions, ISaveOptions, IUntypedEditorInput, Verbosity, createEditorOpenError } from '../../../common/editor.js';
+import { EditorInputCapabilities, GroupIdentifier, IMoveResult, IRevertOptions, ISaveOptions, IUntypedEditorInput, SaveReason, Verbosity, createEditorOpenError } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { ICustomEditorLabelService } from '../../../services/editor/common/customEditorLabelService.js';
 import { ICustomEditorModel, ICustomEditorService } from '../common/customEditor.js';
@@ -88,6 +91,8 @@ export class CustomEditorInput extends LazilyResolvedWebviewEditorInput {
 	override get resource() { return this._editorResource; }
 
 	private _modelRef?: IReference<ICustomEditorModel>;
+	override readonly prepareClose?: (groupId: GroupIdentifier) => Promise<IDisposable | false>;
+	private _markdownFlush?: { lease: RefCountedDisposable; flushed: Promise<boolean> };
 
 	constructor(
 		init: CustomEditorInputInitInfo,
@@ -105,6 +110,7 @@ export class CustomEditorInput extends LazilyResolvedWebviewEditorInput {
 		@IEditorGroupsService private readonly editorGroupsService: IEditorGroupsService,
 		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
 		@ICustomEditorLabelService private readonly customEditorLabelService: ICustomEditorLabelService,
+		@INotificationService private readonly notificationService: INotificationService,
 	) {
 		super({ providedId: init.viewType, viewType: init.viewType, name: init.preferredName ?? '', iconPath: init.iconPath }, webview, themeService, webviewWorkbenchService);
 		this._editorResource = init.resource;
@@ -113,7 +119,74 @@ export class CustomEditorInput extends LazilyResolvedWebviewEditorInput {
 		this._backupId = options.backupId;
 		this._untitledDocumentData = options.untitledDocumentData;
 
+		if (init.viewType === 'shortestpath.markdownEditor') {
+			this.prepareClose = () => this.saveMarkdownBeforeClose();
+		}
+
 		this.registerListeners();
+	}
+
+	private async saveMarkdownBeforeClose(): Promise<IDisposable | false> {
+		if (!this._modelRef) {
+			return Disposable.None;
+		}
+		const flush = await this.flushMarkdown();
+		if (flush) {
+			try {
+				if (!this.isDirty() || await this.doSave() && !this.isDirty()) {
+					return flush;
+				}
+			} catch {
+				// Keep the editor open so its pending text remains available.
+			}
+			flush.dispose();
+		}
+		this.notificationService.warn(localize('markdownSaveBeforeCloseFailed', "The Markdown editor could not save its latest changes. The editor remains open."));
+		return false;
+	}
+
+	private async flushMarkdown(): Promise<IDisposable | undefined> {
+		let session = this._markdownFlush;
+		if (session) {
+			session.lease.acquire();
+		} else {
+			const requestId = generateUuid();
+			const lease = new RefCountedDisposable(toDisposable(() => {
+				this._markdownFlush = undefined;
+				if (!this.isDisposed()) {
+					void this.webview.postMessage({ type: 'shortestpath-markdown-resume', requestId });
+				}
+			}));
+			session = this._markdownFlush = { lease, flushed: this.requestMarkdownFlush(requestId) };
+		}
+		const lease = toDisposable(() => session.lease.release());
+		if (await session.flushed) {
+			return lease;
+		}
+		lease.dispose();
+		return undefined;
+	}
+
+	private async requestMarkdownFlush(requestId: string): Promise<boolean> {
+		const response = promiseWithResolvers<boolean>();
+		const listener = this.webview.onMessage(({ message }) => {
+			if (message?.type === 'shortestpath-markdown-flushed' && message.requestId === requestId) {
+				response.resolve(message.ok === true);
+			}
+		});
+		const disposeListener = this.webview.onDidDispose(() => response.resolve(false));
+		try {
+			const flushed = await raceTimeout((async () => {
+				const delivered = await this.webview.postMessage({ type: 'shortestpath-markdown-flush', requestId });
+				return delivered && await response.promise;
+			})(), 5000, () => response.resolve(false));
+			return flushed === true;
+		} catch {
+			return false;
+		} finally {
+			listener.dispose();
+			disposeListener.dispose();
+		}
 	}
 
 	private registerListeners(): void {
@@ -279,7 +352,23 @@ export class CustomEditorInput extends LazilyResolvedWebviewEditorInput {
 		return this._modelRef.object.isDirty();
 	}
 
-	public override async save(groupId: GroupIdentifier, options?: ISaveOptions): Promise<EditorInput | IUntypedEditorInput | undefined> {
+	public override async save(_groupId: GroupIdentifier, options?: ISaveOptions): Promise<EditorInput | IUntypedEditorInput | undefined> {
+		if (this.prepareClose && this._modelRef && (options?.reason === undefined || options.reason === SaveReason.EXPLICIT)) {
+			const flush = await this.flushMarkdown();
+			if (!flush) {
+				this.notificationService.warn(localize('markdownSyncBeforeSaveFailed', "The Markdown editor could not synchronize its latest changes."));
+				return undefined;
+			}
+			try {
+				return await this.doSave(options);
+			} finally {
+				flush.dispose();
+			}
+		}
+		return this.doSave(options);
+	}
+
+	private async doSave(options?: ISaveOptions): Promise<EditorInput | IUntypedEditorInput | undefined> {
 		if (!this._modelRef) {
 			return undefined;
 		}
