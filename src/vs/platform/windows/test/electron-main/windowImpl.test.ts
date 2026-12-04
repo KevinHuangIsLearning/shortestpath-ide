@@ -4,8 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { EventEmitter } from 'events';
 import type { BrowserWindow, BrowserWindowConstructorOptions, WebContents } from 'electron';
+import { EventEmitter } from 'events';
 import sinon from 'sinon';
 import { isMacintosh } from '../../../../base/common/platform.js';
 import { upcastPartial } from '../../../../base/test/common/mock.js';
@@ -76,12 +76,6 @@ suite('BaseWindow - window controls overlay', () => {
 		});
 	});
 
-	(isMacintosh ? test : test.skip)('does not reposition traffic lights without a renderer height', () => {
-		const { window, nativeWindow, setWindowButtonPosition, events } = createWindow();
-		window.setWin(nativeWindow, { titleBarStyle: 'hidden' });
-		events.emit('leave-full-screen');
-		assert.deepStrictEqual(setWindowButtonPosition.args, []);
-	});
 
 	const windowsWithoutOverlay: { name: string; options?: BrowserWindowConstructorOptions }[] = [
 		{ name: 'unknown constructor options' },

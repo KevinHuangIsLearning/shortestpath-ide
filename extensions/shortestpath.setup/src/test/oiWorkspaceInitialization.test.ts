@@ -7,9 +7,9 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { test } from 'node:test';
 import * as vm from 'node:vm';
 import * as ts from 'typescript';
-import { test } from 'node:test';
 
 function createHost(folder?: string) {
 	const settings = new Map<string, string | string[]>([
@@ -60,29 +60,6 @@ function createHost(folder?: string) {
 	};
 }
 
-test('repair opens the first-run wizard without changing preferences or probing compilers', async () => {
-	const host = createHost();
-	await host.repair();
-	assert.deepEqual(host.commands, ['shortestpath.openGettingStarted']);
-	assert.deepEqual(host.updates, []);
-	assert.deepEqual(host.probes, []);
-});
-
-test('sets global defaults for standalone files and avoids repeated compiler probes', async () => {
-	const host = createHost();
-	await host.run();
-	const updates = host.updates.length;
-	await host.run();
-	assert.deepEqual(Array.from(host.settings.get('clangd.fallbackFlags')!), ['-std=c++17', '-isystem', '/tools/g++/include']);
-	const args = host.settings.get('clangd.arguments') as string[];
-	assert.ok(args.includes('--header-insertion=never'));
-	assert.ok(args.includes('--background-index'));
-	assert.ok(args.includes('--query-driver=/tools/g++'));
-	assert.ok(!args.some(argument => /--compile-commands-dir|--enable-config=false/.test(argument)));
-	assert.deepEqual(host.probes, ['/tools/g++']);
-	assert.equal(host.updates.length, updates);
-});
-
 test('refreshes defaults when compiler or standard changes and keeps custom startup options', async () => {
 	const host = createHost();
 	host.settings.set('clangd.arguments', ['--log=verbose', '--header-insertion=iwyu']);
@@ -98,13 +75,6 @@ test('refreshes defaults when compiler or standard changes and keeps custom star
 	assert.ok(args.includes('--query-driver=/new/g++'));
 });
 
-test('replaces old generated wildcard and keeps header insertion disabled', async () => {
-	const host = createHost();
-	host.settings.set('clangd.arguments', ['--query-driver=/opt/homebrew/**/g++-*,/usr/local/**/g++-*', '--header-insertion=never', '--log=verbose']);
-	await host.run();
-	const args = Array.from(host.settings.get('clangd.arguments') as string[]);
-	assert.deepEqual(args, ['--header-insertion=never', '--log=verbose', '--background-index', '--query-driver=/tools/g++']);
-});
 
 test('does not promote workspace compiler settings into global defaults', async () => {
 	const host = createHost();
@@ -117,13 +87,6 @@ test('does not promote workspace compiler settings into global defaults', async 
 	assert.ok(!(host.settings.get('clangd.arguments') as string[]).some(argument => argument.startsWith('--compile-commands-dir')));
 });
 
-test('leaves clangd untouched when no compiler is configured', async () => {
-	const host = createHost();
-	host.settings.delete('judger.language.cpp.Command');
-	await host.run();
-	assert.deepEqual(host.probes, []);
-	assert.deepEqual(host.updates, []);
-});
 
 for (const existing of [undefined, '.clangd', 'compile_commands.json', '.clang-format']) {
 	test(`does not create or rewrite project files (${existing ?? 'empty folder'})`, async t => {

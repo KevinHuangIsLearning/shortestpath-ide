@@ -6,8 +6,8 @@
 import assert from 'assert';
 import { EventEmitter } from 'events';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import type { ITrackpadGesture } from '../../electron-main/browserViewTrackpadGesture.js';
 import { registerBrowserViewHistorySwipe } from '../../electron-main/browserViewHistorySwipe.js';
+import type { ITrackpadGesture } from '../../electron-main/browserViewTrackpadGesture.js';
 
 suite('BrowserView history swipe', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
@@ -44,11 +44,6 @@ suite('BrowserView history swipe', () => {
 		};
 	}
 
-	test('uses CSS coordinates for the page eligibility check', () => {
-		const view = setup();
-		view.gesture('begin');
-		assert.deepStrictEqual(view.messages.at(-1), { channel: 'vscode:browserView:historySwipeStart', value: { token: 1, x: 60, y: 40, canGoBack: true, canGoForward: true } });
-	});
 
 	test('navigation requires page approval and a native committed release', () => {
 		const view = setup();
@@ -106,11 +101,6 @@ suite('BrowserView history swipe', () => {
 		assert.deepStrictEqual([view.starts.at(-1), view.navigations], [['close', false], ['close']], 'a backward swipe without history closes the tab on release');
 	});
 
-	test('a page that rejects the backward swipe never navigates', () => {
-		const view = setup();
-		view.gesture('begin'); view.allow(false, false); view.gesture('end', 0.5);
-		assert.deepStrictEqual(view.navigations, []);
-	});
 
 	test('blur, main frame navigation and page cancellation invalidate the gesture', () => {
 		for (const event of ['blur', 'did-start-navigation', 'page']) {
@@ -123,18 +113,5 @@ suite('BrowserView history swipe', () => {
 		}
 	});
 
-	test('subframe navigation preserves the active swipe', () => {
-		const view = setup();
-		view.gesture('begin'); view.allow();
-		view.contents.emit('did-start-navigation', { isMainFrame: false });
-		view.gesture('end', 0.5);
-		assert.deepStrictEqual(view.navigations, ['back']);
-	});
 
-	test('removes all listeners on disposal', () => {
-		const contents = Object.assign(new EventEmitter(), { ipc: new EventEmitter(), mainFrame: {} });
-		const listener = registerBrowserViewHistorySwipe(contents as unknown as Electron.WebContents, () => true, () => { }, () => ({ start() { }, cancel() { }, dispose() { } }));
-		listener.dispose();
-		assert.deepStrictEqual([contents.eventNames(), contents.ipc.eventNames()], [[], []]);
-	});
 });

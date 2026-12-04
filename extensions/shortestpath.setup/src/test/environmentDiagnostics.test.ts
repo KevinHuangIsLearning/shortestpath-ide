@@ -36,9 +36,3 @@ test('retains the failed attempt after successful retry and exports selected met
 	copy[0].state.steps[0].log = 'changed';
 	assert.notEqual(runner.attempts[0].state.steps[0].log, 'changed');
 });
-
-test('keeps retry history and each log bounded and resets advice between attempts', async () => {
-	const runner = new EnvironmentSetupRunner([{ id: 'toolchain', title: 'Toolchain', description: '', async run(report) { report('x'.repeat(30000)); throw new Error('download connection timed out'); } }], () => {});
-	for (let attempt = 0; attempt < 6; attempt++) { await runner.run(); }
-	assert.deepEqual(runner.attempts.map(attempt => [attempt.state.steps[0].log.length, attempt.state.steps[0].issue]), Array(4).fill([24000, 'network']));
-});

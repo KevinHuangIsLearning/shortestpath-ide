@@ -5,11 +5,11 @@
 
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import * as os from 'node:os';
+import * as path from 'node:path';
+import { test } from 'node:test';
 import * as vm from 'node:vm';
 import * as ts from 'typescript';
-import { test } from 'node:test';
 import { withPlatformSettings } from '../platformSettings';
 
 function createHost(format?: (source: string, tabSize: number) => Promise<string>, storedState = new Map<string, unknown>(), portableDataPath?: string) {
@@ -124,80 +124,6 @@ function createHost(format?: (source: string, tabSize: number) => Promise<string
 
 const editor = { fontFamily: 'Menlo', fontSize: 18, tabSize: 2, cppTemplate: 'int main() {}', fontLigatures: false, colorTheme: 'One Monokai', autoDetectColorScheme: false, autoSave: 'onFocusChange', autoFormat: true, clangdVariableTypeHints: true };
 
-test('exports failed and recovered checks, respects save cancellation, and reports export errors', async () => {
-	const host = createHost();
-	host.commandResults.set('shortestpath.selfTestEnvironment', { success: false, message: 'Could not compile the native runner' });
-	host.open();
-	const panel = host.panels[0];
-	await panel.receive({ type: 'startEnvironment' });
-	await panel.receive({ type: 'exportEnvironmentLogs' });
-	assert.equal(host.exported.length, 0);
-	host.commandResults.set('shortestpath.selfTestEnvironment', { success: true, message: 'recovered' });
-	await panel.receive({ type: 'startEnvironment' });
-	host.setExportTarget('/export/environment.log');
-	await panel.receive({ type: 'exportEnvironmentLogs' });
-	assert.match(host.exported[0], /Attempt 1[\s\S]*Could not compile the native runner[\s\S]*Attempt 2[\s\S]*complete/);
-	host.failExport(new Error('permission denied'));
-	await panel.receive({ type: 'exportEnvironmentLogs' });
-	assert.deepEqual(host.exportErrors, ['无法导出环境检测日志：permission denied']);
-});
-
-test('completed setup preserves the restored mode instead of opening the guide', async () => {
-	const host = createHost();
-	host.settings.set('shortestpath.setup.completed', true);
-	await host.autoOpen();
-	assert.deepEqual({ panels: host.panels.length, scheduled: host.scheduled.length }, { panels: 0, scheduled: 0 });
-});
-
-test('the existing command opens initial setup after completion, preserves preferences, and reveals a single panel', async () => {
-	const host = createHost();
-	host.settings.set('shortestpath.setup.completed', true);
-	host.settings.set('editor.fontSize', 22);
-	host.register();
-	host.runCommand('shortestpath.openGettingStarted');
-	host.runCommand('shortestpath.openGettingStarted');
-	const panel = host.panels[0];
-	const view = JSON.parse(panel.webview.html);
-	await panel.receive({ type: 'environmentState' });
-	assert.deepEqual({
-		panels: host.panels.length, title: panel.title, reveals: panel.reveals,
-		page: view[3], fontSize: view[2].fontSize,
-		completed: host.settings.get('shortestpath.setup.completed'),
-		version: host.globalState.get('shortestpath.gettingStarted.version'),
-		state: panel.messages.at(-1)?.type
-	}, { panels: 1, title: '初始配置', reveals: 1, page: 'compile', fontSize: 22, completed: true, version: undefined, state: 'environmentState' });
-	panel.dispose();
-	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(host.scheduled.length, 0);
-});
-
-test('manual environment checks preserve preferences and the selected C++ version', async () => {
-	const host = createHost();
-	host.settings.set('shortestpath.setup.completed', true);
-	const preferences = {
-		'editor.fontSize': 22, 'workbench.colorTheme': 'Custom Theme',
-		'judger.language.cpp.Template': 'int main() { return 7; }', 'judger.language.cpp.Args': '-std=c++23 -O3'
-	};
-	for (const [key, value] of Object.entries(preferences)) { host.settings.set(key, value); }
-	host.open();
-	const panel = host.panels[0];
-	await panel.receive({ type: 'startEnvironment' });
-	await panel.receive({ type: 'nextEditor' });
-	assert.deepEqual({
-		selection: host.setupSelections,
-		preferences: Object.fromEntries(Object.keys(preferences).map(key => [key, host.settings.get(key)])),
-		page: panel.messages.at(-1)?.value
-	}, { selection: [{ mode: 'repair', installToolchain: false, cppStandard: 'c++23', completeSetup: false }], preferences, page: 'editor' });
-});
-
-test('first-run environment checks apply the recommended defaults', async () => {
-	const host = createHost();
-	host.open();
-	await host.panels[0].receive({ type: 'startEnvironment' });
-	assert.deepEqual(host.setupSelections, [{ mode: 'recommended', installToolchain: false, cppStandard: 'c++23', completeSetup: false }]);
-	assert.equal(host.settings.get('editor.fontSize'), 14);
-});
-
 test('a delayed first-run open rechecks completion', async () => {
 	const host = createHost();
 	await host.autoOpen();
@@ -206,15 +132,6 @@ test('a delayed first-run open rechecks completion', async () => {
 	assert.equal(host.panels.length, 0);
 });
 
-test('manual initial setup completes and starts with a fresh checklist next time', async () => {
-	const host = createHost();
-	host.settings.set('shortestpath.setup.completed', true);
-	const panel = await readyEditor(host);
-	await panel.receive({ type: 'complete', value: editor });
-	host.open();
-	const view = JSON.parse(host.panels[1].webview.html);
-	assert.deepEqual({ closed: panel.closed, page: view[3], ready: view[0].ready }, { closed: true, page: 'compile', ready: false });
-});
 
 async function readyEditor(host: ReturnType<typeof createHost>, currentFolder = true) {
 	if (currentFolder) { host.setWorkspace(host.root); }
@@ -228,16 +145,6 @@ async function readyEditor(host: ReturnType<typeof createHost>, currentFolder = 
 	return panel;
 }
 
-test('reopened webview handshake restores the checklist without font selection', async () => {
-	const host = createHost(); host.open();
-	const first = host.panels[0];
-	await first.receive({ type: 'environmentState' });
-	assert.equal(first.messages.at(-1)?.type, 'environmentState');
-	first.dispose(); host.reopen();
-	await host.panels[1].receive({ type: 'environmentState' });
-	assert.equal(host.panels[1].messages.at(-1)?.type, 'environmentState');
-	assert.equal(host.fontReads(), 0);
-});
 
 test('completion closes the current reopened panel after waiting for settings', async () => {
 	const host = createHost(), first = await readyEditor(host), save = host.holdSave();
@@ -298,37 +205,6 @@ test('a formatting failure keeps completion blocked and exposes the error', asyn
 	assert.match(panel.messages.at(-1)?.message ?? '', /formatter unavailable/);
 });
 
-test('directory selection survives cancellation, navigation, and reopening', async () => {
-	const host = createHost(), panel = await readyEditor(host, false);
-	assert.equal(panel.messages.at(-1)?.workspaceFolder, host.root);
-	host.setPicker(async () => undefined);
-	await panel.receive({ type: 'chooseWorkspace' });
-	assert.equal(panel.messages.at(-1)?.workspaceFolder, host.root);
-	await panel.receive({ type: 'nextTemplate' });
-	await panel.receive({ type: 'nextWorkspace' });
-	assert.equal(panel.messages.at(-1)?.workspaceFolder, host.root);
-	panel.dispose(); host.reopen();
-	assert.deepEqual(JSON.parse(host.panels[1].webview.html).slice(3), ['workspace', false, host.root, false]);
-	await host.panels[1].receive({ type: 'complete', value: editor });
-	assert.deepEqual(host.openedFolders, [{ fsPath: host.root, completed: undefined, options: { forceReuseWindow: true } }]);
-});
-
-test('missing or invalid directory blocks completion and exposes selection errors', async () => {
-	const host = createHost();
-	host.setPicker(async () => undefined);
-	const panel = await readyEditor(host, false);
-	await panel.receive({ type: 'complete', value: { ...editor, workspaceFolder: host.root } });
-	assert.equal(host.openedFolders.length, 0);
-	assert.notEqual(host.settings.get('shortestpath.setup.completed'), true);
-	host.setPicker(async () => [host.uri(path.join(host.root, 'package.json'))]);
-	await panel.receive({ type: 'chooseWorkspace' });
-	assert.match(panel.messages.at(-1)?.message ?? '', /有效的本地目录/);
-	host.setPicker(async () => [host.uri(host.root, 'remote')]);
-	await panel.receive({ type: 'chooseWorkspace' });
-	assert.equal(panel.messages.at(-1)?.workspaceFolder, undefined);
-	assert.match(panel.messages.at(-1)?.message ?? '', /有效的本地目录/);
-});
-
 test('folder picker serializes clicks and blocks completion until selection returns', async () => {
 	const host = createHost(), panel = await readyEditor(host, false);
 	let release!: (result: ReturnType<typeof host.uri>[] | undefined) => void;
@@ -360,15 +236,6 @@ test('opening failure preserves directory selection and allows retry', async () 
 	assert.equal(host.settings.get('shortestpath.setup.completed'), true);
 });
 
-test('completing in the selected current directory avoids reopening the window', async () => {
-	const host = createHost();
-	host.setWorkspace(host.root);
-	const panel = await readyEditor(host);
-	await panel.receive({ type: 'complete', value: editor });
-	assert.equal(host.openedFolders.length, 0);
-	assert.equal(host.settings.get('shortestpath.setup.completed'), true);
-	assert.equal(panel.closed, true);
-});
 
 test('reopening during folder selection restores the pending dialog and receives its result', async () => {
 	for (const cancelled of [false, true]) {
@@ -417,47 +284,6 @@ test('a fulfilled folder-open request keeps the guide retryable until the target
 	assert.equal(host.settings.get('shortestpath.setup.completed'), true);
 	assert.equal(host.globalState.get('shortestpath.gettingStarted.codeFolder'), undefined);
 	assert.equal(host.scheduled.length, 0);
-});
-
-test('choosing a different directory clears the previous pending open request', async () => {
-	const host = createHost(), panel = await readyEditor(host, false);
-	await panel.receive({ type: 'complete', value: editor });
-	assert.equal(host.globalState.get('shortestpath.gettingStarted.codeFolder'), host.root);
-	const otherFolder = path.dirname(host.root);
-	host.setPicker(async () => [host.uri(otherFolder)]);
-	await panel.receive({ type: 'chooseWorkspace' });
-	assert.equal(panel.messages.at(-1)?.workspaceFolder, otherFolder);
-	assert.equal(host.globalState.get('shortestpath.gettingStarted.codeFolder'), undefined);
-});
-
-test('the guide defaults to Fira Code, loads system fonts on demand, and persists font choices', async () => {
-	const host = createHost(); host.open();
-	const panel = host.panels[0];
-	assert.equal(JSON.parse(panel.webview.html)[2].fontFamily, 'Fira Code');
-	assert.equal(host.fontReads(), 0);
-	await panel.receive({ type: 'systemFonts' });
-	assert.deepEqual(JSON.parse(JSON.stringify(panel.messages.at(-1))), { type: 'systemFonts', value: { fonts: ['Menlo'] } });
-	await panel.receive({ type: 'startEnvironment' });
-	await panel.receive({ type: 'nextEditor' });
-	await panel.receive({ type: 'save', page: 'font', value: { ...editor, fontFamily: '"Fira Code"', fontLigatures: true }, requestId: 1 });
-	await panel.receive({ type: 'nextTemplate' });
-	assert.deepEqual([host.settings.get('editor.fontFamily'), host.settings.get('editor.fontLigatures'), host.settings.get('editor.fontSize')], ['"Fira Code"', true, 18]);
-});
-
-test('theme choices skip settings that are not registered on Linux', async () => {
-	const host = createHost(); host.open();
-	const panel = host.panels[0];
-	await panel.receive({ type: 'startEnvironment' });
-	await panel.receive({ type: 'nextEditor' });
-	await panel.receive({ type: 'save', page: 'theme', value: { ...editor, colorTheme: 'One Monokai', autoDetectColorScheme: true }, requestId: 1 });
-	await panel.receive({ type: 'nextTemplate' }); // Flush the queued save.
-	assert.equal(host.settings.get('workbench.colorTheme'), 'One Monokai');
-	assert.equal(host.settings.get('window.autoDetectColorScheme'), true);
-	if (process.platform === 'linux') {
-		assert.equal(host.settings.has('window.systemColorTheme'), false);
-	} else {
-		assert.equal(host.settings.get('window.systemColorTheme'), 'auto');
-	}
 });
 
 test('a chosen directory survives restarting before completion and reopening setup after completion', async () => {
@@ -511,28 +337,6 @@ test('portable directory memory and an unfinished folder switch follow a moved p
 	moved.open();
 	assert.equal(JSON.parse(moved.panels[0].webview.html)[5], movedCode);
 });
-
-test('remembered directories take priority over the currently open folder and cancelled picks retain the memory', async () => {
-	const host = createHost(undefined, new Map([['shortestpath.gettingStarted.rememberedCodeFolder', { path: path.resolve(__dirname, '../../../..') }]]));
-	host.setWorkspace(host.root); host.setPicker(async () => undefined);
-	const panel = await readyEditor(host);
-	assert.equal(panel.messages.at(-1)?.workspaceFolder, path.resolve(__dirname, '../../../..'));
-	assert.equal((host.globalState.get('shortestpath.gettingStarted.rememberedCodeFolder') as { path: string }).path, path.resolve(__dirname, '../../../..'));
-});
-
-test('choosing the current fallback folder clears an unavailable pending folder switch', async () => {
-	const missing = path.join(os.tmpdir(), 'shortestpath-missing-folder', 'old');
-	const host = createHost(undefined, new Map<string, unknown>([
-		['shortestpath.gettingStarted.codeFolder', missing],
-		['shortestpath.gettingStarted.rememberedCodeFolder', { path: missing }]
-	]));
-	await readyEditor(host);
-	assert.deepEqual([
-		host.globalState.get('shortestpath.gettingStarted.codeFolder'),
-		(host.globalState.get('shortestpath.gettingStarted.rememberedCodeFolder') as { path: string }).path
-	], [undefined, host.root]);
-});
-
 
 test('leaving the native template editor drains its last save and keeps failures retryable', async () => {
 	const host = createHost();

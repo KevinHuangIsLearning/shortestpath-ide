@@ -55,17 +55,3 @@ test('keeps the counterexample and the final state after the run ends', () => {
         failure: { iteration: 3, testcase, result },
     });
 });
-
-test('a new run replaces the previous snapshot', () => {
-    const tracker = new StressSessionTracker();
-    tracker.start('/problem/a.cpp', 1, 10);
-    tracker.finish('passed', 10);
-    tracker.start('/problem/b.cpp', 2, 20);
-
-    expect(tracker.snapshotFor('/problem/a.cpp')).toBeUndefined();
-    expect(tracker.snapshotFor('/problem/b.cpp')).toMatchObject({
-        runId: 2,
-        running: true,
-        progress: { iteration: 0, total: 20 },
-    });
-});

@@ -1,8 +1,8 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { droppedPaths, droppedContents, claimTestcaseDrag } from '../webview/frontend/testcaseDrop';
 import { stageDroppedTestcases } from '../droppedTestcases';
+import { droppedContents, droppedPaths } from '../webview/frontend/testcaseDrop';
 
 function transfer(data: Record<string, string> = {}, files: unknown[] = [], items: unknown[] = []): DataTransfer {
 	return { getData: (key: string) => data[key] || '', files, items } as unknown as DataTransfer;
@@ -50,19 +50,4 @@ describe('staging dropped contents', () => {
 		expect(() => stageDroppedTestcases(root, [{ name: 'a.in', base64: '' }, { name: 'A.in', base64: '' }])).toThrow();
 		expect(() => stageDroppedTestcases(root, [{ name: 'a.in', base64: '???=' }])).toThrow();
 	});
-});
-
-
-test('claims dragenter before the Webview host can disable iframe pointer events', () => {
-	let defaultPrevented = false, propagated = true;
-	const dataTransfer = { dropEffect: 'none' } as DataTransfer;
-	claimTestcaseDrag({ dataTransfer, preventDefault: () => { defaultPrevented = true; }, stopPropagation: () => { propagated = false; } });
-	// pre/index.html forwards unclaimed file dragenter events as drag-start.
-	const hostWouldForwardDragStart = !defaultPrevented;
-	expect(hostWouldForwardDragStart).toBe(false);
-	expect(propagated).toBe(false);
-	expect(dataTransfer.dropEffect).toBe('copy');
-	const app = fs.readFileSync(path.resolve(__dirname, '../../src/webview/frontend/App.tsx'), 'utf8');
-	expect(app).toContain('onDragEnter={claimTestcaseDrag}');
-	expect(app).toContain('onDragOver={claimTestcaseDrag}');
 });

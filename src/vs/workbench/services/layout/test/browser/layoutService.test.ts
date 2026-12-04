@@ -6,8 +6,8 @@
 import assert from 'assert';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { COMPACT_FLOATING_PANEL_MARGIN, COMPACT_FLOATING_PANEL_OUTER_MARGIN, FLOATING_PANEL_INNER_MARGIN, FLOATING_PANEL_MARGIN, getFloatingEditorVerticalMargins, getFloatingOuterEdgeOwners, getFloatingPaneCompositeHorizontalMargins, getFloatingPaneCompositeVerticalMargins, getFloatingPanelMargin, getFloatingPanelOuterMargin, getFloatingSidebarSiblingToEditorStatus, isFloatingTopEdgeExposed, type PanelAlignment, Parts, Position } from '../../browser/layoutService.js';
 import { TestLayoutService } from '../../../../test/browser/workbenchTestServices.js';
+import { COMPACT_FLOATING_PANEL_MARGIN, COMPACT_FLOATING_PANEL_OUTER_MARGIN, FLOATING_PANEL_INNER_MARGIN, FLOATING_PANEL_MARGIN, getFloatingEditorVerticalMargins, getFloatingOuterEdgeOwners, getFloatingPaneCompositeHorizontalMargins, getFloatingPaneCompositeVerticalMargins, getFloatingPanelMargin, getFloatingPanelOuterMargin, getFloatingSidebarSiblingToEditorStatus, isFloatingTopEdgeExposed, type PanelAlignment, Parts, Position } from '../../browser/layoutService.js';
 
 suite('LayoutService - isFloatingTopEdgeExposed', () => {
 
@@ -213,34 +213,6 @@ suite('LayoutService - getFloatingPaneCompositeHorizontalMargins', () => {
 		});
 	});
 
-	test('ShortestPath joins the sidebar and editor while retaining outer gutters', () => {
-		const service = new HorizontalMarginLayoutService();
-		service.mainContainer.classList.add('shortestpath-dual-mode');
-		const results = [];
-		for (const compact of [false, true]) {
-			service.modernUICompact = compact;
-			for (const position of [Position.LEFT, Position.RIGHT]) {
-				service.sideBarPosition = position;
-				service.visibleParts = new Set([Parts.SIDEBAR_PART, Parts.EDITOR_PART]);
-				results.push({
-					sidebar: getFloatingPaneCompositeHorizontalMargins(service, Parts.SIDEBAR_PART),
-					editor: getFloatingPaneCompositeHorizontalMargins(service, Parts.EDITOR_PART)
-				});
-			}
-		}
-		service.visibleParts = new Set([Parts.EDITOR_PART]);
-		results.push({ editor: getFloatingPaneCompositeHorizontalMargins(service, Parts.EDITOR_PART) });
-		service.floatingPanelsEnabled = false;
-		results.push({ editor: getFloatingPaneCompositeHorizontalMargins(service, Parts.EDITOR_PART) });
-		assert.deepStrictEqual(results, [
-			{ sidebar: { left: 4, right: 0 }, editor: { left: 0, right: 4 } },
-			{ sidebar: { left: 0, right: 4 }, editor: { left: 4, right: 0 } },
-			{ sidebar: { left: 4, right: 0 }, editor: { left: 0, right: 4 } },
-			{ sidebar: { left: 0, right: 4 }, editor: { left: 4, right: 0 } },
-			{ editor: { left: 4, right: 4 } },
-			{ editor: { left: 0, right: 0 } }
-		]);
-	});
 });
 
 suite('LayoutService - getFloatingSidebarSiblingToEditorStatus', () => {

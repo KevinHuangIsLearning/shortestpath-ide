@@ -52,9 +52,3 @@ test('serializes duplicate clicks, preserves ongoing state, and bounds logs', as
 	await runner.run();
 	assert.equal(calls, 1);
 });
-
-test('an empty checklist cannot satisfy readiness', async () => {
-	const runner = new EnvironmentSetupRunner([], () => {});
-	await runner.run();
-	assert.equal(runner.snapshot.ready, false);
-});

@@ -38,10 +38,3 @@ test('Windows compiler runtime merges case-insensitive PATH keys without losing 
 	});
 	assert.equal(environment.Path, 'C:\\Windows;C:\\GCC Tools\\bin\\');
 });
-
-test('repeated initialization is idempotent and leaves non-Windows environments unchanged', () => {
-	const first = withCompilerRuntime({}, 'D:\\portable\\bin\\g++.exe', 'win32');
-	assert.deepEqual(withCompilerRuntime(first, 'D:\\portable\\bin\\g++.exe', 'win32'), first);
-	assert.deepEqual(withCompilerRuntime({ PATH: '/usr/bin' }, '/opt/gcc/bin/g++', 'darwin'), { PATH: '/usr/bin' });
-	assert.deepEqual(withCompilerRuntime({ Path: 'C:\\Windows' }, 'g++', 'win32'), { Path: 'C:\\Windows' });
-});

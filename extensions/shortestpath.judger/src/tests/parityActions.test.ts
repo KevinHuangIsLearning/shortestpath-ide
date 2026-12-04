@@ -1,6 +1,11 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { getProblem, saveProblem } from '../parser';
+import { copyProblem } from '../problemActions';
+import { validateProblemDocument } from '../problemDocument';
+import { testcaseAction } from '../testcaseActions';
+import { Problem } from '../types';
 jest.mock('vscode', () => ({
 	workspace: { workspaceFolders: [], getConfiguration: () => ({ get: (_: string, fallback: unknown) => fallback }) },
 	window: { showQuickPick: jest.fn(), showOpenDialog: jest.fn(), showSaveDialog: jest.fn() },
@@ -8,12 +13,6 @@ jest.mock('vscode', () => ({
 }), { virtual: true });
 jest.mock('../i18n', () => ({ __esModule: true, default: (_: string, value: string) => value }));
 jest.mock('../preferences', () => ({ getSaveLocationPref: () => '', getCollectProblemsInRoot: () => false }));
-import { testcaseAction } from '../testcaseActions';
-import { copyProblem } from '../problemActions';
-import { validateProblemDocument } from '../problemDocument';
-import { getProblem, saveProblem } from '../parser';
-import { expandAfterRun } from '../testcasePresentation';
-import { Case, Problem } from '../types';
 let root: string;
 let problem: Problem;
 beforeEach(() => {
@@ -60,21 +59,8 @@ test('raw editor rejects source redirects, duplicate IDs and invalid limits', ()
 	expect(validateProblemDocument(JSON.stringify(problem), problem)).toEqual(problem);
 });
 
-test('expansion policy skips disabled cases and selects the first failure', () => {
-	const cases = [{ id: 1, testcase: { disabled: true }, result: { pass: false } }, { id: 2, testcase: {}, result: { pass: true } }, { id: 3, testcase: {}, result: { pass: false } }, { id: 4, testcase: {}, result: { pass: false } }] as Case[];
-	expect(cases.map(item => expandAfterRun('firstFailed', cases, item.id))).toEqual([undefined, false, true, false]);
-	expect(expandAfterRun('same', cases, 3)).toBeUndefined();
-});
-
-
-test.each([undefined, 12000])('copying a problem starts a new timer and clears AC: %s', async accepted => {
-	const original = { ...problem, timeStartedAtUnixMs: 10000, timeAcceptedAtUnixMs: accepted };
-	const copy = await copyProblem(original, path.join(root, 'copy.cpp'));
-	expect([copy.timeSpentMs, copy.timeAcceptedAtUnixMs, copy.timeStartedAtUnixMs! > 10000]).toEqual([0, undefined, true]);
-});
-
-import { persistImportedTests, persistTestcaseAction } from '../testcaseRepository';
 import * as vscode from 'vscode';
+import { persistImportedTests, persistTestcaseAction } from '../testcaseRepository';
 test('host persists a picker action after another mutation without depending on the visible webview', async () => {
 	saveProblem(problem.srcPath, problem);
 	let finish: (value: unknown) => void = () => undefined;

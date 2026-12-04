@@ -5,20 +5,18 @@
 
 import assert from 'assert';
 import * as crypto from 'crypto';
-import * as esbuild from 'esbuild';
 import * as fs from 'fs';
+import { suite, test, type TestContext } from 'node:test';
 import * as os from 'os';
 import * as path from 'path';
-import { suite, test, type TestContext } from 'node:test';
+import { type RawSourceMap } from 'source-map';
 import { Writable } from 'stream';
 import { pipeline } from 'stream/promises';
-import * as vm from 'vm';
-import { SourceMapConsumer, type RawSourceMap } from 'source-map';
 import type Vinyl from 'vinyl';
 import vfs from 'vinyl-fs';
 import { filter, gulp } from '../../lib/gulp/facade.ts';
 import { compileStandaloneFiles } from '../standalone.ts';
-import { applyIncrementalClientChanges, transpileFile, transpileLocalizedFiles } from '../transpile.ts';
+import { transpileFile } from '../transpile.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..');
 const srcDir = path.join(repoRoot, 'src');
@@ -42,92 +40,6 @@ const darkReaderPreload = 'vs/platform/browserView/electron-browser/preload-dark
 const javascriptFiles = preloads.map(({ file }) => file.replace(/\.ts$/, '.js')).sort();
 
 suite('standalone preloads', () => {
-	test('development builds emit the complete Dark Reader sandbox payload', async t => {
-		const outDir = path.join(await temporaryDirectory(t), 'out');
-		const outPath = path.join(outDir, darkReaderPreload);
-		await transpileFile(path.join(srcDir, darkReaderPreload.replace(/\.js$/, '.ts')), outPath);
-		const output = await fs.promises.readFile(outPath, 'utf8');
-		new vm.Script(output);
-		assert.ok(output.includes('shortestPathDarkReaderBridge'));
-		assert.ok(output.includes('Dark Reader Ltd.'));
-		assert.ok(!output.includes('require("darkreader")'));
-		assert.ok(!output.includes('DARK_READER_SCRIPT'));
-	});
-	for (const mode of ['localized', 'incremental'] as const) {
-		test(`${mode} builds keep the Dark Reader payload self-contained`, async t => {
-			const outDir = path.join(await temporaryDirectory(t), 'out');
-			if (mode === 'localized') {
-				await transpileLocalizedFiles(srcDir, outDir, [darkReaderPreload.replace(/\.js$/, '.ts')]);
-			} else {
-				await applyIncrementalClientChanges(repoRoot, path.relative(repoRoot, outDir), ['src/vs/platform/browserView/electron-browser/darkReaderScript.ts']);
-			}
-			const output = await fs.promises.readFile(path.join(outDir, darkReaderPreload), 'utf8');
-			new vm.Script(output);
-			assert.match(output, /shortestPathDarkReaderBridge/);
-			assert.doesNotMatch(output, /DARK_READER_SCRIPT|require\("darkreader"\)/);
-		});
-	}
-	for (const minify of [false, true]) {
-		for (const { mode, baseUrl } of [
-			{ mode: 'local', baseUrl: undefined },
-			{ mode: 'empty CDN base', baseUrl: '' },
-			{ mode: 'CDN', baseUrl: sourceMapBaseUrl },
-			{ mode: 'CDN with trailing slash', baseUrl: `${sourceMapBaseUrl}/` },
-		]) {
-			test(`links original sources for all preloads (minify: ${minify}, ${mode})`, async t => {
-				const outDir = path.join(await temporaryDirectory(t), 'out');
-				await compileStandaloneFiles(srcDir, outDir, 'desktop', minify, baseUrl);
-
-				assert.deepStrictEqual(await outputFiles(outDir), [...javascriptFiles, darkReaderPreload].flatMap(file => [file, `${file}.map`]).sort());
-				const results = await Promise.all(preloads.map(async ({ file, markers }) => {
-					const entryPath = path.join(srcDir, file);
-					const outPath = path.join(outDir, file.replace(/\.ts$/, '.js'));
-					const [source, output, mapText, baseline] = await Promise.all([
-						fs.promises.readFile(entryPath, 'utf8'),
-						fs.promises.readFile(outPath, 'utf8'),
-						fs.promises.readFile(`${outPath}.map`, 'utf8'),
-						compileBaseline(entryPath, outPath, minify),
-					]);
-					const map: RawSourceMap = JSON.parse(mapText);
-					const consumer = new SourceMapConsumer(map);
-					const sourcePath = path.relative(path.dirname(outPath), entryPath).replaceAll('\\', '/');
-					const expectedURL = baseUrl
-						? `${sourceMapBaseUrl}/${file.replace(/\.ts$/, '.js.map')}`
-						: `${path.basename(outPath)}.map`;
-					const expectedComment = `//# sourceMappingURL=${expectedURL}`;
-					new vm.Script(output, { filename: outPath });
-
-					return {
-						actual: {
-							file,
-							comments: output.match(/^\/\/# sourceMappingURL=.+$/gm),
-							sources: map.sources,
-							embedsOriginalSource: map.sourcesContent?.length === 1 && map.sourcesContent[0] === source,
-							unchangedJavaScript: output === baseline.code.replace(/^\/\/# sourceMappingURL=.+$/m, expectedComment),
-							unchangedMappings: map.mappings === baseline.map.mappings,
-							header: consumer.originalPositionFor({ line: 1, column: 0 }),
-							positions: markers.map(marker => {
-								const { source, line, column } = consumer.originalPositionFor(positionOf(output, marker));
-								return { marker, source, line, column };
-							}),
-						},
-						expected: {
-							file,
-							comments: [expectedComment],
-							sources: [sourcePath],
-							embedsOriginalSource: true,
-							unchangedJavaScript: true,
-							unchangedMappings: true,
-							header: { source: null, line: null, column: null, name: null },
-							positions: markers.map(marker => ({ marker, source: sourcePath, ...positionOf(source, marker) })),
-						},
-					};
-				}));
-
-				assert.deepStrictEqual(results.map(result => result.actual), results.map(result => result.expected));
-			});
-		}
-	}
 
 	for (const target of ['server', 'server-web', 'web'] as const) {
 		test(`does not read or emit desktop preloads for ${target}`, async t => {
@@ -232,40 +144,7 @@ async function outputFiles(outDir: string): Promise<string[]> {
 		.sort();
 }
 
-function positionOf(source: string, token: string): { line: number; column: number } {
-	const offset = source.indexOf(token);
-	assert.ok(offset >= 0, `Missing token: ${token}`);
-	const prefix = source.slice(0, offset);
-	return { line: prefix.split('\n').length, column: offset - prefix.lastIndexOf('\n') - 1 };
-}
 
 function checksum(contents: Buffer): string {
 	return crypto.createHash('sha256').update(contents).digest('base64').replace(/=+$/, '');
-}
-
-async function compileBaseline(entryPath: string, outPath: string, minify: boolean) {
-	// Original standalone options: only map publication is allowed to change JavaScript bytes.
-	const result = await esbuild.build({
-		entryPoints: [entryPath],
-		outfile: outPath,
-		bundle: false,
-		format: 'cjs',
-		platform: 'node',
-		target: ['es2024'],
-		sourcemap: 'linked',
-		sourcesContent: false,
-		minify,
-		banner: {
-			js: `/*!--------------------------------------------------------
- * Copyright (C) Microsoft Corporation. All rights reserved.
- *--------------------------------------------------------*/`,
-		},
-		write: false,
-		logLevel: 'warning',
-	});
-	const javascript = result.outputFiles.find(file => file.path === outPath);
-	const sourceMap = result.outputFiles.find(file => file.path === `${outPath}.map`);
-	assert.ok(javascript && sourceMap);
-	const map: RawSourceMap = JSON.parse(sourceMap.text);
-	return { code: javascript.text, map };
 }

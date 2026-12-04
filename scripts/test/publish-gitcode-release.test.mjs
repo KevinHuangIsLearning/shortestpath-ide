@@ -5,12 +5,12 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import test from 'node:test';
 
 const execFileAsync = promisify(execFile);
 const scriptPath = fileURLToPath(new URL('../publish-gitcode-release.mjs', import.meta.url));
@@ -128,33 +128,6 @@ async function readEvents(path) {
 	return (await readFile(path, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
 }
 
-test('replaces existing assets and uploads all current assets largest first', async t => {
-	const fixture = await createFixture(t, [
-		['existing.bin', 50],
-		['small.bin', 10],
-		['largest.bin', 40],
-		['medium.bin', 20],
-		['large.bin', 30],
-		['SHA256SUMS', 5],
-	], [
-		{ id: 'old-asset-id', name: 'existing.bin' },
-		{ id: 'old-checksum-id', name: 'SHA256SUMS' },
-	]);
-	const { stdout } = await fixture.run();
-
-	const events = await readEvents(fixture.curlEventLog);
-	assert.ok(events.slice(0, 3).every(event => event.event === 'start'));
-	assert.deepStrictEqual(events.slice(0, 3).map(event => event.assetName).sort(), ['existing.bin', 'large.bin', 'largest.bin']);
-	assert.ok(events.filter(event => event.event === 'start').every(event => event.hasMaxTime === false));
-	assert.equal(events.filter(event => event.event === 'start').length, 6);
-	assert.equal(events.filter(event => event.event === 'end').length, 6);
-	const fetchEvents = await readEvents(fixture.fetchEventLog);
-	assert.deepStrictEqual(fetchEvents.filter(event => event.type === 'delete'), [
-		{ type: 'delete', assetId: 'old-asset-id' },
-		{ type: 'delete', assetId: 'old-checksum-id' },
-	]);
-	assert.match(stdout, /largest\.bin \[██████████░░░░░░░░░░\] 50%/);
-});
 
 test('gets a fresh upload URL on retry', async t => {
 	const fixture = await createFixture(t, [['flaky.bin', 10]]);

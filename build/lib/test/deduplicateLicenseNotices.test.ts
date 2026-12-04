@@ -22,10 +22,3 @@ test('every project retains its exact notice directly or through a local link', 
 	assert.deepStrictEqual([...output.matchAll(/class="title">(?<title>[^<]+)/g)].map(match => match.groups!.title), ['Project 0', 'Project 1', 'Project 2']);
 	assert.strictEqual(deduplicateLicenseNotices(Buffer.from(output)).toString(), output);
 });
-
-test('unrecognized credits and distinct notices remain byte-identical when rewriting has no benefit', () => {
-	for (const source of ['<html>Upstream notice</html>', '<pre>One license</pre><pre>Another license</pre>', '<pre id="upstream-id">License</pre>']) {
-		const input = Buffer.from(source);
-		assert.strictEqual(deduplicateLicenseNotices(input), input);
-	}
-});

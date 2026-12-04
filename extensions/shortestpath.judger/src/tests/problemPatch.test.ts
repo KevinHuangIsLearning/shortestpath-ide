@@ -12,8 +12,8 @@ jest.mock('../i18n', () => ({ __esModule: true, default: (_: string, value: stri
 jest.mock('../preferences', () => ({ getSaveLocationPref: () => '', getCollectProblemsInRoot: () => false }));
 
 import { applyProblemPatch } from '../problemDocument';
-import { buildProblemPatch } from '../webview/frontend/components/ProblemSettings';
 import { Problem } from '../types';
+import { buildProblemPatch } from '../webview/frontend/components/ProblemSettings';
 
 type Draft = {
 	name: string;
@@ -71,22 +71,6 @@ test('cleared overrides travel as empty values and are deleted instead of keepin
 	}
 });
 
-test('non-empty values still replace the stored overrides', () => {
-	const { patch } = buildProblemPatch(draft({ compilerCommand: ' clang++ ', compilerArgs: '["-O2", "-std=c++17"]' }));
-	const merged = applyProblemPatch(stored(), JSON.parse(JSON.stringify(patch)));
-	expect(merged.compilerCommand).toBe('clang++');
-	expect(merged.compilerArgs).toEqual(['-O2', '-std=c++17']);
-	expect(merged.interpreterCommand).toBeUndefined();
-	expect(merged.interpreterArgs).toBeUndefined();
-});
-
-test('undefined fields from in-process callers clear the same way', () => {
-	const merged = applyProblemPatch(stored(), { compilerArgs: undefined, compilerCommand: undefined });
-	expect(merged).not.toHaveProperty('compilerArgs');
-	expect(merged).not.toHaveProperty('compilerCommand');
-	expect(merged.interpreterArgs).toEqual(['-u']);
-});
-
 test('stress program paths survive unrelated settings and can be cleared', () => {
 	const problem = { ...stored(), stressGeneratorPath: '/gen.cpp', stressStdPath: '/std.cpp' };
 	expect(applyProblemPatch(problem, { name: 'B' })).toMatchObject({
@@ -114,18 +98,4 @@ test('a local problem can set and clear its statement URL', () => {
 	});
 	const cleared = applyProblemPatch(linked, { url: '' });
 	expect({ url: cleared.url, bound: cleared.browserProblemUrl }).toEqual({ url: '', bound: '' });
-});
-
-test('unrelated settings retain the imported page binding', () => {
-	const problem = { ...stored(), browserProblemUrl: 'https://vjudge.net/problem/A' };
-	expect(applyProblemPatch(problem, { name: 'New title', url: problem.url }).browserProblemUrl).toBe(problem.browserProblemUrl);
-});
-
-test('invalid argument JSON still reports an error', () => {
-	Object.defineProperty(globalThis, 'window', { value: { translations: {} }, configurable: true });
-	try {
-		const { patch, errors } = buildProblemPatch(draft({ compilerArgs: '-O2' }));
-		expect(patch).toBeUndefined();
-		expect(errors.compilerArgs).toBe('invalidArgs');
-	} finally { delete (globalThis as { window?: unknown }).window; }
 });

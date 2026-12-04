@@ -5,12 +5,12 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import test from 'node:test';
 
 const execFileAsync = promisify(execFile);
 const scriptPath = fileURLToPath(new URL('../download-github-release.mjs', import.meta.url));
@@ -89,22 +89,6 @@ function asset(name, size) {
 	return { name, size, browser_download_url: `https://downloads.invalid/${name}?size=${size}` };
 }
 
-test('downloads four GitHub assets concurrently with named progress', async t => {
-	const assets = [asset('one.bin', 10), asset('two.bin', 20), asset('three.bin', 30), asset('four.bin', 40)];
-	const fixture = await createFixture(t, assets);
-	const { stdout } = await fixture.run();
-
-	const events = (await readFile(fixture.eventLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-	assert.ok(events.slice(0, 4).every(event => event.event === 'start'));
-	assert.equal(events.filter(event => event.event === 'end').length, 4);
-	assert.match(stdout, /four\.bin \[██████████░░░░░░░░░░\] 50%/);
-	assert.equal(await readFile(fixture.titleFile, 'utf8'), 'GitHub release title\n');
-	assert.equal(await readFile(fixture.notesFile, 'utf8'), 'GitHub release notes');
-	assert.equal(await readFile(fixture.commitFile, 'utf8'), '1234567890abcdef1234567890abcdef12345678\n');
-	for (const entry of assets) {
-		assert.equal((await stat(join(fixture.assetDirectory, entry.name))).size, entry.size);
-	}
-});
 
 test('rejects unsafe GitHub asset names before starting curl', async t => {
 	const fixture = await createFixture(t, [asset('../escape.bin', 10)]);

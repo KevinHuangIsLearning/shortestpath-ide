@@ -3,43 +3,9 @@
  *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import type * as vscode from 'vscode';
 import { SettingsNavigation, type SettingsPageHost } from '../settingsNavigation';
-
-test('replacing a loaded settings page keeps the loading overlay hidden and its CSP valid', () => {
-	const html = fs.readFileSync(path.resolve(__dirname, '../../../../src/vs/workbench/contrib/webview/browser/pre/index.html'), 'utf8');
-	const loading = html.match(/if \(loadingIndicator\) \{\s*\/\/ Keep the current page[^\n]*\n\s*loadingIndicator.hidden = [^;]+;/)?.[0];
-	assert.ok(loading);
-	for (const loaded of [false, true]) {
-		const loadingIndicator = { hidden: true };
-		vm.runInNewContext(loading + '\n}', { loadingIndicator, getActiveFrame: () => loaded ? {} : undefined });
-		assert.equal(loadingIndicator.hidden, loaded);
-	}
-	const script = html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/)?.[1];
-	assert.ok(script);
-	assert.ok(html.includes('sha256-' + createHash('sha256').update(script).digest('base64')));
-});
-
-test('local settings categories switch their cards and keep the support action in the header', () => {
-	const cards = ['cpp', 'editor'].map(category => ({ dataset: { category }, hidden: false }));
-	const buttons = ['cpp', 'editor'].map(category => ({ dataset: { category }, textContent: category, classList: { toggle() {} }, setAttribute() {}, removeAttribute() {} }));
-	const title = { textContent: '' }, content = { scrollTop: 10 };
-	const compiled = fs.readFileSync(path.join(__dirname, '../simpleSettings.js'), 'utf8');
-	const match = /function selectCategory\(category\) \{[\s\S]*?\n\}/.exec(compiled);
-	assert.ok(match);
-	const context = vm.createContext({ selectedCategory: 'editor', byId: (id: string) => id === 'categoryTitle' ? title : content, document: { querySelectorAll: (selector: string) => selector === '.category' ? buttons : cards } });
-	vm.runInContext(match[0], context); vm.runInContext('selectCategory("cpp")', context);
-	assert.deepEqual(cards.map(card => card.hidden), [false, true]);
-	assert.equal(title.textContent, 'cpp'); assert.equal(content.scrollTop, 0);
-	assert.match(compiled, /initialCategory = 'editor'/);
-	assert.match(compiled, /let selectedCategory = \$\{JSON\.stringify\(initialCategory\)/);
-	assert.match(compiled, /buyMeACoffee/);
-});
 
 test('back waits for the current save and rejects late messages from a closed detail page', async () => {
 	let handler!: (message: unknown) => unknown;

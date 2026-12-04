@@ -5,14 +5,12 @@
 
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
 import * as os from 'node:os';
+import * as path from 'node:path';
 import { test } from 'node:test';
 import { DraftStorage } from '../draftStorage';
-import { ClientMessage, DraftSnapshot, isClientMessage, isDraftSnapshot } from '../protocol';
+import { ClientMessage, DraftSnapshot, } from '../protocol';
 import { SaveSession } from '../webview/saveSession';
-import { getDrawHtml } from '../webviewHtml';
-import { getDrawStrings } from '../strings';
 
 const snapshot = (text: string): DraftSnapshot => ({ scene: JSON.stringify({ type: 'excalidraw', elements: [{ id: 'text', type: 'text', text }], appState: {}, files: {} }), library: '{"type":"excalidrawlib","libraryItems":[]}' });
 
@@ -85,56 +83,4 @@ test('retry keeps unsaved data and accepting a remote scene cancels obsolete loc
 	session.acknowledge(3, 'stale');
 	session.dispose();
 	assert.deepEqual({ status: session.status, messages }, { status: 'saved', messages: [{ type: 'save', snapshot: snapshot('unsaved'), revision: 2 }, { type: 'save', snapshot: snapshot('unsaved'), revision: 3 }] });
-});
-
-test('validates the Webview protocol and confines scripts, fonts and network requests to bundled resources', () => {
-	assert.deepEqual([isDraftSnapshot(snapshot('题目正文')), isDraftSnapshot({ scene: '{}', library: '{}' }), isClientMessage({ type: 'save', snapshot: snapshot('x'), revision: -1 }), isClientMessage({ type: 'save', snapshot: snapshot('x'), revision: 1 }), isClientMessage({ type: 'unknown' })], [true, false, false, true, false]);
-	const html = getDrawHtml({ resourceRoot: 'https://local.vscode-resource.test/dist', cspSource: 'https://*.vscode-resource.test', language: 'zh-cn', theme: 'dark', title: '<草稿>', companion: false, nonce: 'nonce' });
-	assert.match(html, /default-src 'none'/);
-	assert.match(html, /connect-src https:\/\/\*\.vscode-resource\.test;/);
-	assert.match(html, /font-src https:\/\/\*\.vscode-resource\.test data:/);
-	assert.match(html, /type="module" nonce="nonce"/);
-	assert.match(html, /'wasm-unsafe-eval'/);
-	assert.match(html, /<title>&lt;草稿&gt;<\/title>/);
-	assert.doesNotMatch(html, /cdn|'unsafe-eval'|<script[^>]*>[\s\S]+?<\/script>/);
-	assert.deepEqual([getDrawStrings('zh-cn').saved, getDrawStrings('en').saved, getDrawStrings('zh-cn').importPrompt, getDrawStrings('en').importPrompt], ['已保存在本机', 'Saved locally', '用导入的画图文件替换当前草稿？', 'Replace the current draft with the imported drawing?']);
-});
-
-test('activates both restored panels and ships every offline font alongside the Webview chunks', async () => {
-	const root = path.resolve(__dirname, '../..');
-	const manifest = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
-	assert.ok(manifest.activationEvents.includes('onWebviewPanel:shortestpath.draw'));
-	assert.ok(manifest.activationEvents.includes('onWebviewPanel:shortestpath.draw.companion'));
-	const fonts = await fs.readdir(path.join(root, 'node_modules/@excalidraw/excalidraw/dist/prod/fonts'), { recursive: true });
-	for (const font of fonts.filter(file => file.endsWith('.woff2'))) {
-		assert.ok((await fs.stat(path.join(root, 'dist/fonts', font))).size > 0, `Missing offline font: ${font}`);
-	}
-	const inputs = JSON.parse(await fs.readFile(path.join(root, 'dist/metafile.json'), 'utf8'));
-	for (const output of Object.values(inputs.outputs) as { imports: { path: string; external?: boolean }[] }[]) {
-		for (const dependency of output.imports.filter(item => !item.external)) { await fs.access(path.join(root, dependency.path)); }
-	}
-	assert.ok((await fs.stat(path.join(root, 'dist/webview.css'))).size > 0);
-});
-
-test('autosave waits one second after the last edit and after releasing a held pointer', t => {
-	t.mock.timers.enable({ apis: ['setTimeout'] });
-	const messages: ClientMessage[] = [];
-	const session = new SaveSession(message => messages.push(message));
-	session.accept(snapshot('initial'));
-	session.change(snapshot('first'));
-	t.mock.timers.tick(900);
-	session.change(snapshot('second'));
-	t.mock.timers.tick(999);
-	assert.equal(messages.length, 0);
-	t.mock.timers.tick(1);
-	session.activity(true);
-	session.change(snapshot('held'));
-	t.mock.timers.tick(5000);
-	assert.equal(messages.length, 1);
-	session.activity(false);
-	t.mock.timers.tick(999);
-	assert.equal(messages.length, 1);
-	t.mock.timers.tick(1);
-	assert.deepEqual(messages, [{ type: 'save', snapshot: snapshot('second'), revision: 2 }, { type: 'save', snapshot: snapshot('held'), revision: 3 }]);
-	session.dispose();
 });

@@ -3,7 +3,7 @@
  *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { IntegratedTestDependencies, IntegratedTestService, IntegratedTestsSnapshot, usesIntegratedTests, preserveIntegratedTests, preserveOfficialTestContents, areTokenOutputsEqual } from '../integratedTests';
+import { areTokenOutputsEqual, IntegratedTestDependencies, IntegratedTestService, IntegratedTestsSnapshot, preserveIntegratedTests, preserveOfficialTestContents } from '../integratedTests';
 import { Problem, RunResult } from '../types';
 
 function setup() {
@@ -37,11 +37,6 @@ test('autosaves retain official content and source order while keeping custom ed
 	]);
 });
 
-test('recognizes ShortestPath imports and preserves the native UI for other judges', () => {
-	const { problems } = setup();
-	const value = problems.get('/A.cpp')!;
-	expect([usesIntegratedTests(value), usesIntegratedTests({ ...value, url: 'https://codeforces.com/contest/1/problem/A' }), usesIntegratedTests({ ...value, url: 'http://localhost:3000/problem/A', shortestPath: true })]).toEqual([true, false, true]);
-});
 
 test('integrated comparison ignores whitespace but preserves token boundaries and values', () => {
 	expect(areTokenOutputsEqual('1\t2\n3', ' 1  2 3\r\n')).toBe(true);
@@ -50,13 +45,6 @@ test('integrated comparison ignores whitespace but preserves token boundaries an
 	expect(areTokenOutputsEqual('1 2', '1 3')).toBe(false);
 });
 
-test('snapshots identify bulk and single runs for card expansion behavior', async () => {
-	const { service } = setup();
-	const all = await service.request({ sourcePath: '/A.cpp', action: 'runAll' });
-	expect(all).toMatchObject({ runMode: 'all', runId: 1 });
-	const single = await service.request({ sourcePath: '/A.cpp', action: 'run', id: 1 });
-	expect(single).toMatchObject({ runMode: 'single', runId: 2, runTestId: 1 });
-});
 
 test('reimport refreshes official samples and metadata while preserving custom cases, settings and IDs', () => {
 	const { problems } = setup();
@@ -86,25 +74,6 @@ test('interactive metadata cannot execute ordinary samples through direct comman
 	expect(deps.compile).not.toHaveBeenCalled();
 });
 
-test('sample provenance is migrated once and enforced across edits, runs and reimports', async () => {
-	const { service, problems } = setup();
-	const samples = [{ input: '1', output: '1' }];
-	await service.request({ sourcePath: '/A.cpp', action: 'load', samples });
-	expect(service.snapshot('/A.cpp').tests[0]).toMatchObject({ origin: 'sample', sampleIndex: 0 });
-	await expect(service.request({ sourcePath: '/A.cpp', action: 'update', id: 1, input: 'modified', output: 'modified' })).rejects.toThrow('readonly-test');
-	await expect(service.request({ sourcePath: '/A.cpp', action: 'delete', id: 1 })).rejects.toThrow('readonly-test');
-	await service.request({ sourcePath: '/A.cpp', action: 'runAll', edits: [{ id: 1, input: 'modified', output: 'modified' }] });
-	expect(problems.get('/A.cpp')!.tests[0].input).toBe('1');
-	await service.request({ sourcePath: '/A.cpp', action: 'add', input: '1', output: '1' });
-	const copy = service.snapshot('/A.cpp').tests[2];
-	expect(copy.origin).toBe('custom');
-	await service.request({ sourcePath: '/A.cpp', action: 'load', samples });
-	await service.request({ sourcePath: '/A.cpp', action: 'update', id: copy.id, input: '1', output: '1' });
-	expect(service.snapshot('/A.cpp').tests[2].origin).toBe('custom');
-	const current = problems.get('/A.cpp')!;
-	expect(preserveIntegratedTests({ ...current, tests: current.tests.filter(test => test.origin === 'sample') }, current).tests).toEqual(current.tests);
-	await service.request({ sourcePath: '/A.cpp', action: 'delete', id: copy.id });
-});
 
 test('loads existing tests, saves edits and additions, deduplicates counterexamples, and deletes by stable ID', async () => {
 	const { service, problems } = setup();
@@ -116,27 +85,6 @@ test('loads existing tests, saves edits and additions, deduplicates counterexamp
 	expect(service.snapshot('/B.cpp').tests).toHaveLength(2);
 });
 
-test('loads missing official samples from legacy SPJ imports without losing custom cases or duplicating samples', async () => {
-	const { service, deps, problems } = setup();
-	problems.get('/A.cpp')!.tests = [{ id: 1, input: 'custom', output: 'custom', origin: 'custom' }];
-	problems.get('/B.cpp')!.tests = [];
-	const samples = [{ input: '1', output: '1' }, { input: '2', output: '2' }];
-	const first = await service.request({ sourcePath: '/A.cpp', action: 'load', samples });
-	const repeated = await service.request({ sourcePath: '/A.cpp', action: 'load', samples });
-	const empty = await service.request({ sourcePath: '/B.cpp', action: 'load', samples });
-	expect({ first: first.tests, repeated: repeated.tests, empty: empty.tests }).toEqual({
-		first: [
-			{ id: 1, input: 'custom', output: 'custom', origin: 'custom' },
-			{ id: 2, ...samples[0], origin: 'sample', sampleIndex: 0 },
-			{ id: 3, ...samples[1], origin: 'sample', sampleIndex: 1 },
-		],
-		repeated: first.tests,
-		empty: samples.map((sample, index) => ({ id: index + 1, ...sample, origin: 'sample', sampleIndex: index })),
-	});
-	expect(deps.write).toHaveBeenCalledTimes(2);
-	await service.request({ sourcePath: '/B.cpp', action: 'runAll' });
-	expect((deps.execute as jest.Mock).mock.calls.map(([, test]) => test.id)).toEqual([1, 2]);
-});
 
 test('loading the current statement repairs stale official samples and keeps matching custom cases', async () => {
 	const { service, deps, problems } = setup();

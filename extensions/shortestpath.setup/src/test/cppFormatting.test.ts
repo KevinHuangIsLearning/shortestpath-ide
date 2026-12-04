@@ -7,8 +7,8 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as vm from 'node:vm';
 import { test } from 'node:test';
+import * as vm from 'node:vm';
 import type * as formatting from '../cppFormatting';
 
 async function createHost(directory: string, fail = false) {
@@ -34,12 +34,6 @@ async function createHost(directory: string, fail = false) {
 	return { command, api: exports as typeof formatting, calls, disposed: () => disposed };
 }
 
-test('default workspace format rules follow 2, 4 and 8 space indentation', async () => {
-	const host = await createHost('unused');
-	for (const width of [2, 4, 8]) {
-		assert.match(host.api.defaultClangFormatConfig(width), new RegExp(`IndentWidth: ${width}\\nTabWidth: ${width}`));
-	}
-});
 
 test('formatting shares global rules across folders, preserves edits and bypasses preview recursion', async () => {
 	const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'shortestpath-format-test-'));

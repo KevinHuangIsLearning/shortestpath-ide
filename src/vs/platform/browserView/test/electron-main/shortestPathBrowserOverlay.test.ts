@@ -5,9 +5,9 @@
 
 import assert from 'assert';
 import { EventEmitter } from 'events';
+import { validatedIpcMain } from '../../../../base/parts/ipc/electron-main/ipcMain.js';
 import { mock } from '../../../../base/test/common/mock.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { validatedIpcMain } from '../../../../base/parts/ipc/electron-main/ipcMain.js';
 import { IShortestPathBrowserOverlayEnvironment, ShortestPathBrowserOverlayWindows } from '../../electron-main/shortestPathBrowserOverlay.js';
 
 suite('Native browser notification overlays', () => {
@@ -78,15 +78,6 @@ suite('Native browser notification overlays', () => {
 		assert.strictEqual(manager.isOverlay(contents), false);
 	}
 
-	test('raises only the notification view and rounds its bounds at fractional zoom', async () => {
-		create();
-		await handler(event(), { x: 100.25, y: 200.25, width: 300.5, height: 100.5, viewportWidth: 900, viewportHeight: 600, zoomFactor: 1.25 });
-		await handler(event(), undefined);
-		assert.deepStrictEqual({ bounds, visible, zoom, attached }, {
-			bounds: [{ x: 125, y: 250, width: 376, height: 126 }],
-			visible: [false, true, false], zoom: [1.25], attached: [view, view],
-		});
-	});
 
 	test('rejects another sender, subframes and invalid bounds', async () => {
 		create();

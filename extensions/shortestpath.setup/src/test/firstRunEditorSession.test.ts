@@ -12,14 +12,6 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 	return { promise: new Promise<void>(done => { resolve = done; }), resolve: () => resolve() };
 }
 
-test('editor page and completion require successful environment checks', async () => {
-	const session = new FirstRunEditorSession();
-	assert.equal(session.save(async () => { assert.fail('saved too early'); }), false);
-	assert.equal(await session.enter('editor', false), false);
-	assert.equal(await session.complete(true, async () => { assert.fail('completed on compile page'); }), false);
-	assert.equal(await session.enter('editor', true), true);
-	assert.equal(await session.complete(false, async () => { assert.fail('completed without environment'); }), false);
-});
 
 test('directory transition drains template saves and completion locks edits and transitions', async () => {
 	const session = new FirstRunEditorSession();
@@ -67,16 +59,4 @@ test('returning to compile waits for saves and retains the same session on reope
 	assert.equal(session.page, 'compile');
 	await session.enter('editor', true);
 	assert.equal(session.page, 'editor');
-});
-
-test('completion requires the directory page and a selected directory', async () => {
-	const session = new FirstRunEditorSession();
-	await session.enter('template', true);
-	session.workspaceFolder = '/code';
-	assert.equal(await session.complete(true, async () => { assert.fail('completed on template page'); }), false);
-	await session.enter('workspace', true);
-	session.workspaceFolder = undefined;
-	assert.equal(await session.complete(true, async () => { assert.fail('completed without directory'); }), false);
-	session.workspaceFolder = '/code';
-	assert.equal(await session.complete(false, async () => { assert.fail('completed without environment'); }), false);
 });

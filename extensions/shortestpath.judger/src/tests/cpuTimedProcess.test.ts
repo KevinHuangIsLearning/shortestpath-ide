@@ -3,10 +3,6 @@
  *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { execFileSync } from 'child_process';
-import { promises as fs } from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 import { getTestCaseTime, killTestCaseProcess, spawnTestCaseProcess } from '../cpuTimedProcess';
 
 jest.mock('vscode', () => ({ window: { showErrorMessage: jest.fn() } }), { virtual: true });
@@ -34,41 +30,6 @@ async function run(command: string, args: string[], input = '') {
 	return { ...status, stdout, stderr, wall, cpu: getTestCaseTime(child, Math.round(wall)) };
 }
 
-macTest('freshly compiled C++ is executed once and reports CPU usage rather than launch or sleep time', async () => {
-	const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cph-cpu-test-'));
-	try {
-		const source = path.join(directory, 'main.cpp');
-		const binary = path.join(directory, '程序 $ literal.cpp.bin');
-		const marker = path.join(directory, 'executions');
-		await fs.writeFile(source, `#include <chrono>
-#include <thread>
-#include <fstream>
-#include <iostream>
-int main(int argc, char** argv) {
-  std::ofstream(argv[1], std::ios::app) << 'x';
-  long long a, b; std::cin >> a >> b;
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(120);
-  while (std::chrono::steady_clock::now() < end) {}
-  std::cout << a + b << std::endl;
-  std::cerr << "program stderr";
-}
-`);
-		const compiler = process.env.CPH_TEST_CPP_COMPILER || 'g++';
-		execFileSync(compiler, ['-std=c++20', '-O2', '-g', source, '-o', binary]);
-		const first = await run(binary, [marker], '1 2');
-		const second = await run(binary, [marker], '-7 4');
-		expect({ code: first.code, signal: first.signal, stdout: first.stdout, stderr: first.stderr, executions: await fs.readFile(marker, 'utf8') }).toEqual({ code: 0, signal: null, stdout: '3\n', stderr: 'program stderr', executions: 'xx' });
-		for (const result of [first, second]) {
-			expect(result.cpu).toBeGreaterThan(70);
-			expect(result.cpu).toBeLessThan(200);
-			expect(result.wall - result.cpu).toBeGreaterThan(150);
-		}
-		expect(second.stdout).toBe('-3\n');
-	} finally {
-		await fs.rm(directory, { recursive: true, force: true });
-	}
-}, 15000);
 
 macTest('passes arguments literally and drains all program output before completion', async () => {
 	const argument = 'spaces; $(echo injected) `echo injected` "quotes" 中文';

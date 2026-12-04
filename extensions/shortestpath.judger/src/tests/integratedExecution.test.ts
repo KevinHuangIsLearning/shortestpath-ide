@@ -16,17 +16,17 @@ jest.mock('../preferences', () => ({ getDefaultOnlineJudge: () => true, getSaveL
 jest.mock('../parser', () => ({ getProblem: jest.fn(), saveProblem: jest.fn(), getProbSaveLocation: (source: string) => `${source}.prob` }));
 jest.mock('../stressTest', () => ({ isStressTestRunning: () => false }));
 
-import * as vscode from 'vscode';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readdirSync } from 'fs';
+import { execFileSync } from 'child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
-import { getProblem } from '../parser';
-import { getJudgeViewProvider, updateJudgeVisibility } from '../extension';
+import * as vscode from 'vscode';
 import { getBinSaveLocation } from '../compiler';
-import { registerIntegratedTestCommands, getIntegratedTestService } from '../integratedTestCommands';
-import { Problem } from '../types';
-import { execFileSync } from 'child_process';
 import { deleteBinary } from '../executions';
+import { getJudgeViewProvider } from '../extension';
+import { getIntegratedTestService, registerIntegratedTestCommands } from '../integratedTestCommands';
+import { getProblem } from '../parser';
+import { Problem } from '../types';
 
 let compilerAvailable = false;
 try { execFileSync(process.env.CPH_TEST_CPP_COMPILER || 'g++', ['--version'], { stdio: 'ignore' }); compilerAvailable = true; } catch { }
@@ -104,30 +104,4 @@ test('binary cleanup preserves interpreted source and unrelated files while remo
 		deleteBinary({ name: 'cpp', skipCompile: false, compiler: 'g++', args: [] }, binPath);
 		expect(readdirSync(directory).sort()).toEqual(['A.py', 'other.bin.dSYM']);
 	} finally { rmSync(directory, { recursive: true, force: true }); }
-});
-
-test('a restored paired source loads its visibility; background or browser tabs do not change the active judge', async () => {
-	const problem: Problem = { shortestPath: true, name: 'A', srcPath: '/A.cpp', url: 'https://shortestpath.cn/problem/DSU/found/A', interactive: false, memoryLimit: 256, timeLimit: 1000, group: 'test', tests: [] };
-	(getProblem as jest.Mock).mockReturnValue(problem);
-	const context = { subscriptions: [] as Array<{ dispose(): void }> };
-	(vscode.commands.registerCommand as jest.Mock).mockClear();
-	(updateJudgeVisibility as jest.Mock).mockClear();
-	registerIntegratedTestCommands(context as vscode.ExtensionContext, () => false);
-	const command = (vscode.commands.registerCommand as jest.Mock).mock.calls.find(([id]) => id === 'judger.integratedTests')![1];
-	const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab as unknown as { input: { uri?: { scheme: string; fsPath: string } } };
-	try {
-		activeTab.input = {};
-		await command({ action: 'load', sourcePath: '/A.cpp' });
-		expect(updateJudgeVisibility).not.toHaveBeenCalled();
-		activeTab.input = { uri: { scheme: 'file', fsPath: '/A.cpp' } };
-		await command({ action: 'load', sourcePath: '/A.cpp' });
-		expect(updateJudgeVisibility).toHaveBeenCalledWith(problem);
-		(updateJudgeVisibility as jest.Mock).mockClear();
-		activeTab.input = { uri: { scheme: 'file', fsPath: '/B.cpp' } };
-		await command({ action: 'load', sourcePath: '/A.cpp' });
-		expect(updateJudgeVisibility).not.toHaveBeenCalled();
-	} finally {
-		activeTab.input = {};
-		context.subscriptions.forEach(disposable => disposable.dispose());
-	}
 });

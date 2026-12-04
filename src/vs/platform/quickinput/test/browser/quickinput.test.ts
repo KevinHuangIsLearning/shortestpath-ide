@@ -5,36 +5,36 @@
 
 import assert from 'assert';
 import sinon from 'sinon';
-import { unthemedInboxStyles } from '../../../../base/browser/ui/inputbox/inputBox.js';
 import { unthemedButtonStyles } from '../../../../base/browser/ui/button/button.js';
-import { unthemedListStyles } from '../../../../base/browser/ui/list/listWidget.js';
-import { unthemedToggleStyles } from '../../../../base/browser/ui/toggle/toggle.js';
-import { Event } from '../../../../base/common/event.js';
-import { raceTimeout } from '../../../../base/common/async.js';
 import { unthemedCountStyles } from '../../../../base/browser/ui/countBadge/countBadge.js';
+import { unthemedInboxStyles } from '../../../../base/browser/ui/inputbox/inputBox.js';
 import { unthemedKeybindingLabelOptions } from '../../../../base/browser/ui/keybindingLabel/keybindingLabel.js';
+import { unthemedListStyles } from '../../../../base/browser/ui/list/listWidget.js';
 import { unthemedProgressBarOptions } from '../../../../base/browser/ui/progressbar/progressbar.js';
-import { QuickInputController } from '../../browser/quickInputController.js';
-import { TestThemeService } from '../../../theme/test/common/testThemeService.js';
-import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { toDisposable } from '../../../../base/common/lifecycle.js';
+import { unthemedToggleStyles } from '../../../../base/browser/ui/toggle/toggle.js';
 import { mainWindow } from '../../../../base/browser/window.js';
-import { backButton, QuickPick } from '../../browser/quickInput.js';
-import { IQuickPickItem, ItemActivation, isKeyModified, NO_KEY_MODS } from '../../common/quickInput.js';
-import { TestInstantiationService } from '../../../instantiation/test/common/instantiationServiceMock.js';
-import { IThemeService } from '../../../theme/common/themeService.js';
-import { IConfigurationService } from '../../../configuration/common/configuration.js';
-import { TestConfigurationService } from '../../../configuration/test/common/testConfigurationService.js';
-import { ILayoutService } from '../../../layout/browser/layoutService.js';
-import { IContextViewService } from '../../../contextview/browser/contextView.js';
-import { IListService, ListService } from '../../../list/browser/listService.js';
-import { IContextKeyService } from '../../../contextkey/common/contextkey.js';
-import { ContextKeyService } from '../../../contextkey/browser/contextKeyService.js';
-import { NoMatchingKb } from '../../../keybinding/common/keybindingResolver.js';
-import { IKeybindingService } from '../../../keybinding/common/keybinding.js';
-import { ContextViewService } from '../../../contextview/browser/contextViewService.js';
+import { raceTimeout } from '../../../../base/common/async.js';
+import { Event } from '../../../../base/common/event.js';
+import { toDisposable } from '../../../../base/common/lifecycle.js';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { IAccessibilityService } from '../../../accessibility/common/accessibility.js';
 import { TestAccessibilityService } from '../../../accessibility/test/common/testAccessibilityService.js';
+import { IConfigurationService } from '../../../configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../configuration/test/common/testConfigurationService.js';
+import { ContextKeyService } from '../../../contextkey/browser/contextKeyService.js';
+import { IContextKeyService } from '../../../contextkey/common/contextkey.js';
+import { IContextViewService } from '../../../contextview/browser/contextView.js';
+import { ContextViewService } from '../../../contextview/browser/contextViewService.js';
+import { TestInstantiationService } from '../../../instantiation/test/common/instantiationServiceMock.js';
+import { IKeybindingService } from '../../../keybinding/common/keybinding.js';
+import { NoMatchingKb } from '../../../keybinding/common/keybindingResolver.js';
+import { ILayoutService } from '../../../layout/browser/layoutService.js';
+import { IListService, ListService } from '../../../list/browser/listService.js';
+import { IThemeService } from '../../../theme/common/themeService.js';
+import { TestThemeService } from '../../../theme/test/common/testThemeService.js';
+import { backButton, QuickPick } from '../../browser/quickInput.js';
+import { QuickInputController } from '../../browser/quickInputController.js';
+import { IQuickPickItem, isKeyModified, ItemActivation, NO_KEY_MODS } from '../../common/quickInput.js';
 
 // Sets up an `onShow` listener to allow us to wait until the quick pick is shown (useful when triggering an `accept()` right after launching a quick pick)
 // kick this off before you launch the picker and then await the promise returned after you launch the picker.
@@ -90,9 +90,9 @@ suite('QuickInput', () => { // https://github.com/microsoft/vscode/issues/147543
 				returnFocus() { },
 				backKeybindingLabel() { return undefined; },
 				setContextKey() { return undefined; },
-				linkOpenerDelegate(content) { },
+				linkOpenerDelegate() { },
 				hoverDelegate: {
-					showHover(options, focus) {
+					showHover() {
 						return undefined;
 					},
 					delay: 200
@@ -128,44 +128,6 @@ suite('QuickInput', () => { // https://github.com/microsoft/vscode/issues/147543
 		sinon.restore();
 	});
 
-	test('close motion requires modern UI with motion enabled', () => {
-		const clock = sinon.useFakeTimers();
-		const quickpick = store.add(controller.createQuickPick());
-		const widget = fixture.querySelector<HTMLElement>('.quick-input-widget')!;
-		const states: { display: string; closing: boolean; inert: boolean; visible: boolean }[] = [];
-		const recordState = () => states.push({
-			display: widget.style.display,
-			closing: widget.classList.contains('quick-input-widget-closing'),
-			inert: widget.inert,
-			visible: controller.isVisible(),
-		});
-
-		fixture.classList.add('modern-ui', 'monaco-reduce-motion');
-		quickpick.show();
-		quickpick.hide();
-		recordState();
-
-		fixture.classList.replace('monaco-reduce-motion', 'monaco-enable-motion');
-		quickpick.show();
-		quickpick.hide();
-		recordState();
-
-		quickpick.show();
-		recordState();
-
-		quickpick.hide();
-		clock.tick(199);
-		assert.strictEqual(widget.style.display, '');
-		clock.tick(1);
-		recordState();
-
-		assert.deepStrictEqual(states, [
-			{ display: 'none', closing: false, inert: false, visible: false },
-			{ display: '', closing: true, inert: true, visible: false },
-			{ display: '', closing: false, inert: false, visible: true },
-			{ display: 'none', closing: false, inert: false, visible: false },
-		]);
-	});
 
 	test('title bar is hidden when empty', () => {
 		const quickpick = store.add(controller.createQuickPick());

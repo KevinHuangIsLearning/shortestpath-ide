@@ -3,13 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type * as vscode from 'vscode';
 import assert from 'assert';
+import type * as vscode from 'vscode';
 import { mock } from '../../../../base/test/common/mock.js';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { BrowserTabDto, MainThreadBrowsersShape } from '../../common/extHost.protocol.js';
 import { ExtHostBrowsers } from '../../common/extHostBrowsers.js';
 import { SingleProxyRPCProtocol } from '../common/testRPCProtocol.js';
-import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 
 suite('ExtHostBrowsers', () => {
 
@@ -140,22 +140,21 @@ suite('ExtHostBrowsers', () => {
 
 	test('openBrowserTab forwards options to proxy', async () => {
 		let capturedViewColumn: number | undefined;
-		let capturedOptions: { preserveFocus?: boolean; inactive?: boolean; hidden?: boolean } | undefined;
+		let capturedOptions: { preserveFocus?: boolean; inactive?: boolean } | undefined;
 		const extHost = createExtHostBrowsers({
-			$openBrowserTab: (_url: string, viewColumn?: number, options?: { preserveFocus?: boolean; inactive?: boolean; hidden?: boolean }) => {
+			$openBrowserTab: (_url: string, viewColumn?: number, options?: { preserveFocus?: boolean; inactive?: boolean }) => {
 				capturedViewColumn = viewColumn;
 				capturedOptions = options;
 				return Promise.resolve(createDto({ id: 'opts' }));
 			},
 		});
 
-		await extHost.openBrowserTab('https://example.com', { viewColumn: 2, preserveFocus: true, background: true, hidden: true });
+		await extHost.openBrowserTab('https://example.com', { viewColumn: 2, preserveFocus: true, background: true });
 
 		// ViewColumn.from converts API viewColumn (1-based) to EditorGroupColumn (0-based)
 		assert.strictEqual(capturedViewColumn, 1);
 		assert.strictEqual(capturedOptions?.preserveFocus, true);
 		assert.strictEqual(capturedOptions?.inactive, true);
-		assert.strictEqual(capturedOptions?.hidden, true);
 	});
 
 	// #endregion

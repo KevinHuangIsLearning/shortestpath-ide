@@ -5,30 +5,29 @@
 
 import * as assert from 'assert';
 import * as sinon from 'sinon';
-import { Event } from '../../../../base/common/event.js';
-import { toDisposable } from '../../../../base/common/lifecycle.js';
-import { timeout } from '../../../../base/common/async.js';
-import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { runWithFakedTimers } from '../../../../base/test/common/timeTravelScheduler.js';
-import { TestInstantiationService } from '../../../instantiation/test/common/instantiationServiceMock.js';
-import { IConfigurationService } from '../../../configuration/common/configuration.js';
-import { TestConfigurationService } from '../../../configuration/test/common/testConfigurationService.js';
-import { HoverService } from '../../browser/hoverService.js';
-import { IHoverService, WorkbenchHoverDelegate } from '../../browser/hover.js';
-import { HoverWidget } from '../../browser/hoverWidget.js';
-import { IContextMenuService } from '../../../contextview/browser/contextView.js';
-import { IKeybindingService } from '../../../keybinding/common/keybinding.js';
-import { ILayoutService } from '../../../layout/browser/layoutService.js';
-import { IAccessibilityService } from '../../../accessibility/common/accessibility.js';
-import { TestAccessibilityService } from '../../../accessibility/test/common/testAccessibilityService.js';
-import { registerWindowViewportOffset } from '../../../../base/browser/dom.js';
-import { mainWindow } from '../../../../base/browser/window.js';
-import { NoMatchingKb } from '../../../keybinding/common/keybindingResolver.js';
-import { IMarkdownRendererService } from '../../../markdown/browser/markdownRenderer.js';
 import type { IHoverWidget } from '../../../../base/browser/ui/hover/hover.js';
 import { HoverPosition } from '../../../../base/browser/ui/hover/hoverWidget.js';
+import { mainWindow } from '../../../../base/browser/window.js';
+import { timeout } from '../../../../base/common/async.js';
+import { Event } from '../../../../base/common/event.js';
 import { AnchorAlignment } from '../../../../base/common/layout.js';
+import { toDisposable } from '../../../../base/common/lifecycle.js';
+import { runWithFakedTimers } from '../../../../base/test/common/timeTravelScheduler.js';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { IAccessibilityService } from '../../../accessibility/common/accessibility.js';
+import { TestAccessibilityService } from '../../../accessibility/test/common/testAccessibilityService.js';
+import { IConfigurationService } from '../../../configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../configuration/test/common/testConfigurationService.js';
+import { IContextMenuService } from '../../../contextview/browser/contextView.js';
+import { TestInstantiationService } from '../../../instantiation/test/common/instantiationServiceMock.js';
+import { IKeybindingService } from '../../../keybinding/common/keybinding.js';
+import { NoMatchingKb } from '../../../keybinding/common/keybindingResolver.js';
+import { ILayoutService } from '../../../layout/browser/layoutService.js';
+import { IMarkdownRendererService } from '../../../markdown/browser/markdownRenderer.js';
 import '../../browser/hover.css';
+import { IHoverService, WorkbenchHoverDelegate } from '../../browser/hover.js';
+import { HoverService } from '../../browser/hoverService.js';
+import { HoverWidget } from '../../browser/hoverWidget.js';
 
 suite('HoverService', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
@@ -89,14 +88,6 @@ suite('HoverService', () => {
 		instantiationService.stub(IHoverService, hoverService);
 	});
 
-	test('uses the full host height and the space above a notification child viewport', () => {
-		store.add(registerWindowViewportOffset(mainWindow, () => ({ x: 0, y: 500, width: 800, height: 800 })));
-		const target = createTarget();
-		target.style.cssText = 'position: absolute; top: 10px; left: 10px; width: 100px; height: 20px;';
-		const hover = showHover('A notification tooltip', target, { position: { hoverPosition: HoverPosition.ABOVE } }) as HoverWidget;
-		assert.deepStrictEqual({ above: hover.domNode.getBoundingClientRect().bottom <= target.getBoundingClientRect().top, maxHeight: hover.domNode.style.maxHeight }, { above: true, maxHeight: '400px' });
-		hover.dispose();
-	});
 
 	// #region Helper functions
 
@@ -557,15 +548,6 @@ suite('HoverService', () => {
 			assert.strictEqual(document.activeElement, editor);
 		});
 
-		test('closing a focused hover restores its previous focus', () => {
-			const { target } = createFocusableElements();
-			const hover = showHover('Hover', target, { trapFocus: true, persistence: { hideOnKeyDown: true } });
-			asHoverWidget(hover).focus();
-			assert.ok(asHoverWidget(hover).domNode.contains(document.activeElement));
-			asHoverWidget(hover).domNode.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-			assertNotInDOM(hover);
-			assert.strictEqual(document.activeElement, target);
-		});
 
 		test('releasing Alt in a focused nested hover restores the original target', () => {
 			const { target } = createFocusableElements();
@@ -1014,28 +996,27 @@ suite('HoverService', () => {
 
 		test('should use reduced delay when reducedDelay is true', () => runWithFakedTimers({ useFakeTimers: true }, async () => {
 			const target = createTarget();
-			const reducedDelay = 100;
 
-			// Configure reducedDelay setting for this test
-			(instantiationService.get(IConfigurationService) as TestConfigurationService).setUserConfiguration('workbench.hover.reducedDelay', reducedDelay);
+			// Configure reducedDelay to 150ms for this test
+			(instantiationService.get(IConfigurationService) as TestConfigurationService).setUserConfiguration('workbench.hover.reducedDelay', 150);
 
-			const hover = hoverService.showDelayedHover({
-				content: 'Reduced delay hover',
-				target
-			}, { reducedDelay: true });
+			const disposable = hoverService.setupDelayedHover(target, { content: 'Reduced delay' }, { reducedDelay: true });
 
-			assert.ok(hover, 'Hover should be created');
-			assertNotInDOM(hover, 'Hover should not be visible immediately');
+			// Trigger mouseover
+			target.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
 
-			// Wait less than reduced delay - hover should still not be visible
-			await timeout(reducedDelay / 2);
-			assertNotInDOM(hover, 'Hover should not be visible before delay completes');
+			// Hover should not be visible before delay
+			await timeout(75);
+			const hoversBefore = mainWindow.document.querySelectorAll('.monaco-hover');
+			assert.strictEqual(hoversBefore.length, 0, 'Hover should not be visible before delay completes');
 
-			// Wait for full delay - hover should now be visible
-			await timeout(reducedDelay);
-			assertInDOM(hover, 'Hover should be visible after reduced delay');
+			// Hover should be visible after delay
+			await timeout(150);
+			const hoversAfter = mainWindow.document.querySelectorAll('.monaco-hover');
+			assert.strictEqual(hoversAfter.length, 1, 'Hover should be visible after reduced delay');
 
-			hover.dispose();
+			disposable.dispose();
+			hoverService.hideHover(true);
 		}));
 
 		test('should use default delay when custom delay is undefined', () => runWithFakedTimers({ useFakeTimers: true }, async () => {

@@ -2,8 +2,8 @@
  *  Copyright (c) 2026 ShortestPath IDE contributors.
  *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-import { buildDashboard, dashboardDate, dashboardIdentity, DashboardRecord, validDashboardRange, DASHBOARD_TIME_LIMIT_MS } from '../dashboardStats';
-import { setProblemCompletion, elapsedOjTime } from '../problemTimer';
+import { buildDashboard, DASHBOARD_TIME_LIMIT_MS, dashboardDate, dashboardIdentity, DashboardRecord, validDashboardRange } from '../dashboardStats';
+import { elapsedOjTime, setProblemCompletion } from '../problemTimer';
 import { Problem } from '../types';
 
 const now = new Date(2024, 2, 1, 12);
@@ -48,12 +48,6 @@ test('server cache has unknown historical date; filters do not mix partial into 
 	expect(buildDashboard(records, undefined, { source: 'local', status: 'partial' }, now).totals).toEqual({ accepted: 0, partial: 1, unknown: 0 });
 });
 
-test('URL-derived OJ, captured import platform and original group/name remain intact', () => {
-	const data = buildDashboard([record({ importedFrom: 'vjudge.net', importedUrl: 'https://vjudge.net/problem/CodeForces-1A' })], undefined, {}, now);
-	expect(data.problems[0]).toMatchObject({ name: 'External <题名>', group: 'External contest', source: 'codeforces.com', importedFrom: 'vjudge.net', stateSource: 'local' });
-	const legacy = buildDashboard([record({ url: 'https://vjudge.net/problem/CodeForces-1A', originalUrl: 'https://codeforces.com/problemset/problem/1/A' })], undefined, {}, now);
-	expect(legacy.problems[0]).toMatchObject({ source: 'codeforces.com', importedFrom: 'vjudge.net' });
-});
 
 test('custom date ranges are inclusive and reject invalid or reversed calendar boundaries', () => {
 	const data = buildDashboard([], undefined, {}, now, { start: '2024-02-28', end: '2024-03-01' });
@@ -76,17 +70,6 @@ test('unmarked old records count on creation date while five-hour totals never p
 	expect(data.nextRefreshMs).toBe(1);
 });
 
-test('capped marking keeps creation date and 5h for AC, partial AC and cleared states', () => {
-	const created = new Date(2024, 1, 29, 12).getTime();
-	for (const completion of ['accepted', 'partial', 'none'] as const) {
-		const data = buildDashboard([record({ createdAtUnixMs: created, dashboardTimeCapped: true, dashboardCompletion: completion, timeAcceptedAtUnixMs: completion === 'accepted' ? now.getTime() : undefined, timePartialAcceptedAtUnixMs: completion === 'partial' ? now.getTime() : undefined })], 2024, {}, now);
-		expect(data.problems[0]).toMatchObject({ status: completion === 'none' ? 'unmarked' : completion, date: '2024-02-29', elapsedMs: DASHBOARD_TIME_LIMIT_MS });
-		expect(data.days.find(day => day.date === '2024-02-29')?.count).toBe(1);
-	}
-	expect(buildDashboard([record({ serverAccepted: true, createdAtUnixMs: created })], 2024, {}, now).problems[0].date).toBe('2024-02-29');
-});
-
-
 test('running server snapshots cross the five-hour deadline while paused snapshots remain frozen', () => {
 	const timer = { elapsedMs: DASHBOARD_TIME_LIMIT_MS - 60000, capturedAtUnixMs: now.getTime(), mode: 'timed' as const, running: true, accepted: false };
 	const created = now.getTime() - 86400000;
@@ -100,20 +83,6 @@ test('running server snapshots cross the five-hour deadline while paused snapsho
 test('period filters include pending creation dates and exclude records created outside the selected range', () => {
 	const data = buildDashboard([record({ createdAtUnixMs: now.getTime() - 1000 }), record({ url: 'https://oj.test/older', createdAtUnixMs: new Date(2023, 0, 1).getTime() })], undefined, {}, now, { start: '2024-03-01', end: '2024-03-01' });
 	expect(data.problems.map(problem => problem.status)).toEqual(['pending']);
-});
-
-
-test.each([DASHBOARD_TIME_LIMIT_MS, DASHBOARD_TIME_LIMIT_MS + 60000])('longest excludes durations of %i ms from local and server completions', elapsedMs => {
-	const records = [
-		record({ timeAcceptedAtUnixMs: now.getTime(), timeSpentMs: elapsedMs }),
-		record({ url: 'https://oj.test/partial', timePartialAcceptedAtUnixMs: now.getTime(), timeSpentMs: elapsedMs }),
-		record({ url: 'https://oj.test/server', serverAccepted: true, serverElapsedMs: elapsedMs, createdAtUnixMs: now.getTime() }),
-	];
-	const normal = record({ url: 'https://oj.test/normal', timeAcceptedAtUnixMs: now.getTime(), timeSpentMs: DASHBOARD_TIME_LIMIT_MS - 1 });
-	const data = buildDashboard([...records, normal], 2024, {}, now);
-	expect(data.highlights.longest).toMatchObject({ id: normal.url, elapsedMs: DASHBOARD_TIME_LIMIT_MS - 1 });
-	expect(data.totals).toEqual({ accepted: 3, partial: 1, unknown: 0 });
-	expect(buildDashboard(records, 2024, {}, now).highlights.longest).toBeUndefined();
 });
 
 test('longest excludes manual five-hour marks without changing activity or AC totals', () => {

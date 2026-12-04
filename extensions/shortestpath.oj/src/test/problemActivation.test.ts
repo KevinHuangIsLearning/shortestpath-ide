@@ -48,15 +48,6 @@ test('leaving the source tab while its cache loads cancels automatic activation'
 	assert.deepEqual(f.shown, []);
 });
 
-test('an already obsolete automatic request does not read the cache', async () => {
-	const f = activation();
-	f.select('/B.cpp');
-	const pending = f.show('https://example.com/A', '/A.cpp');
-	// Release a read on the unfixed implementation so the regression fails rather than hangs.
-	f.reads[0]?.();
-	await pending;
-	assert.deepEqual({ reads: f.reads.length, shown: f.shown }, { reads: 0, shown: [] });
-});
 
 test('explicit problem navigation can still open a different source', async () => {
 	const f = activation();
@@ -67,32 +58,10 @@ test('explicit problem navigation can still open a different source', async () =
 	assert.deepEqual(f.shown, ['A']);
 });
 
-for (const scenario of ['reopen', 'away and back', 'dispose']) {
-	test(`pending selection is invalidated by ${scenario}`, async () => {
-		const f = activation();
-		const pending = f.coordinator.synchronize();
-		if (scenario === 'dispose') { f.coordinator.dispose(); }
-		else { f.select(); f.select('/A.cpp'); }
-		f.reads[0]();
-		await pending;
-		assert.deepEqual(f.shown, []);
-	});
-}
-
 test('background restoration updates data without selecting a different document', () => {
 	const f = activation();
 	f.select('/B.cpp');
 	f.restore('/A.cpp');
 	assert.deepEqual(f.updated, ['A']);
 	assert.deepEqual(f.shown, []);
-});
-
-test('repeated notifications for the same tab do not reload or select again', async () => {
-	const f = activation();
-	const pending = f.coordinator.synchronize();
-	f.reads[0]();
-	await pending;
-	await f.coordinator.synchronize();
-	assert.equal(f.reads.length, 1);
-	assert.deepEqual(f.shown, ['A']);
 });

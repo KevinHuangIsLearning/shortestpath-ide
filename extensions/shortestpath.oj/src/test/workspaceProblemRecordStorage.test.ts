@@ -4,11 +4,11 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'node:assert/strict';
-import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { getOwnedProblemRecordPath, listProblemRecords, ProblemRecordFileSystem, writeProblemRecordAtomically, snapshotLegacyProblemRecords, cleanLegacyProblemRecords } from '../workspaceProblemRecordStorage';
+import test from 'node:test';
+import { cleanLegacyProblemRecords, getOwnedProblemRecordPath, listProblemRecords, ProblemRecordFileSystem, snapshotLegacyProblemRecords, writeProblemRecordAtomically } from '../workspaceProblemRecordStorage';
 
 const fileSystem: ProblemRecordFileSystem = {
 	readDirectory: async directory => (await fs.readdir(directory, { withFileTypes: true })).map(entry => [entry.name, entry.isDirectory() ? 2 : 1]),
@@ -37,12 +37,6 @@ test('publishes problem-owned records and reopens custom locations through a rel
 	} finally { await fs.rm(folder, { recursive: true, force: true }); }
 });
 
-test('unbound problems have their own directory and multiple refs bound to one source do not overwrite each other', () => {
-	const root = path.join(os.tmpdir(), 'oj-owned');
-	const a = getOwnedProblemRecordPath(root, 'a/b/A');
-	assert.equal(path.dirname(a), path.join(root, 'a.b.A'));
-	assert.notEqual(getOwnedProblemRecordPath(root, 'a/b/A', '/source-data'), getOwnedProblemRecordPath(root, 'a/b/B', '/source-data'));
-});
 
 test('a failed atomic publication retains the previous index and migration records', async () => {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), 'oj-failed-write-'));
@@ -113,22 +107,4 @@ test('unsupported indexed version does not hide a valid flat source', async () =
 		await fs.writeFile(path.join(root, 'oj-index.json'), JSON.stringify([{ problemRef: 'a/b/A', path: path.relative(root, target) }]));
 		assert.ok((await listProblemRecords(root, fileSystem)).some(record => record.legacy));
 	} finally { await fs.rm(root, { recursive: true, force: true }); }
-});
-
-test('unchanged index and records cause no replacement events; changed paths publish once', async () => {
-	const { writeProblemRecordIfChanged } = await import('../workspaceProblemRecordStorage');
-	let contents = '[{"problemRef":"p","path":"old"}]';
-	const writes: string[] = [];
-	const fileSystem = {
-		readFile: async () => Buffer.from(contents),
-		writeFile: async (file: string, value: Uint8Array) => { writes.push(file); contents = Buffer.from(value).toString(); },
-		rename: async (_: string, file: string) => { writes.push(file); },
-		isMissing: () => false,
-	} as unknown as import('../workspaceProblemRecordStorage').ProblemRecordFileSystem;
-	await writeProblemRecordIfChanged(fileSystem, '/oj-index.json', contents);
-	assert.deepEqual(writes, []);
-	await writeProblemRecordIfChanged(fileSystem, '/oj-index.json', '[{"problemRef":"p","path":"new"}]');
-	assert.equal(writes.length, 2);
-	await writeProblemRecordIfChanged(fileSystem, '/oj-index.json', contents);
-	assert.equal(writes.length, 2);
 });

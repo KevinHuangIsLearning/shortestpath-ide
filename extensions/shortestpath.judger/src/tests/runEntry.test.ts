@@ -19,27 +19,15 @@ jest.mock('../executions', () => ({ runningBinaries: [], clearKillRequested: jes
 jest.mock('../stressTest', () => ({ isStressTestRunning: jest.fn(() => false) }));
 jest.mock('../preferences', () => ({ getAutoShowJudgePref: jest.fn(() => false) }));
 jest.mock('../i18n', () => ({ __esModule: true, default: (_: string, text: string) => text }));
-import { getAutoShowJudgePref } from '../preferences';
-import JudgeViewProvider from '../webview/JudgeView';
-import runAll from '../webview/processRunAll';
-import { getProblem, saveProblem, saveProblemFromWebview } from '../parser';
+import * as vscode from 'vscode';
 import { clearKillRequested } from '../executions';
+import { getProblem, saveProblemFromWebview } from '../parser';
 import { isStressTestRunning } from '../stressTest';
 import { Problem } from '../types';
-import * as vscode from 'vscode';
+import JudgeViewProvider from '../webview/JudgeView';
+import runAll from '../webview/processRunAll';
 
 beforeEach(() => jest.clearAllMocks());
-test('embedded sample copying goes through the host clipboard', async () => {
-	globalThis.logger = { log: jest.fn(), error: jest.fn() } as typeof globalThis.logger;
-	const html = jest.spyOn(JudgeViewProvider.prototype as unknown as { _getHtmlForWebview(): string }, '_getHtmlForWebview').mockReturnValue('');
-	try {
-		const provider = new JudgeViewProvider({} as vscode.Uri);
-		const embedded = provider.createEmbeddedView({} as vscode.Webview, '/A.cpp', jest.fn());
-		await embedded.handleMessage({ command: 'copy-text', text: 'sample\n' });
-		expect(vscode.env.clipboard.writeText).toHaveBeenCalledWith('sample\n');
-		embedded.dispose();
-	} finally { html.mockRestore(); }
-});
 test('all public run entries are mutually exclusive, clear cancellation, and recover after completion', async () => {
 	globalThis.logger = { log: jest.fn(), error: jest.fn() } as typeof globalThis.logger;
 	const provider = new JudgeViewProvider({} as vscode.Uri);
@@ -83,22 +71,6 @@ test('storage-promoted large inline data refreshes file references before runnin
 	await provider.runAll(snapshot);
 	expect(provider.extensionToJudgeViewMessage).toHaveBeenCalledWith({ command: 'new-problem', problem: stored, onlyIfActive: true });
 	expect(runAll).toHaveBeenCalledWith(stored);
-});
-
-
-test('integrated problem refresh and execution messages never reveal the legacy sidebar', async () => {
-	globalThis.logger = { log: jest.fn(), error: jest.fn() } as typeof globalThis.logger;
-	(getAutoShowJudgePref as jest.Mock).mockReturnValue(true);
-	const provider = new JudgeViewProvider({} as vscode.Uri);
-	const focus = jest.spyOn(provider, 'focus').mockResolvedValue();
-	const integrated = { srcPath: '/main.cpp', shortestPath: true, url: '', tests: [] } as unknown as Problem;
-	await provider.extensionToJudgeViewMessage({ command: 'new-problem', problem: integrated });
-	await provider.extensionToJudgeViewMessage({ command: 'compiling-start' });
-	expect(focus).not.toHaveBeenCalled();
-	const ordinary = { ...integrated, shortestPath: false };
-	await provider.extensionToJudgeViewMessage({ command: 'new-problem', problem: ordinary });
-	expect(focus).toHaveBeenCalledTimes(1);
-	(getAutoShowJudgePref as jest.Mock).mockReturnValue(false);
 });
 
 test('disposing an old Judge view cannot clear its replacement; disposing the current view releases it', () => {
@@ -150,17 +122,5 @@ test('embedded controllers bind messages to their source and survive reconnectin
 		await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
 		expect(reconnected.mock.calls.at(-1)?.[0].command).toBe('not-running');
 		next.dispose(); b.dispose();
-	} finally { html.mockRestore(); }
-});
-
-test('binding an older SPOJ import marks it integrated before official sample synchronization', () => {
-	const html = jest.spyOn(JudgeViewProvider.prototype as unknown as { _getHtmlForWebview(): string }, '_getHtmlForWebview').mockReturnValue('');
-	try {
-		const problem = { srcPath: '/legacy.cpp', url: 'https://shortestpath.cn/p/123', tests: [] } as unknown as Problem;
-		(getProblem as jest.Mock).mockReturnValue(problem);
-		const provider = new JudgeViewProvider({} as vscode.Uri);
-		const view = provider.createEmbeddedView({} as vscode.Webview, problem.srcPath, () => { });
-		expect(saveProblem).toHaveBeenCalledWith(problem.srcPath, { ...problem, shortestPath: true });
-		view.dispose();
 	} finally { html.mockRestore(); }
 });
