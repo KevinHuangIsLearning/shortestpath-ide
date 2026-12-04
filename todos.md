@@ -3,6 +3,7 @@
 # Todos
 
 - [ ] 继续检查其他应用了新设计的页面，调整背景和卡片的对比度。
+- [ ] Judger 题目计时新增 编辑器 tab 关闭之后 暂停计时。
 - [ ] 删除 Terminal 与主 Editor 之间的空隙，使其衔接方式与 Sidebar 和主 Editor 一致。
 
 - [ ] **P1 · Markdown 关闭前可能丢失最后一段输入。** Vditor 的 `input` 回调默认延迟 800 毫秒，原生输入监听只设置 `dirty`，此时关闭标签页可能未同步宿主，也没有未保存提示。及时同步输入，让关闭和保存流程等待同步完成。（人类意见：关闭之前线保存一次）位置：`extensions/shortestpath.judger/static/markdown-editor.js:53–58`。
