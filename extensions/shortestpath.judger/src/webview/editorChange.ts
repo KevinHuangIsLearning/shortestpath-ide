@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { getJudgeViewProvider, updateJudgeVisibility } from '../extension';
-import { getProblem } from '../parser';
+import { getProblem, saveProblem } from '../parser';
+import { pauseProblemTimer, resumeProblemTimer } from '../problemTimer';
 import { usesIntegratedTests } from '../integratedTests';
 import { getProblemForDocument, localProblemDraft } from '../utils';
 import { getAutoShowJudgePref, getDefaultOnlineJudge } from '../preferences';
@@ -44,7 +45,9 @@ export const editorChanged = async (e: vscode.TextEditor | undefined) => {
 };
 
 /** Text editors and paired source tabs share the same path-based refresh. */
-const refreshJudgeForSource = (document: JudgeDocument, problem: Problem | undefined) => {
+const refreshJudgeForSource = (document: JudgeDocument, problemArg: Problem | undefined) => {
+	const problem = problemArg?.timePausedAtUnixMs !== undefined ? resumeProblemTimer(problemArg) : problemArg;
+	if (problemArg?.timePausedAtUnixMs !== undefined && problem) { saveProblem(problem.srcPath, problem, false, false, true); }
 	updateJudgeVisibility(problem);
 	const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
 	const tabUri = (tab?.input as { uri?: vscode.Uri } | undefined)?.uri;
@@ -102,6 +105,29 @@ export const editorClosed = (e: vscode.TextDocument) => {
 	const srcPath = e.uri.fsPath;
 	if (lastActiveSourcePath === srcPath) {
 		lastActiveSourcePath = undefined;
+	}
+};
+
+/** Pause/resume the Judger clock as the source's editor tab opens or closes. */
+export const editorTabsChanged = (opened: readonly vscode.Tab[], closed: readonly vscode.Tab[]) => {
+	const sourcePath = (tab: vscode.Tab) => {
+		const uri = (tab.input as { uri?: vscode.Uri } | undefined)?.uri;
+		return uri?.scheme === 'file' ? uri.fsPath : undefined;
+	};
+	for (const tab of closed) {
+		const source = sourcePath(tab);
+		if (!source || vscode.window.tabGroups.all.some(group => group.tabs.some(openTab => sourcePath(openTab) === source))) { continue; }
+		const problem = getProblem(source);
+		if (problem && problem.timePausedAtUnixMs === undefined) {
+			const paused = pauseProblemTimer(problem);
+			if (paused !== problem) { saveProblem(source, paused, false, false, true); }
+		}
+	}
+	for (const tab of opened) {
+		const source = sourcePath(tab);
+		if (!source) { continue; }
+		const problem = getProblem(source);
+		if (problem?.timePausedAtUnixMs !== undefined) { saveProblem(source, resumeProblemTimer(problem), false, false, true); }
 	}
 };
 

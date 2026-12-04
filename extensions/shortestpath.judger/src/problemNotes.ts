@@ -7,25 +7,103 @@ import * as vscode from 'vscode';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { getProbSaveLocation } from './parser';
+import { renamedSource, SourceRename } from './sourceLifecycle';
 
 interface EmbeddedDrawing {
 	handleMessage(message: unknown): Promise<void>;
-	flush(): Promise<void>;
 }
 interface DrawApi {
 	createEmbeddedDrawing(folder: string, post: (message: object) => void, language: string): EmbeddedDrawing;
 }
 
+const notesBase = (source: string) => getProbSaveLocation(source, false, true);
+
+async function statIfExists(file: string) {
+	return fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+		if (error.code === 'ENOENT') { return undefined; }
+		throw error;
+	});
+}
+
+async function moveNotesStorage(from: string, to: string, renames: SourceRename[]): Promise<void> {
+	const moves: SourceRename[] = [];
+	for (const suffix of ['.notes.md', '.drawing']) {
+		const oldStorage = from + suffix;
+		const oldPath = renamedSource(oldStorage, renames) ?? oldStorage;
+		const newPath = to + suffix;
+		if (oldPath === newPath) { continue; }
+		const storage = await statIfExists(oldPath);
+		if (!(suffix === '.drawing' ? storage?.isDirectory() : storage?.isFile())) { continue; }
+		if ((await fs.lstat(path.dirname(oldPath))).isSymbolicLink() || (await statIfExists(path.dirname(newPath)))?.isSymbolicLink()) {
+			throw new Error('Notes storage is a symbolic link');
+		}
+		if (await statIfExists(newPath)) { throw new Error('Notes already exist at the destination'); }
+		moves.push({ oldPath, newPath });
+	}
+	const completed: SourceRename[] = [];
+	try {
+		for (const move of moves) {
+			await fs.mkdir(path.dirname(move.newPath), { recursive: true });
+			await fs.rename(move.oldPath, move.newPath);
+			completed.push(move);
+		}
+	} catch (error) {
+		for (const move of completed.reverse()) { await fs.rename(move.newPath, move.oldPath); }
+		throw error;
+	}
+}
+
+async function visitRenamedSources(rename: SourceRename, visit: (oldPath: string, newPath: string) => Promise<void>): Promise<void> {
+	const walk = async (oldPath: string, newPath: string): Promise<void> => {
+		const stat = await statIfExists(newPath);
+		if (stat?.isFile()) { await visit(oldPath, newPath); }
+		if (!stat?.isDirectory()) { return; }
+		for (const entry of await fs.readdir(newPath)) {
+			if (entry !== '.shortestpath') { await walk(path.join(oldPath, entry), path.join(newPath, entry)); }
+		}
+	};
+	await walk(rename.oldPath, rename.newPath);
+}
+
 /** Open independent notes and a shared Excalidraw draft for one source. */
 export function registerProblemNotes(context: vscode.ExtensionContext): void {
-	const panels = new Map<string, vscode.WebviewPanel>();
+	const zh = vscode.env.language.toLowerCase().startsWith('zh');
+	const panels = new Map<string, { panel: vscode.WebviewPanel; sourcePath: string; base: string; rebind(): void }>();
+	let pending = Promise.resolve();
+	const enqueue = (task: () => Promise<void>) => { pending = pending.then(task).catch(error => console.error(error)); };
+	context.subscriptions.push(vscode.workspace.onDidRenameFiles(event => {
+		const renames = event.files.filter(item => item.oldUri.scheme === 'file' && item.newUri.scheme === 'file')
+			.map(item => ({ oldPath: item.oldUri.fsPath, newPath: item.newUri.fsPath }));
+		const migrate = async (oldPath: string, newPath: string) => {
+			const binding = panels.get(oldPath);
+			const oldBase = binding?.base ?? notesBase(oldPath);
+			let base = notesBase(newPath);
+			try {
+				await moveNotesStorage(oldBase, base, renames);
+			} catch (error) {
+				base = renamedSource(oldBase, renames) ?? oldBase;
+				console.error('Could not move problem notes', error);
+				// allow-any-unicode-next-line
+				void vscode.window.showErrorMessage(zh ? '无法迁移速记或画图。' : 'Could not move notes or drawing.');
+			}
+			if (binding && panels.get(oldPath) === binding) {
+				panels.delete(oldPath);
+				binding.sourcePath = newPath;
+				binding.base = base;
+				panels.set(newPath, binding);
+				binding.rebind();
+			}
+		};
+		enqueue(async () => {
+			for (const rename of renames) { await visitRenamedSources(rename, migrate); }
+		});
+	}));
 	context.subscriptions.push(vscode.commands.registerCommand('judger.openProblemNotes', async (sourcePathArg?: string) => {
 		const source = sourcePathArg ? vscode.Uri.file(sourcePathArg) : vscode.window.activeTextEditor?.document.uri;
 		if (!source || source.scheme !== 'file') { return; }
 		const sourcePath = source.fsPath;
 		const existing = panels.get(sourcePath);
-		if (existing) { existing.reveal(); return; }
-		const zh = vscode.env.language.toLowerCase().startsWith('zh');
+		if (existing) { existing.panel.reveal(); return; }
 		// allow-any-unicode-next-line
 		const title = zh ? '速记' : 'Notes';
 		const drawExtension = vscode.extensions.getExtension<DrawApi>('shortestpath.shortestpath-draw');
@@ -34,38 +112,45 @@ export function registerProblemNotes(context: vscode.ExtensionContext): void {
 			enableScripts: true, retainContextWhenHidden: true,
 			localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'dist'), ...(drawDist ? [drawDist] : [])],
 		});
-		panels.set(sourcePath, panel);
-		// Assigned after the sketchpad extension activates, so this cannot be const.
-		// eslint-disable-next-line prefer-const
 		let drawing: EmbeddedDrawing | undefined;
-		let disposed = false;
-		panel.onDidDispose(() => { disposed = true; panels.delete(sourcePath); void drawing?.flush(); });
 		let drawApi: DrawApi | undefined;
+		let disposed = false;
+		const binding = {
+			panel, sourcePath, base: notesBase(sourcePath),
+			rebind: () => {
+				drawing = drawApi?.createEmbeddedDrawing(`${binding.base}.drawing`, message => { void panel.webview.postMessage({ type: 'drawMessage', message }); }, vscode.env.language);
+			},
+		};
+		panels.set(sourcePath, binding);
+		panel.onDidDispose(() => { disposed = true; if (panels.get(binding.sourcePath) === binding) { panels.delete(binding.sourcePath); } });
 		try { drawApi = await drawExtension?.activate(); } catch (error) { console.error('Could not activate sketchpad', error); }
 		if (disposed) { return; }
-		const base = getProbSaveLocation(sourcePath, false, true);
-		const file = `${base}.notes.md`;
-		drawing = drawApi?.createEmbeddedDrawing(`${base}.drawing`, message => { void panel.webview.postMessage({ type: 'drawMessage', message }); }, vscode.env.language);
-		let pending = Promise.resolve();
+		binding.rebind();
+		const notesFile = () => `${binding.base}.notes.md`;
 		panel.webview.onDidReceiveMessage((message: { type?: string; value?: string; message?: unknown }) => {
 			if (message.type === 'close') {
 				panel.dispose();
 			} else if (message.type === 'toggleMaximize') {
-				void vscode.commands.executeCommand<boolean>('shortestpath.problemNotes.toggleMaximize', sourcePath).then(maximized => panel.webview.postMessage({ type: 'windowState', maximized: maximized === true }));
+				void vscode.commands.executeCommand<boolean>('shortestpath.problemNotes.toggleMaximize', binding.sourcePath).then(maximized => panel.webview.postMessage({ type: 'windowState', maximized: maximized === true }));
 			} else if (message.type === 'draw') {
-				void drawing?.handleMessage(message.message);
+				enqueue(async () => { await drawing?.handleMessage(message.message); });
 			} else if (message.type === 'ready') {
-				const read = fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') { return ''; } throw error; });
-				void read.then(value => panel.webview.postMessage({ type: 'init', value }), () => {
-					// allow-any-unicode-next-line
-					void vscode.window.showErrorMessage(zh ? '无法读取速记。' : 'Could not read notes.');
-					void panel.webview.postMessage({ type: 'init' });
+				enqueue(async () => {
+					const read = fs.readFile(notesFile(), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') { return ''; } throw error; });
+					await read.then(value => panel.webview.postMessage({ type: 'init', value }), () => {
+						// allow-any-unicode-next-line
+						void vscode.window.showErrorMessage(zh ? '无法读取速记。' : 'Could not read notes.');
+						void panel.webview.postMessage({ type: 'init' });
+					});
 				});
 			} else if (message.type === 'save' && typeof message.value === 'string') {
 				const value = message.value;
-				pending = pending.catch(() => { }).then(async () => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value, 'utf8'); })
+				enqueue(async () => {
+					const file = notesFile();
+					try { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value, 'utf8'); }
 					// allow-any-unicode-next-line
-					.catch(() => { void vscode.window.showErrorMessage(zh ? '无法保存速记。' : 'Could not save notes.'); });
+					catch { void vscode.window.showErrorMessage(zh ? '无法保存速记。' : 'Could not save notes.'); }
+				});
 			}
 		});
 		const root = panel.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'dist', 'vditor'));

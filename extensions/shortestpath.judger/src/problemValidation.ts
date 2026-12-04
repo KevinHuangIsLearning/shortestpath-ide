@@ -27,11 +27,12 @@ const ARRAY_FIELDS = [
 /** Names of the fields in `patch` that violate the shared constraints. */
 export function invalidProblemPatchFields(patch: Partial<Problem>): string[] {
     const invalid: string[] = [];
-    for (const key of ['timeSpentMs', 'timeStartedAtUnixMs', 'timeAcceptedAtUnixMs'] as const) {
+	for (const key of ['timeSpentMs', 'timeStartedAtUnixMs', 'timePausedAtUnixMs', 'timeAcceptedAtUnixMs'] as const) {
         const value = patch[key];
         if (value !== undefined && (!Number.isFinite(value) || value < 0)) { invalid.push(key); }
     }
     if (patch.timeStartedAtUnixMs !== undefined && patch.timeAcceptedAtUnixMs !== undefined && patch.timeAcceptedAtUnixMs < patch.timeStartedAtUnixMs) { invalid.push('timeAcceptedAtUnixMs'); }
+	if (patch.timeStartedAtUnixMs !== undefined && patch.timePausedAtUnixMs !== undefined && patch.timePausedAtUnixMs < patch.timeStartedAtUnixMs) { invalid.push('timePausedAtUnixMs'); }
     for (const key of STRING_FIELDS) {
         const value = patch[key];
         if (value !== undefined && typeof value !== 'string') { invalid.push(key); }

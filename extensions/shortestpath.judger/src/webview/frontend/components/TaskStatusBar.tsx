@@ -58,8 +58,7 @@ export default function TaskStatusBar(props: {
 				title={t('setOnlineJudge')}
 				onClick={props.onToggleOnlineJudge}
 			>
-				// allow-any-unicode-next-line
-				<span aria-hidden="true">{props.onlineJudgeEnv ? '☑' : '☐'}</span>{' '}
+				<span aria-hidden="true">{props.onlineJudgeEnv ? '\u2611' : '\u2610'}</span>{' '}
 				<span className="oj-code">{t('setOnlineJudge')}</span>
 			</button>
 			{props.warning}

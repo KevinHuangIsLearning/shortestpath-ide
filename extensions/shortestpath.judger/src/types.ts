@@ -129,6 +129,7 @@ export type Problem = {
     dashboardCompletion?: 'none' | 'partial' | 'accepted';
     storageRevision?: string;
     timeStartedAtUnixMs?: number;
+	timePausedAtUnixMs?: number;
     timeAcceptedAtUnixMs?: number;
     timePartialAcceptedAtUnixMs?: number;
     compilerCommand?: string;

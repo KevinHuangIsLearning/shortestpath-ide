@@ -82,11 +82,15 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 	private get ordinaryRunRunning(): boolean { return JudgeViewProvider.runOwner !== undefined; }
 	private set ordinaryRunRunning(value: boolean) {
 		if (value) { JudgeViewProvider.runOwner = this; }
-		else if (JudgeViewProvider.runOwner === this) { JudgeViewProvider.runOwner = undefined; }
+		else if (JudgeViewProvider.runOwner === this) {
+			JudgeViewProvider.runOwner = undefined;
+			this.embedded?.onIdle(this);
+		}
 	}
 	public get isOrdinaryRunRunning(): boolean { return this.ordinaryRunRunning; }
 	private readonly embeddedViews = new Set<JudgeViewProvider>();
 	private embeddedListeners = new Set<(message: VSToWebViewMessage) => void>();
+	private pendingEmbeddedMessages = 0;
 	public isViewVisible(): boolean { return this._view?.visible === true; }
 	private readonly recentProblems = new Map<string, Problem>();
 	private readonly freopenSnapshots = new Map<string, string>();
@@ -109,7 +113,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		return this._view === undefined;
 	}
 
-	constructor(private readonly _extensionUri: vscode.Uri, private readonly embedded?: { sourcePath: string; postMessage(message: VSToWebViewMessage): void }) { }
+	constructor(private readonly _extensionUri: vscode.Uri, private readonly embedded?: { sourcePath: string; postMessage(message: VSToWebViewMessage): void; onIdle(controller: JudgeViewProvider): void }) { }
 
 	/** The same controller and frontend can be hosted by a problem page. */
 	public createEmbeddedView(webview: vscode.Webview, sourcePath: string, postMessage: (message: VSToWebViewMessage) => void) {
@@ -119,18 +123,45 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		let view = [...this.embeddedViews].find(value => value.embedded?.sourcePath === sourcePath);
 		if (!view) {
 			const listeners = new Set<(message: VSToWebViewMessage) => void>();
-			view = new JudgeViewProvider(this._extensionUri, { sourcePath, postMessage: message => { for (const listener of listeners) { listener(message); } } });
+			const controller = new JudgeViewProvider(this._extensionUri, {
+				sourcePath,
+				postMessage: message => { for (const listener of listeners) { listener(message); } },
+				onIdle: view => this.releaseEmbeddedView(view, sourcePath),
+			});
+			view = controller;
 			view.embeddedListeners = listeners;
 		}
 		this.embeddedViews.add(view);
-		view.embeddedListeners.add(postMessage);
 		const controller = view;
+		const listener = (message: VSToWebViewMessage) => postMessage(message);
+		controller.embeddedListeners.add(listener);
+		let disposed = false;
 		return {
 			html: controller._getHtmlForWebview(webview),
-			handleMessage: (message: WebviewToVSEvent) => controller.handleMessage(message),
-			refresh: () => controller.extensionToJudgeViewMessage({ command: 'new-problem', problem: getProblem(sourcePath) ?? undefined }),
-			dispose: () => { controller.embeddedListeners.delete(postMessage); },
+			handleMessage: async (message: WebviewToVSEvent) => {
+				if (disposed) { return; }
+				controller.pendingEmbeddedMessages++;
+				try { await controller.handleMessage(message); }
+				finally {
+					controller.pendingEmbeddedMessages--;
+					this.releaseEmbeddedView(controller, sourcePath);
+				}
+			},
+			refresh: async () => { if (!disposed) { await controller.extensionToJudgeViewMessage({ command: 'new-problem', problem: getProblem(sourcePath) ?? undefined }); } },
+			dispose: () => {
+				disposed = true;
+				controller.embeddedListeners.delete(listener);
+				this.releaseEmbeddedView(controller, sourcePath);
+			},
 		};
+	}
+
+	private releaseEmbeddedView(controller: JudgeViewProvider, sourcePath: string): void {
+		if (controller.embeddedListeners.size || controller.pendingEmbeddedMessages || JudgeViewProvider.runOwner === controller) { return; }
+		if (!this.embeddedViews.delete(controller)) { return; }
+		controller.currentProblem = undefined;
+		controller.recentProblems.clear();
+		if (this.problemPath !== sourcePath) { this.freopenSnapshots.delete(sourcePath); }
 	}
 
 	public resolveWebviewView(webviewView: vscode.WebviewView) {

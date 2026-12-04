@@ -269,6 +269,14 @@ export function getFloatingOuterGutterEdges(layoutService: IWorkbenchLayoutServi
 	return { left: owners.left === partId, right: owners.right === partId };
 }
 
+/** The bottom panel shares the borderless ShortestPath solving surface. */
+export function isFloatingBottomPanelJoinedToEditor(layoutService: IWorkbenchLayoutService): boolean {
+	return layoutService.isFloatingPanelsEnabled()
+		&& layoutService.mainContainer.classList.contains('shortestpath-dual-mode')
+		&& layoutService.getPanelPosition() === Position.BOTTOM
+		&& layoutService.isVisible(Parts.EDITOR_PART, mainWindow);
+}
+
 /**
  * Horizontal margins (in pixels) a floating pane composite reserves, mirroring the
  * margins in `floatingPanels.css`.
@@ -292,7 +300,8 @@ export function getFloatingPaneCompositeHorizontalMargins(layoutService: IWorkbe
 	// Mirrors shortestPathMode.css; retain gutters on the workspace perimeter.
 	const joinsSolvingSurface = layoutService.mainContainer.classList.contains('shortestpath-dual-mode')
 		&& (partId === Parts.SIDEBAR_PART || partId === Parts.EDITOR_PART);
-	const leading = meetsActivityBarRail || joinsSolvingSurface ? FLOATING_PANEL_INNER_MARGIN : margin;
+	const joinsBottomPanel = partId === Parts.PANEL_PART && isFloatingBottomPanelJoinedToEditor(layoutService);
+	const leading = meetsActivityBarRail || joinsSolvingSurface || joinsBottomPanel ? FLOATING_PANEL_INNER_MARGIN : margin;
 
 	return {
 		left: outerGutter.left ? outerMargin : leading,
@@ -340,7 +349,7 @@ export function getFloatingPaneCompositeVerticalMargins(
 	return {
 		top: outerEdges.top
 			? isFloatingTopEdgeExposed(layoutService, targetWindow) ? outerMargin : FLOATING_PANEL_INNER_MARGIN
-			: margin,
+			: partId === Parts.PANEL_PART && layoutService.getPanelPosition() === Position.BOTTOM ? FLOATING_PANEL_INNER_MARGIN : margin,
 		bottom: outerEdges.bottom
 			? statusBarVisible ? FLOATING_PANEL_MARGIN : outerMargin
 			: FLOATING_PANEL_INNER_MARGIN

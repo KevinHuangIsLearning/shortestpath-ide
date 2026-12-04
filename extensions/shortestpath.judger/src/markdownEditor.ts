@@ -31,12 +31,17 @@ export function registerMarkdownEditor(context: vscode.ExtensionContext): void {
 					return;
 				}
 				if (message.type !== 'edit' || typeof message.content !== 'string' || typeof message.version !== 'number') { return; }
+				const content = message.content.replace(/\r?\n/g, document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n');
 				if (readOnly || message.version !== document.version) { post('conflict'); return; }
-				if (message.content === document.getText()) { post('ack'); return; }
+				if (content === document.getText()) { post('ack'); return; }
 				const edit = new vscode.WorkspaceEdit();
-				edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), message.content);
-				const ok = await vscode.workspace.applyEdit(edit);
-				post(ok && document.getText() === message.content ? 'ack' : 'conflict');
+				edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), content);
+				try {
+					const ok = await vscode.workspace.applyEdit(edit);
+					post(ok && document.getText() === content ? 'ack' : 'conflict');
+				} catch {
+					post('conflict');
+				}
 			});
 			panel.onDidDispose(() => { disposed = true; changes.dispose(); messages.dispose(); });
 		},
