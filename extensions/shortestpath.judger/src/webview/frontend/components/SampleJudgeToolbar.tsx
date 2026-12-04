@@ -1,10 +1,18 @@
 import React, { useState } from 'react';
 import { t } from '../i18n';
+import { progressPercent } from '../selectors';
 import { useMenuDismiss } from '../useMenuDismiss';
 
-/** Problem-page controls share the sample heading rather than sidebar chrome. */
+/**
+ * Problem-page controls share the sample heading rather than sidebar chrome.
+ * The current task also lives here: the page has no room for a status bar under
+ * the last sample, so the state sits beside the heading instead.
+ */
 export default function SampleJudgeToolbar(props: {
 	busy: boolean;
+	/** What the judger is doing now; only read while `busy`. */
+	label: string;
+	progress?: { value: number; total: number } | null;
 	onRun(): void;
 	onStop(): void;
 	onAdd(): void;
@@ -16,7 +24,16 @@ export default function SampleJudgeToolbar(props: {
 	useMenuDismiss(() => setOpen(false), '[data-sample-judge-menu]');
 	const action = (run: () => void) => { setOpen(false); run(); };
 	return <div className="sample-judge-toolbar">
-		<h2>{t('samples')}</h2>
+		<div className="sample-judge-heading">
+			<h2>{t('samples')}</h2>
+			{props.busy && <div className="sample-judge-status task-line" role="status" aria-live="polite">
+				<span className="task-spinner" aria-hidden="true"><i className="codicon codicon-loading" /></span>
+				<span className="task-label">{props.label}</span>
+				{props.progress && <div className="stress-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={props.progress.total} aria-valuenow={props.progress.value}>
+					<div className="stress-progress-bar" style={{ width: `${progressPercent(props.progress.value, props.progress.total)}%` }} />
+				</div>}
+			</div>}
+		</div>
 		<div className="sample-judge-actions">
 			<button type="button" className={`btn ${props.busy ? 'btn-orange' : 'btn-green'} sample-run-all`} title={t(props.busy ? 'stop' : 'runAll')} onClick={props.busy ? props.onStop : props.onRun}>
 				<i className={`codicon codicon-${props.busy ? 'debug-stop' : 'play'}`} aria-hidden="true" />

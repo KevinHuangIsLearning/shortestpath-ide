@@ -42,6 +42,7 @@ export default function CaseView(props: {
 	drag?: CaseDrag;
 	stop: () => void;
 	openFile?: (path: string) => void;
+	compare?: () => void;
 	readonlyData?: boolean;
 	title?: string;
 	explanationHtml?: string;
@@ -309,7 +310,10 @@ export default function CaseView(props: {
 							)}
 						</div>}
 						{result?.diff?.preview && !result.diff.isMatch && <div className="output-diff-preview">
-							<h4 className="case-section-title">{t('diffPreview')}</h4>
+							<div className="output-diff-head">
+								<h4 className="case-section-title">{t('diffPreview')}</h4>
+								<button type="button" className="btn btn-black" onClick={() => props.compare?.()}>{t('viewFullDiff')}</button>
+							</div>
 							<div className="output-diff-lines">
 								{result.diff.lines.map((line, index) => <React.Fragment key={index}>
 									{line.expected !== null && <div className="output-diff-line diff-removed" aria-label={t('expectedOutputLabel')}>
