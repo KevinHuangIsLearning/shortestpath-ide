@@ -2,19 +2,43 @@
 
 **下载、使用本软件即代表同意 GPL-3.0 license 协议**。
 
-## v0.4.17 更新 / What's New
+## v0.4.18 更新 / What's New
 
-- 修复重启 IDE 后首次连接题目时，题面可能无法显示、需要再次同步的问题。
-- 修复 Linux 首次配置及从浏览器导入题目时可能遇到的问题。
-- 新增时间线开关，可在简易设置中开启，方便查看文件修改记录。
-- 改善 macOS 内置浏览器的触控板返回手势体验。
+### 简体中文
+
+#### 新增
+
+- 升级 ShortestPath OJ 的样例测试功能。
+- 新增题目速记，可以随手记下思路，吐槽题目啦！支持 Markdown 语法。也可以随手画张草图。
+- 从浏览器新标签页就能整理收藏，也可以在工作台查看下载状态。
+- Judger 支持预览长输出的差异并打开完整对比。关闭对拍页面后任务会继续，重开可查看进度。同一道题会记住上次选的生成器和标程。
+- 关闭题目的所有源码标签页会暂停本地做题计时，重新打开时继续。源码里用了 `freopen`，也可以用标准输入输出跑测试。
+- 翻新 UI。
+
+#### 修复
+
+- 改进 macOS 触控板返回手势，修复切换模式后网页仍挡在编辑器上的问题。
+- 修复程序崩溃时已打印的内容可能看不到、超时结果用时显示不准的问题。
+- 修复 ShortestPath OJ 题目导入路径错误和重复导入后仍显示旧样例的问题。
+- C/C++ 补全默认不再会自动插入头文件，配置预览中的临时文件也不会再冒出诊断提示。
 
 ### English
 
-- Fix problem statements sometimes failing to display on the first connection after restarting the IDE, requiring another sync.
-- Fix issues with first-run setup and importing problems from the browser on Linux.
-- Add a Timeline toggle in Simple Settings to make file history easier to access.
-- Improve trackpad back navigation in the built-in browser on macOS.
+#### New
+
+- Upgraded sample testing on ShortestPath OJ.
+- New Problem Notes give you a place to jot down ideas or vent about a problem. Markdown is supported, and you can also draw a quick sketch.
+- Organize favorites on the browser’s New Tab page and check download status in the workbench.
+- Judger previews differences in long output and can open the full comparison. Stress tests keep running after you close the page. Reopen it to check progress, and each problem remembers your last generator and reference solution.
+- Closing all source tabs for a problem pauses its local timer. Reopen a tab to resume. You can also run tests with standard input and output when your source uses `freopen`.
+- Refreshed the interface.
+
+#### Fixes
+
+- Improved the macOS trackpad back gesture and fixed web pages sometimes covering the editor after switching modes.
+- Fixed missing output when a program crashes and incorrect elapsed times on time limit results.
+- Fixed incorrect ShortestPath OJ import paths and stale samples after reimporting.
+- C/C++ completions no longer insert headers by default, and temporary setup preview files no longer produce diagnostics.
 
 The English version follows the Chinese version.
 

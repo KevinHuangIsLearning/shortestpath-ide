@@ -28,6 +28,9 @@
 - 打包前运行 `npm run compile-oi-extensions`；构建与产物遵循 `.github/workflows/release.yml`。
 - 标签：正式版 `Release-v*`，预发布 `Beta-v*`。正式版同步 `product.json.shortestPathVersion`、`latest.json` 版本与下载链接及 `docs/release-notes.md`。
 - 发布说明简述用户可见的场景、问题和变化，省略无关实现与测试细节；各入口及中英文内容一致。
+- 更新日志只分「新增」和「修复」，新增在前，英文对应 New 和 Fixes。每条写用户能做什么，或遇到的什么问题解决了。细碎的调整，比如调整按钮样式、调整间距，统一写成优化使用体验，因为他不值得单独列出来。
+- 新版本的 changelog 写在 `docs/release-notes.md` 顶部的「更新 / What's New」章节，保留后面的下载说明。GitHub Release 直接使用此文件。
+- 同步写入 `release-notes/<version>.md`，供 IDE 升级后打开该版本的更新说明，不附下载指南。IDE 更新提示读取 `latest.json.releaseNote`，发版时与版本号和下载链接一起同步。
 
 ## 上游同步红线
 
