@@ -243,7 +243,7 @@ jobs:
   build-macos:
     needs: validate-release
     name: Build macOS ARM64
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 90
     env:
       VSCODE_ARCH: arm64
