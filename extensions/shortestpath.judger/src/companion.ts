@@ -581,11 +581,12 @@ export const handleNewProblem = async (problem: Problem, preferredSourcePath?: s
     problem.browserProblemUrl = displayTarget ? (displayTarget.source === 'vjudge' ? appendVjudgeUrlSuffix(displayTarget.url, getVjudgeUrlSuffix()) : displayTarget.url) : undefined;
     // Add fields absent in competitive companion.
     problem.srcPath = srcPath;
+    const protectSamples = usesIntegratedTests(problem);
     problem.tests = problem.tests.map((testcase, index) => ({
         ...testcase,
         // Pass in index to avoid generating duplicate id
         id: randomId(index),
-        origin: 'sample' as const, sampleIndex: index,
+        ...(protectSamples ? { origin: 'sample' as const, sampleIndex: index } : {}),
     }));
     problem = preserveIntegratedTests(problem, getProblem(srcPath) ?? (previousSourcePath ? getProblem(previousSourcePath) : null));
 

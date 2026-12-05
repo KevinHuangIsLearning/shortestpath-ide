@@ -6,6 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { Problem, TestCase } from './types';
+import { usesIntegratedTests } from './integratedTests';
 
 type StoredProblem = {
 	version: 1;
@@ -15,6 +16,18 @@ type StoredProblem = {
 };
 
 const MAX_INLINE_BYTES = 65536;
+
+function restoreEditableSamples(problem: Problem): Problem {
+	if (!usesIntegratedTests(problem)) {
+		for (const test of problem.tests) {
+			if (test.origin === 'sample') {
+				delete test.origin;
+				delete test.sampleIndex;
+			}
+		}
+	}
+	return problem;
+}
 
 function storeLargeText(directory: string, text: string, suffix: string): string {
 	const file = path.join(directory, 'files', `${crypto.createHash('sha256').update(text).digest('hex')}.${suffix}`);
@@ -43,7 +56,7 @@ export function readStoredProblem(legacyPath: string): Problem | null {
 		if (!Array.isArray(legacy.tests)) {
 			throw new Error('Invalid legacy problem data');
 		}
-		return legacy;
+		return restoreEditableSamples(legacy);
 	}
 	for (; ;) {
 		const contents = fs.readFileSync(manifest, 'utf8');
@@ -65,7 +78,7 @@ export function readStoredProblem(legacyPath: string): Problem | null {
 					'utf8',
 				);
 			};
-			return {
+			return restoreEditableSamples({
 				...stored.problem,
 				tests: stored.tests.map(test => {
 					const input = test.inputPath ? '' : read(test.input);
@@ -77,7 +90,7 @@ export function readStoredProblem(legacyPath: string): Problem | null {
 						...(inputPath ? { inputPath } : {}), ...(outputPath ? { outputPath } : {})
 					};
 				}),
-			};
+			});
 		} catch (error) {
 			if (fs.readFileSync(manifest, 'utf8') === contents) {
 				throw error;
