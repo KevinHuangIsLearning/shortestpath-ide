@@ -1012,17 +1012,15 @@ class ShortestPathOjProblemPanel {
 						if (!hint) {
 							return;
 						}
-						if (!hint.unlocked && !state.problem.state.timer.accepted) {
-							const receivedAt = state.hintRemainingReceivedAtMs?.get(hint.id) ?? state.problem.state.timer.capturedAtUnixMs;
-							if (!connected || hint.remainingMs > Math.max(0, Date.now() - receivedAt)) {
-								return;
-							}
+						// The question body is not part of every state snapshot, so fetch it
+						// once on click when it is missing instead of trusting local state.
+						if (connected && !hint.question) {
 							if (!this.beginOperation(state, 'refreshHints')) { return; }
 							try {
 								await this.actions.refreshHints(state.problem);
 								if (this.state !== state) { return; }
 								hint = state.problem.state.hints.find(h => h.id === value.hintId);
-								if (!hint?.unlocked) { return; }
+								if (!hint?.question) { return; }
 								this.render();
 								void this.panel?.webview.postMessage({ type: 'expandHint', hintId: hint.id });
 							} finally {
@@ -2975,7 +2973,7 @@ function renderLikeButton(hintId: string, target: 'question' | 'answer', likes: 
 function renderHintContent(state: ProblemPanelState, hint: ProblemHint): string {
 	const questionContent = hint.question
 		? `<div data-render-math data-i18n-ignore>${renderMarkdownContent(hint.question, state.problem.url, 'dom')}</div>`
-		: '<p>提示问题尚未解锁。</p>';
+		: '<p>提示内容尚未同步。</p>';
 	const questionLike = renderLikeButton(hint.id, 'question', hint.likes.question, state.connected && Boolean(hint.question), state.operationsInFlight.has(`like:${hint.id}:question`));
 	const answer = state.answers.get(hint.id);
 	const answerLike = renderLikeButton(hint.id, 'answer', hint.likes.answer, state.connected && Boolean(answer), state.operationsInFlight.has(`like:${hint.id}:answer`));

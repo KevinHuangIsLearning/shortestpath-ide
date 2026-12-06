@@ -216,7 +216,7 @@ const english: Readonly<Record<string, string>> = {
 	, '已解锁': 'Unlocked'
 	, '提示尚未解锁': 'Hint locked'
 	, '查看提示': 'View hint'
-	, '提示问题尚未解锁。': 'The hint question is still locked.'
+	, '提示内容尚未同步。': 'The hint content has not been synced yet.'
 	, '显示答案': 'Show Answer'
 	, '关闭提示': 'Close Hint'
 	, '调整题解和参考代码宽度': 'Resize editorial and reference code'
