@@ -59,7 +59,6 @@ export const CatCompanion: React.FC<CatCompanionProps> = ({
 	};
 
 	const spawnTrophy = () => {
-		// allow-any-unicode-next-line
 		spawnFloatingEmoji('🏆');
 	};
 
@@ -100,7 +99,6 @@ export const CatCompanion: React.FC<CatCompanionProps> = ({
 					if (reachTimeoutId) clearTimeout(reachTimeoutId);
 					reachTimeoutId = setTimeout(() => {
 						// Spawn satiety/food emojis!
-						// allow-any-unicode-next-line
 						const foodEmojis = ['😋', '🧀', '🍖', '🍗'];
 						const newParticles = [
 							{
@@ -160,7 +158,6 @@ export const CatCompanion: React.FC<CatCompanionProps> = ({
 		e.stopPropagation();
 		playMeow();
 
-		// allow-any-unicode-next-line
 		const emojis = ['❤️', '💖', '💝', '💕', '💗'];
 		const randomEmoji = emojis[Math.floor(Math.random() * emojis.length)];
 		spawnFloatingEmoji(randomEmoji);
@@ -188,7 +185,6 @@ export const CatCompanion: React.FC<CatCompanionProps> = ({
 						left: `${mousePos}%`,
 					}}
 				>
-					// allow-any-unicode-next-line
 					🐁
 				</div>
 			)}
@@ -218,7 +214,6 @@ export const CatCompanion: React.FC<CatCompanionProps> = ({
 							}`}
 						style={{ display: 'inline-block' }}
 					>
-						// allow-any-unicode-next-line
 						🐈
 					</span>
 				</span>
