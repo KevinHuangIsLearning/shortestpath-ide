@@ -6,8 +6,9 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { getProbSaveLocation } from './parser';
-import { renamedSource, SourceRename } from './sourceLifecycle';
+import { getProblemDirectory } from './parser';
+import { DRAWING_DIRECTORY, MANIFEST_FILE, NOTES_FILE } from './storageLayout';
+import { SourceRename } from './sourceLifecycle';
 
 interface EmbeddedDrawing {
 	handleMessage(message: unknown): Promise<void>;
@@ -16,8 +17,6 @@ interface DrawApi {
 	createEmbeddedDrawing(folder: string, post: (message: object) => void, language: string): EmbeddedDrawing;
 }
 
-const notesBase = (source: string) => getProbSaveLocation(source, false, true);
-
 async function statIfExists(file: string) {
 	return fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
 		if (error.code === 'ENOENT') { return undefined; }
@@ -25,32 +24,16 @@ async function statIfExists(file: string) {
 	});
 }
 
-async function moveNotesStorage(from: string, to: string, renames: SourceRename[]): Promise<void> {
-	const moves: SourceRename[] = [];
-	for (const suffix of ['.notes.md', '.drawing']) {
-		const oldStorage = from + suffix;
-		const oldPath = renamedSource(oldStorage, renames) ?? oldStorage;
-		const newPath = to + suffix;
-		if (oldPath === newPath) { continue; }
-		const storage = await statIfExists(oldPath);
-		if (!(suffix === '.drawing' ? storage?.isDirectory() : storage?.isFile())) { continue; }
-		if ((await fs.lstat(path.dirname(oldPath))).isSymbolicLink() || (await statIfExists(path.dirname(newPath)))?.isSymbolicLink()) {
-			throw new Error('Notes storage is a symbolic link');
-		}
-		if (await statIfExists(newPath)) { throw new Error('Notes already exist at the destination'); }
-		moves.push({ oldPath, newPath });
-	}
-	const completed: SourceRename[] = [];
-	try {
-		for (const move of moves) {
-			await fs.mkdir(path.dirname(move.newPath), { recursive: true });
-			await fs.rename(move.oldPath, move.newPath);
-			completed.push(move);
-		}
-	} catch (error) {
-		for (const move of completed.reverse()) { await fs.rename(move.newPath, move.oldPath); }
-		throw error;
-	}
+/**
+ * Notes live inside the problem directory, so a source rename has to carry that
+ * directory along. When a problem record exists its own lifecycle already moves
+ * the whole directory, and this must not create the destination first.
+ */
+async function relocateNotesOnly(from: string, to: string): Promise<void> {
+	if (from === to || await statIfExists(path.join(from, MANIFEST_FILE))) { return; }
+	if (!(await statIfExists(from)) || await statIfExists(to)) { return; }
+	await fs.mkdir(path.dirname(to), { recursive: true });
+	await fs.rename(from, to);
 }
 
 async function visitRenamedSources(rename: SourceRename, visit: (oldPath: string, newPath: string) => Promise<void>): Promise<void> {
@@ -68,7 +51,7 @@ async function visitRenamedSources(rename: SourceRename, visit: (oldPath: string
 /** Open independent notes and a shared Excalidraw draft for one source. */
 export function registerProblemNotes(context: vscode.ExtensionContext): void {
 	const zh = vscode.env.language.toLowerCase().startsWith('zh');
-	const panels = new Map<string, { panel: vscode.WebviewPanel; sourcePath: string; base: string; rebind(): void }>();
+	const panels = new Map<string, { panel: vscode.WebviewPanel; sourcePath: string; directory: string; rebind(): void }>();
 	let pending = Promise.resolve();
 	const enqueue = (task: () => Promise<void>) => { pending = pending.then(task).catch(error => console.error(error)); };
 	context.subscriptions.push(vscode.workspace.onDidRenameFiles(event => {
@@ -76,12 +59,12 @@ export function registerProblemNotes(context: vscode.ExtensionContext): void {
 			.map(item => ({ oldPath: item.oldUri.fsPath, newPath: item.newUri.fsPath }));
 		const migrate = async (oldPath: string, newPath: string) => {
 			const binding = panels.get(oldPath);
-			const oldBase = binding?.base ?? notesBase(oldPath);
-			let base = notesBase(newPath);
+			const from = binding?.directory ?? getProblemDirectory(oldPath);
+			let directory = getProblemDirectory(newPath);
 			try {
-				await moveNotesStorage(oldBase, base, renames);
+				await relocateNotesOnly(from, directory);
 			} catch (error) {
-				base = renamedSource(oldBase, renames) ?? oldBase;
+				directory = from;
 				console.error('Could not move problem notes', error);
 				// allow-any-unicode-next-line
 				void vscode.window.showErrorMessage(zh ? '无法迁移速记或画图。' : 'Could not move notes or drawing.');
@@ -89,7 +72,7 @@ export function registerProblemNotes(context: vscode.ExtensionContext): void {
 			if (binding && panels.get(oldPath) === binding) {
 				panels.delete(oldPath);
 				binding.sourcePath = newPath;
-				binding.base = base;
+				binding.directory = directory;
 				panels.set(newPath, binding);
 				binding.rebind();
 			}
@@ -116,9 +99,9 @@ export function registerProblemNotes(context: vscode.ExtensionContext): void {
 		let drawApi: DrawApi | undefined;
 		let disposed = false;
 		const binding = {
-			panel, sourcePath, base: notesBase(sourcePath),
+			panel, sourcePath, directory: getProblemDirectory(sourcePath),
 			rebind: () => {
-				drawing = drawApi?.createEmbeddedDrawing(`${binding.base}.drawing`, message => { void panel.webview.postMessage({ type: 'drawMessage', message }); }, vscode.env.language);
+				drawing = drawApi?.createEmbeddedDrawing(path.join(binding.directory, DRAWING_DIRECTORY), message => { void panel.webview.postMessage({ type: 'drawMessage', message }); }, vscode.env.language);
 			},
 		};
 		panels.set(sourcePath, binding);
@@ -126,7 +109,7 @@ export function registerProblemNotes(context: vscode.ExtensionContext): void {
 		try { drawApi = await drawExtension?.activate(); } catch (error) { console.error('Could not activate sketchpad', error); }
 		if (disposed) { return; }
 		binding.rebind();
-		const notesFile = () => `${binding.base}.notes.md`;
+		const notesFile = () => path.join(binding.directory, NOTES_FILE);
 		panel.webview.onDidReceiveMessage((message: { type?: string; value?: string; message?: unknown }) => {
 			if (message.type === 'close') {
 				panel.dispose();

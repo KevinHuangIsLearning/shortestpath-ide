@@ -118,7 +118,6 @@
 	"judger.execution.mode.description": "运行计时：standard 为进程耗时，native 为原生程序 CPU 时间和峰值内存，instrumented 为 C++ 程序内计时。非原生语言自动使用普通执行。",
 	"judger.execution.unlimitedStack.description": "在 POSIX 上允许原生运行程序使用平台最大栈空间。",
 	"judger.execution.redirectStdio.description": "忽略 C++ 程序针对 stdin/stdout 的 freopen 调用，让文件读写题使用测试点标准流。",
-	"judger.execution.acceptPresentationError.description": "标准比较时将仅空白差异视为通过。",
 	"judger.problem.clearBeforeLoad.description": "导入测试点时替换已有测试点。",
 	"judger.problem.maxInlineDataLength.description": "文件测试点转为可编辑文本时允许的最大字节数。",
 	"judger.execution.compilationTimeout.description": "编译超时，单位为毫秒。",

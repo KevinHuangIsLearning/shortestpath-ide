@@ -65,7 +65,7 @@ export const executeAndJudgeTestCase = async (
         checkerRun = await runCustomChecker(options.checkerPath, options.input, run.stdout, options.expectedOutput, options.checkCancelled, options.artifacts);
         verdict = checkerRun.verdict ?? testlibVerdict(checkerRun);
     } else { verdict = interactive ? 'AC' : compareOutput(options.expectedOutput, run.stdout); }
-    const pass = verdict === 'AC' || (verdict === 'PE' && vscode.workspace.getConfiguration('judger.execution').get('acceptPresentationError', true));
+    const pass = verdict === 'AC';
     return {
         ...run,
         verdict,

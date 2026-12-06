@@ -7,7 +7,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { DashboardRecord } from './dashboardStats';
 import { dashboardContains } from './dashboardRepository';
-import { removeStoredProblem } from './problemStorage';
+import { MANIFEST_FILE, moveDirectoryInto } from './storageLayout';
 
 export type SourceRename = { oldPath: string; newPath: string };
 
@@ -37,15 +37,31 @@ function owned(file: string, roots: string[]): boolean {
 	} catch { return false; }
 }
 
-/** Delete owned metadata and migration backups, or relocate them without resetting the timer. */
-export function reconcileSourceRecords(records: DashboardRecord[], roots: string[], renames: SourceRename[], storagePath: (source: string) => string, saveLocation?: string): { deleted: string[]; renamed: SourceRename[] } {
+function writeAtomically(file: string, contents: string): void {
+	const temporary = `${file}.${crypto.randomBytes(16).toString('hex')}.tmp`;
+	try { fs.writeFileSync(temporary, contents); fs.renameSync(temporary, file); }
+	finally { fs.rmSync(temporary, { force: true }); }
+}
+
+/**
+ * Delete problem data whose source disappeared, or move it along with a renamed
+ * source. A record is the manifest; its problem directory holds every artifact,
+ * so a rename is one directory move and nothing inside it needs rebasing.
+ */
+export function reconcileSourceRecords(
+	records: DashboardRecord[],
+	roots: string[],
+	renames: SourceRename[],
+	problemDirectory: (source: string) => string,
+	saveLocation?: string,
+	migrateLegacy?: (recordId: string, source: string) => boolean,
+): { deleted: string[]; renamed: SourceRename[] } {
 	const deleted = new Set<string>(), moved = new Map<string, string>();
 	const storageRoots = [...roots, ...(saveLocation ? [saveLocation] : [])];
 	const rank = (record: DashboardRecord) => {
 		if (!record.recordId || !record.srcPath) { return 0; }
-		const versioned = path.basename(record.recordId) === 'problem.json';
-		const base = versioned ? path.dirname(record.recordId).slice(0, -'.judger'.length) : record.recordId;
-		return (base === storagePath(record.srcPath) ? 4 : 0) + (versioned ? 2 : 0);
+		if (path.basename(record.recordId) !== MANIFEST_FILE) { return 1; }
+		return path.dirname(record.recordId) === problemDirectory(record.srcPath) ? 4 : 2;
 	};
 	const ordered = [...records].sort((a, b) => rank(b) - rank(a));
 	// Reject stale batches before any deletion or relocation can escape notification.
@@ -56,46 +72,46 @@ export function reconcileSourceRecords(records: DashboardRecord[], roots: string
 		}
 	}
 	for (const record of ordered) {
-		const source = record.srcPath, file = record.recordId;
-		if (!source || !file || !owned(source, roots) || !owned(file, storageRoots) || !fs.existsSync(file)) { continue; }
-		const stat = fs.lstatSync(file);
+		const source = record.srcPath, manifest = record.recordId;
+		if (!source || !manifest) { continue; }
+		if (!owned(source, roots) || !owned(manifest, storageRoots) || !fs.existsSync(manifest)) { continue; }
+		const stat = fs.lstatSync(manifest);
 		if (!stat.isFile() || stat.isSymbolicLink()) { continue; }
-		const versioned = path.basename(file) === 'problem.json';
-		const base = versioned ? path.dirname(file).slice(0, -'.judger'.length) : file;
-		if (!base.endsWith('.prob') || versioned && !path.dirname(file).endsWith('.prob.judger')) { continue; }
-		const contents = fs.readFileSync(file, 'utf8');
+		const contents = fs.readFileSync(manifest, 'utf8');
+		const stored = JSON.parse(contents);
+		const directory = path.dirname(manifest);
+		const versioned = path.basename(manifest) === MANIFEST_FILE && stored?.version === 2;
 		const next = renamedSource(source, renames);
 		if (!next) {
-			if (missing(source)) { removeStoredProblem(base); deleted.add(source); }
+			if (!missing(source)) { continue; }
+			if (versioned) {
+				fs.rmSync(directory, { recursive: true, force: true });
+			} else if (path.basename(manifest) === MANIFEST_FILE) {
+				fs.rmSync(directory, { recursive: true, force: true });
+			} else {
+				fs.rmSync(manifest, { force: true });
+			}
+			deleted.add(source);
 			continue;
 		}
 		if (next === source) { continue; }
 		if (!owned(next, roots) || !fs.existsSync(next) || !fs.statSync(next).isFile()) { continue; }
-		const stored = JSON.parse(contents);
-		const metadata = versioned ? stored.problem : stored;
+		if (!versioned) {
+			if (migrateLegacy?.(manifest, next)) { moved.set(source, next); }
+			continue;
+		}
+		const destination = problemDirectory(next);
+		const target = path.join(destination, MANIFEST_FILE);
+		// An existing manifest belongs to another record; never overwrite it.
+		if (destination === directory || fs.existsSync(target)) { continue; }
+		const metadata = stored.problem;
 		if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) { continue; }
-		const destination = storagePath(next), target = versioned ? path.join(`${destination}.judger`, 'problem.json') : destination;
-		if (!owned(target, storageRoots)) { continue; }
-		// An existing destination belongs to another record; never overwrite it.
-		const relocate = !fs.existsSync(target) && (base === storagePath(source) || !fs.existsSync(path.join(`${destination}.judger`, 'problem.json')) && !fs.existsSync(destination));
 		const owner = [...roots].sort((a, b) => b.length - a.length).find(root => dashboardContains(root, next))!;
 		metadata.srcPath = next;
 		metadata.workspaceRelativeSourcePath = path.relative(owner, next);
 		metadata.storageRevision = crypto.randomUUID();
-		if (versioned && relocate) {
-			const oldDirectory = `${base}.judger`, newDirectory = `${destination}.judger`;
-			const rebase = (value: unknown) => typeof value === 'string' && dashboardContains(oldDirectory, value) ? path.join(newDirectory, path.relative(oldDirectory, value)) : value;
-			for (const test of Array.isArray(stored.tests) ? stored.tests : []) { if (test && typeof test === 'object') { for (const key of ['inputPath', 'outputPath']) { if (test[key]) { test[key] = rebase(test[key]); } } } }
-			for (const key of ['customCheckerPath', 'interactorPath', 'stressGeneratorPath', 'stressStdPath']) { if (metadata[key]) { metadata[key] = rebase(metadata[key]); } }
-		}
-		const sourceEntry = versioned ? `${base}.judger` : base;
-		const destinationEntry = versioned ? `${destination}.judger` : destination;
-		if (relocate) { fs.mkdirSync(path.dirname(destination), { recursive: true }); fs.renameSync(sourceEntry, destinationEntry); }
-		const output = relocate ? target : file;
-		const temporary = `${output}.${crypto.randomBytes(16).toString('hex')}.tmp`;
-		try { fs.writeFileSync(temporary, JSON.stringify(stored), { mode: stat.mode }); fs.renameSync(temporary, output); }
-		catch (error) { if (relocate) { fs.renameSync(destinationEntry, sourceEntry); } throw error; }
-		finally { fs.rmSync(temporary, { force: true }); }
+		moveDirectoryInto(directory, destination);
+		writeAtomically(target, JSON.stringify({ ...stored, problem: metadata }));
 		moved.set(source, next);
 	}
 	return { deleted: [...deleted], renamed: [...moved].map(([oldPath, newPath]) => ({ oldPath, newPath })) };

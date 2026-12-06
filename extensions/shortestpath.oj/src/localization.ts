@@ -46,7 +46,7 @@ const english: Readonly<Record<string, string>> = {
 	'本地测试执行失败': 'Local Test Failed',
 	'测试输入或期望输出无效。': 'Invalid test input or expected output.',
 	'交互题不支持本地样例运行。': 'Interactive problems do not support local sample runs.',
-	'这类题的本地测试只比较输出，请以网站评测结果为准。': 'Local tests only compare the output for this type of problem. Check the verdict on the website.',
+	'本题使用 Special Judge，本地测试时仅对比输出，结果仅供参考': 'This problem uses a Special Judge. Local tests only compare the output, so the result is for reference only.',
 	'本地测试暂时不可用，请重试。': 'Local testing is unavailable. Try again.',
 	'删除这个测试用例？': 'Delete this test case?',
 	'未找到该题目的本地代码文件。': 'The local source file for this problem was not found.',

@@ -123,7 +123,6 @@
 	"judger.execution.mode.description": "Execution timing: standard wall time, native CPU time and peak memory, or instrumented C++ time. Native mode supports native executables; other languages use standard execution.",
 	"judger.execution.unlimitedStack.description": "Allow native runner programs to use the platform maximum stack on POSIX.",
 	"judger.execution.redirectStdio.description": "For C++ solutions, ignore freopen calls targeting stdin/stdout so file-based OI solutions use testcase streams.",
-	"judger.execution.acceptPresentationError.description": "Accept whitespace-only presentation differences in standard comparison.",
 	"judger.problem.clearBeforeLoad.description": "Replace existing testcases when importing.",
 	"judger.problem.maxInlineDataLength.description": "Maximum file size in bytes allowed when converting a file testcase to editable text.",
 	"judger.execution.compilationTimeout.description": "Compiler timeout in milliseconds.",

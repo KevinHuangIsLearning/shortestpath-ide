@@ -6,7 +6,7 @@ import { registerIntegratedTestCommands } from './integratedTestCommands';
 import { usesIntegratedTests } from './integratedTests';
 import { runEnvironmentSelfTest } from './environmentSelfTest';
 import { Problem } from './types';
-import { getProblemDirectory } from './parser';
+import { getProblemDirectory, migrateAllLegacyStorage } from './parser';
 import { registerProblemDocuments } from './problemDocument';
 import * as vscode from 'vscode';
 import { migrateSettings } from './settingsMigration';
@@ -27,6 +27,7 @@ import JudgeViewProvider from './webview/JudgeView';
 import {
     getRetainWebviewContextPref,
     getDefaultOnlineJudge,
+    getSaveLocationPref,
 } from './preferences';
 import TelemetryReporter from '@vscode/extension-telemetry';
 import config from './config';
@@ -36,6 +37,7 @@ import { checkUnsupported } from './utils';
 import { createLatestTaskScheduler } from './webview/judgeLifecycle';
 import { registerProblemNotes } from './problemNotes';
 import { registerMarkdownEditor } from './markdownEditor';
+import { cleanJudgerTempFiles } from './tempCleanup';
 
 let judgeViewProvider: JudgeViewProvider;
 let statusBarItem: vscode.StatusBarItem;
@@ -175,6 +177,23 @@ export async function activate(context: vscode.ExtensionContext) {
         if (vscode.extensions.getExtension('shortestpath.shortestpath-oj')) { await vscode.commands.executeCommand('shortestpath.oj.prepareSourceFilesChange'); }
     });
     registerProblemDocuments(context, problem => { void judgeViewProvider.extensionToJudgeViewMessage({ command: 'new-problem', problem, onlyIfActive: true }); });
+    // Compiled artifacts and program output from an earlier run are never reused.
+    const workspaceRoots = vscode.workspace.workspaceFolders?.filter(folder => folder.uri.scheme === 'file').map(folder => folder.uri.fsPath) ?? [];
+    // An update migrates every record once; opening a problem must not wait on it.
+    const storageLayoutVersion = 2;
+    if (context.globalState.get<number>('judger.storageLayoutVersion') !== storageLayoutVersion) {
+        setTimeout(() => {
+            try {
+                const migrated = migrateAllLegacyStorage(workspaceRoots, getSaveLocationPref() || undefined);
+                if (migrated) { globalThis.logger.log(`Migrated ${migrated} Judger problem record(s)`); }
+                void context.globalState.update('judger.storageLayoutVersion', storageLayoutVersion);
+            } catch (error) {
+                globalThis.logger.log('Unable to migrate Judger problem storage', String(error));
+            }
+        }, 0);
+    }
+    void cleanJudgerTempFiles(workspaceRoots, getSaveLocationPref() || undefined)
+        .catch(error => globalThis.logger.log('Unable to clean Judger temporary files', String(error)));
     const companion = setupCompanionServer();
     if (companion) { context.subscriptions.push(new vscode.Disposable(() => companion.close())); }
     checkLaunchWebview();

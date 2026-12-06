@@ -6,7 +6,8 @@ import fs from 'fs';
 import path from 'path';
 import * as vscode from 'vscode';
 import { CaseAction, CaseMode, Problem, RunResult, TestCase } from './types';
-import { getProbSaveLocation } from './parser';
+import { getProblemDirectory } from './parser';
+import { TEMP_DIRECTORY, TESTCASES_DIRECTORY } from './storageLayout';
 import localize from './i18n';
 import { testcaseDocumentUri } from './problemDocument';
 
@@ -37,10 +38,11 @@ export async function testcaseAction(problem: Problem, id: number, action: CaseA
 		return { action, testcase: original };
 	}
 	const testcase = { ...original };
-	const directory = path.join(`${getProbSaveLocation(problem.srcPath)}.judger`, 'files');
-	const materialize = async (text: string, name: string) => {
-		await fs.promises.mkdir(directory, { recursive: true });
-		const file = path.join(directory, name);
+	const directory = path.join(getProblemDirectory(problem.srcPath), TESTCASES_DIRECTORY);
+	const temporary = path.join(getProblemDirectory(problem.srcPath), TEMP_DIRECTORY);
+	const materialize = async (target: string, text: string, name: string) => {
+		await fs.promises.mkdir(target, { recursive: true });
+		const file = path.join(target, name);
 		await fs.promises.writeFile(file, text);
 		return file;
 	};
@@ -74,12 +76,12 @@ export async function testcaseAction(problem: Problem, id: number, action: CaseA
 				if (!target) { return; }
 				await fs.promises.writeFile(target, testcase[field]);
 			}
-			target ??= await materialize(testcase[field], `${id}.${field === 'input' ? 'in' : 'out'}`);
+			target ??= await materialize(directory, testcase[field], `${id}.${field === 'input' ? 'in' : 'out'}`);
 			testcase[fileKey] = target; testcase[field] = '';
 		}
 	} else if (action === 'compare' && result) {
-		const answer = testcase.outputPath ?? await materialize(testcase.output, `${id}.expected`);
-		const output = result.stdoutPath ?? await materialize(result.stdout, `${id}.actual`);
+		const answer = testcase.outputPath ?? await materialize(temporary, testcase.output, `${id}.expected`);
+		const output = result.stdoutPath ?? await materialize(temporary, result.stdout, `${id}.actual`);
 		await vscode.commands.executeCommand('vscode.diff', vscode.Uri.file(answer), vscode.Uri.file(output), localize('judger.actions.diffTitle', 'Expected ↔ Actual'));
 		return;
 	} else if (action === 'answer' && result) {

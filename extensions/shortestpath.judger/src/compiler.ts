@@ -1,7 +1,8 @@
 import fs from 'fs';
 import { StringDecoder } from 'string_decoder';
 import crypto from 'crypto';
-import { getProbSaveLocation } from './parser';
+import { getProblemDirectory } from './parser';
+import { TEMP_DIRECTORY } from './storageLayout';
 import { expandLocalHeaders } from './localHeaders';
 import { freopenTargets } from './freopen';
 import { getLanguage, ocHide, ocShow, ocWrite } from './utils';
@@ -17,7 +18,6 @@ import path from 'path';
 import {
     getCOutputArgPref,
     getCppOutputArgPref,
-    getSaveLocationPref,
     getHideStderrorWhenCompiledOK,
     getDefaultOnlineJudge,
 } from './preferences';
@@ -71,14 +71,10 @@ export const getBinSaveLocation = (srcPath: string, language = getLanguage(srcPa
             ext = platform() === 'win32' ? '.exe' : '.bin';
         }
     }
-    const savePreference = getSaveLocationPref();
     const srcFileName = path.parse(srcPath).name;
     const binFileName = toAsciiFilename(srcFileName) + ext;
-    const binDir = path.join(path.dirname(getProbSaveLocation(srcPath)), 'bin', crypto.createHash('sha256').update(srcPath).digest('hex').slice(0, 16));
-    if (savePreference && savePreference !== '') {
-        return path.join(savePreference, binFileName);
-    }
-    return path.join(binDir, binFileName);
+    // Compiled artifacts are throwaway data and live in the problem's tmp/.
+    return path.join(getProblemDirectory(srcPath), TEMP_DIRECTORY, binFileName);
 };
 
 /**

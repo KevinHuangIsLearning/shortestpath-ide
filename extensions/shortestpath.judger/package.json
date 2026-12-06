@@ -1368,12 +1368,6 @@
                     "scope": "resource",
                     "description": "%judger.execution.redirectStdio.description%"
                 },
-                "judger.execution.acceptPresentationError": {
-                    "type": "boolean",
-                    "default": true,
-                    "scope": "resource",
-                    "description": "%judger.execution.acceptPresentationError.description%"
-                },
                 "judger.problem.clearBeforeLoad": {
                     "type": "boolean",
                     "default": false,

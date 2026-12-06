@@ -27,6 +27,7 @@ import {
 	runningBinaries,
 } from '../executions';
 import { saveProblemFromWebview, saveProblem, getProblem, getProblemDirectory } from '../parser';
+import { TEMP_DIRECTORY } from '../storageLayout';
 import { applyProblemPatch } from '../problemDocument';
 import {
 	Problem,
@@ -263,7 +264,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 					const tests = [];
 					let sources = message.paths ?? [];
 					if (message.files) {
-						staged = stageDroppedTestcases(path.join(getProblemDirectory(message.srcPath), 'imports'), message.files);
+						staged = stageDroppedTestcases(path.join(getProblemDirectory(message.srcPath), TEMP_DIRECTORY, 'imports'), message.files);
 						sources = message.folder ? [staged] : message.files.map(file => path.join(staged!, file.name));
 					}
 					const seen = new Set<string>();

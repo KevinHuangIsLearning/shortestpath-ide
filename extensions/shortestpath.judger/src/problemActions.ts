@@ -6,12 +6,13 @@ import fs from 'fs';
 import path from 'path';
 import * as vscode from 'vscode';
 import { Problem } from './types';
-import { getProbSaveLocation, saveProblem } from './parser';
+import { getProblemDirectory, saveProblem } from './parser';
+import { MANIFEST_FILE, TESTCASES_DIRECTORY } from './storageLayout';
 import localize from './i18n';
 
 export async function copyProblem(problem: Problem, target: string): Promise<Problem> {
-    const directory = `${getProbSaveLocation(target)}.judger`;
-    if (path.resolve(target) === path.resolve(problem.srcPath) || fs.existsSync(target) || fs.existsSync(directory)) {
+    const directory = getProblemDirectory(target);
+    if (path.resolve(target) === path.resolve(problem.srcPath) || fs.existsSync(target) || fs.existsSync(path.join(directory, MANIFEST_FILE))) {
         throw new Error(localize('judger.problem.copyExists', 'The destination source or problem data already exists.'));
     }
     // Claim the destination before copying anything. Rollback only our own files.
@@ -25,7 +26,8 @@ export async function copyProblem(problem: Problem, target: string): Promise<Pro
         for (const test of copied.tests) {
             for (const field of ['inputPath', 'outputPath'] as const) {
                 if (!test[field]) { continue; }
-                const to = path.join(directory, `${test.id}.${field === 'inputPath' ? 'in' : 'out'}`);
+                const to = path.join(directory, TESTCASES_DIRECTORY, `${test.id}.${field === 'inputPath' ? 'in' : 'out'}`);
+                await fs.promises.mkdir(path.dirname(to), { recursive: true });
                 await fs.promises.copyFile(test[field]!, to, fs.constants.COPYFILE_EXCL);
                 test[field] = to;
             }

@@ -4,7 +4,8 @@ import { problemLanguage, effectiveTimeLimit } from '../problemOptions';
 import { Problem, RunResult } from '../types';
 import { getLanguage } from '../utils';
 import { getBinSaveLocation, compileFile } from '../compiler';
-import { getProbSaveLocation } from '../parser';
+import { getProblemDirectory } from '../parser';
+import { TEMP_DIRECTORY } from '../storageLayout';
 import path from 'path';
 import { wasKillRequested } from '../executions';
 import { beginTestcase } from '../testcaseCancellation';
@@ -119,14 +120,14 @@ export const runSingleAndSave = async (
 			if (result.verdict === 'WA' && !result.checkerRun) {
 				result.diff = await largeOutputDiff(expectedOutput, result.stdout);
 			}
-			const directory = path.join(`${getProbSaveLocation(srcPath)}.judger`, 'outputs');
+			const directory = path.join(getProblemDirectory(srcPath), TEMP_DIRECTORY, 'outputs');
 			await fs.promises.mkdir(directory, { recursive: true });
 			result.stdoutPath = path.join(directory, `${id}.out`);
 			await fs.promises.writeFile(result.stdoutPath, result.stdout);
 			result.stdout = '';
 		}
 		if (result.stderr.length > 65536) {
-			const directory = path.join(`${getProbSaveLocation(srcPath)}.judger`, 'outputs');
+			const directory = path.join(getProblemDirectory(srcPath), TEMP_DIRECTORY, 'outputs');
 			await fs.promises.mkdir(directory, { recursive: true });
 			result.stderrPath = path.join(directory, `${id}.err`);
 			await fs.promises.writeFile(result.stderrPath, result.stderr);

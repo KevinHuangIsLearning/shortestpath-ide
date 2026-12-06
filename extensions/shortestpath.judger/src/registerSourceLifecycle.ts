@@ -5,7 +5,7 @@
 import * as vscode from 'vscode';
 import fs from 'fs';
 import { readDashboard, dashboardContains } from './dashboardRepository';
-import { getProbSaveLocation } from './parser';
+import { getProblemDirectory, migrateProblemRecord } from './parser';
 import { getSaveLocationPref } from './preferences';
 import { reconcileSourceRecords, SourceRename } from './sourceLifecycle';
 
@@ -25,7 +25,7 @@ export function registerSourceLifecycle(context: vscode.ExtensionContext, change
 		const { records } = await readDashboard(folders, saveLocation, true);
 		if (disposed) { return; }
 		if (records.some(record => record.sourceMissing) || renames.length) { await prepare?.(); }
-		const result = reconcileSourceRecords(records, folders, [...renames], getProbSaveLocation, saveLocation);
+		const result = reconcileSourceRecords(records, folders, [...renames], getProblemDirectory, saveLocation, migrateProblemRecord);
 		renames.length = 0;
 		for (const source of result.deleted) { for (const [key, value] of identities) { if (value === source) { identities.delete(key); } } }
 		for (const record of records) { if (record.srcPath && record.sourceAvailable) { remember(record.srcPath); } }

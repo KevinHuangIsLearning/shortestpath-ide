@@ -19,6 +19,7 @@ import { problemLanguage, effectiveTimeLimit } from './problemOptions';
 import { getIgnoreSTDERRORPref } from './preferences';
 import { executeAndJudgeTestCase } from './testCaseExecution';
 import { getProblemDirectory } from './parser';
+import { TEMP_DIRECTORY, TESTCASES_DIRECTORY } from './storageLayout';
 import { diffOutput, diffOutputPreview } from './utils/diffOutput';
 
 export type StressCallbacks = {
@@ -75,7 +76,7 @@ const describeRunFailure = (run: Run): string => {
 };
 
 const getTempRoot = (srcPath: string): string => {
-    return path.join(getProblemDirectory(srcPath), 'stress');
+    return path.join(getProblemDirectory(srcPath), TEMP_DIRECTORY, 'stress');
 };
 
 const getStressBinaryPath = (
@@ -272,7 +273,7 @@ export const runStressTest = async (
             if (stoppedAfterTarget) { return stoppedAfterTarget; }
             if (actual.pass !== true) {
                 // Only the failing iteration survives cleanup; large values stay file backed.
-                const directory = path.join(getProblemDirectory(problem.srcPath), 'testcases', `stress-${id}`);
+                const directory = path.join(getProblemDirectory(problem.srcPath), TESTCASES_DIRECTORY, `stress-${id}`);
                 const retain = async (text: string, extension: string): Promise<string | undefined> => {
                     if (Buffer.byteLength(text) <= 65536) { return undefined; }
                     await fs.mkdir(directory, { recursive: true });

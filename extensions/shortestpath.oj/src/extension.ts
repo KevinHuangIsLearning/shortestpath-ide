@@ -3389,7 +3389,7 @@ function renderPublicContent(problem: ImportedProblem): string {
 	if (content.local_judging) { parts.push(section('local-judging', localize('本地评测'), renderLocalJudgingMarkdown(content.local_judging))); }
 	if (problem.localTest?.enabled === false) {
 		const notice = canRunLocalTests(problem)
-			? localize('这类题的本地测试只比较输出，请以网站评测结果为准。')
+			? localize('本题使用 Special Judge，本地测试时仅对比输出，结果仅供参考')
 			: problem.localTest.reason;
 		parts.push(`<p class="warning">${escapeHtml(notice)}</p>`);
 	}
