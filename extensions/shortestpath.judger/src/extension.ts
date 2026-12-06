@@ -182,10 +182,28 @@ export async function activate(context: vscode.ExtensionContext) {
     // An update migrates every record once; opening a problem must not wait on it.
     const storageLayoutVersion = 2;
     if (context.globalState.get<number>('judger.storageLayoutVersion') !== storageLayoutVersion) {
-        setTimeout(() => {
+        setTimeout(async () => {
+            const title = localize(
+                'judger.storage.migrating',
+                'Moving problem data into the new folders',
+            );
             try {
-                const migrated = migrateAllLegacyStorage(workspaceRoots, getSaveLocationPref() || undefined);
-                if (migrated) { globalThis.logger.log(`Migrated ${migrated} Judger problem record(s)`); }
+                const migrated = await vscode.window.withProgress(
+                    { location: vscode.ProgressLocation.Notification, title, cancellable: false },
+                    progress => migrateAllLegacyStorage(
+                        workspaceRoots,
+                        getSaveLocationPref() || undefined,
+                        (done, total, name) => progress.report({ message: `${name} (${done}/${total})`, increment: total ? 100 / total : 0 }),
+                    ),
+                );
+                if (migrated) {
+                    globalThis.logger.log(`Migrated ${migrated} Judger problem record(s)`);
+                    void vscode.window.showInformationMessage(localize(
+                        'judger.storage.migrated',
+                        'Moved {0} problem(s) to the new folders. Old copies were removed.',
+                        migrated,
+                    ));
+                }
                 void context.globalState.update('judger.storageLayoutVersion', storageLayoutVersion);
             } catch (error) {
                 globalThis.logger.log('Unable to migrate Judger problem storage', String(error));

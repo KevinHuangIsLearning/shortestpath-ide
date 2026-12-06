@@ -119,4 +119,6 @@ export const nativeChinese: Record<string, string> = {
 	'judger.browserSubmit.submitUnavailable': 'VJudge 提交按钮不可用。',
 	'judger.browserSubmit.confirm': '确认提交吗？',
 	'judger.browserSubmit.failed': '无法填写提交表单：{0}',
+	'judger.storage.migrating': '正在把题目数据迁移到新目录',
+	'judger.storage.migrated': '已迁移 {0} 个题目的数据，旧数据已删除。',
 };

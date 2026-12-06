@@ -19,7 +19,7 @@ afterEach(() => {
 });
 const legacyBase = (source: string) => path.join(path.dirname(source), '.shortestpath', `.${path.basename(source)}_${crypto.createHash('md5').update(source).digest('hex')}.prob`);
 
-test('a start migrates every legacy record into the problem directory without changing external references', () => {
+test('a start migrates every legacy record into the problem directory without changing external references', async () => {
 	const source = path.join(root, 'legacy-large.cpp');
 	const legacy = legacyBase(source);
 	const snapshot = path.join(`${legacy}.judger`, 'b'.repeat(32));
@@ -36,7 +36,7 @@ test('a start migrates every legacy record into the problem directory without ch
 	}));
 	fs.writeFileSync(source, 'int main(){}');
 
-	expect(migrateAllLegacyStorage([root])).toBe(1);
+	expect(await migrateAllLegacyStorage([root])).toBe(1);
 
 	const migrated = getProblem(source)!;
 	expect([migrated.tests[0].inputPath!.startsWith(getProblemDirectory(source)), migrated.tests[0].outputPath, fs.readFileSync(migrated.tests[0].inputPath!, 'utf8').length]).toEqual([true, external, 70000]);

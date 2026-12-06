@@ -258,12 +258,29 @@ function recordedSource(record: Pick<Problem, 'srcPath' | 'workspaceRelativeSour
 	return srcPath && path.isAbsolute(srcPath) && getSourceWorkspaceRoot(srcPath) ? srcPath : undefined;
 }
 
+/** Remove an old copy whose problem already lives in the current layout. */
+function dropSupersededLegacy(base: string, directory: string): boolean {
+	if (!readStoredProblemMetadata(directory)) { return false; }
+	moveInto(`${base}.notes.md`, path.join(directory, NOTES_FILE));
+	moveInto(`${base}.drawing`, path.join(directory, DRAWING_DIRECTORY));
+	try {
+		fs.rmSync(`${base}.judger`, { recursive: true, force: true });
+		fs.rmSync(base, { force: true });
+		fs.rmSync(`${base}.notes.md`, { force: true });
+		fs.rmSync(`${base}.drawing`, { recursive: true, force: true });
+	} catch {
+		return false;
+	}
+	return true;
+}
+
 function migrateRecord(base: string, root: string): boolean {
 	const problem = readLegacyProblem(base);
 	const srcPath = problem && recordedSource(problem, root);
 	if (!srcPath) { return false; }
+	const directory = getProblemDirectory(srcPath);
 	// Current data is authoritative; a leftover backup must not replace it.
-	if (fs.existsSync(path.join(getProblemDirectory(srcPath), MANIFEST_FILE))) { return false; }
+	if (fs.existsSync(path.join(directory, MANIFEST_FILE))) { return dropSupersededLegacy(base, directory); }
 	return migrateLegacyBase(base, srcPath) !== null;
 }
 
@@ -274,7 +291,12 @@ function adoptRecord(directory: string, root: string): boolean {
 	const srcPath = metadata && recordedSource(metadata, root);
 	if (!srcPath) { return false; }
 	const target = getProblemDirectory(srcPath);
-	if (target === directory || fs.existsSync(path.join(target, MANIFEST_FILE))) { return false; }
+	if (target === directory) { return false; }
+	if (fs.existsSync(path.join(target, MANIFEST_FILE))) {
+		if (!readStoredProblemMetadata(target)) { return false; }
+		removeStoredProblem(directory);
+		return true;
+	}
 	moveDirectoryInto(directory, target);
 	const manifest = path.join(target, MANIFEST_FILE);
 	const stored = JSON.parse(fs.readFileSync(manifest, 'utf8')) as { problem?: Problem };
@@ -287,19 +309,23 @@ function adoptRecord(directory: string, root: string): boolean {
 	return true;
 }
 
+/** A legacy record found by a migration scan, handled one at a time. */
+interface LegacyMigration { adopt: boolean; path: string; root: string }
+
 /**
  * Move every record left by an earlier release into the current layout. An
  * update migrates the whole workspace at once instead of waiting for the first
- * access to each problem.
+ * access to each problem. Records are collected first so the caller can show
+ * how far along the migration is; the scan yields between them to repaint.
  */
-export function migrateAllLegacyStorage(roots: string[], saveLocation?: string): number {
+export async function migrateAllLegacyStorage(roots: string[], saveLocation?: string, onProgress?: (done: number, total: number, name: string) => void): Promise<number> {
 	const visited = new Set<string>();
-	let migrated = 0;
+	const pending: LegacyMigration[] = [];
 	const walk = (directory: string, root: string, storage: boolean): void => {
 		if (visited.has(directory)) { return; }
 		visited.add(directory);
 		if (storage && fs.existsSync(path.join(directory, MANIFEST_FILE))) {
-			if (adoptRecord(directory, root)) { migrated += 1; }
+			pending.push({ adopt: true, path: directory, root });
 			return;
 		}
 		let entries: fs.Dirent[];
@@ -308,12 +334,12 @@ export function migrateAllLegacyStorage(roots: string[], saveLocation?: string):
 			if (entry.isSymbolicLink()) { continue; }
 			const file = path.join(directory, entry.name);
 			if (entry.isFile()) {
-				if (LEGACY_STORAGE_NAME.test(entry.name) && migrateRecord(file, root)) { migrated += 1; }
+				if (LEGACY_STORAGE_NAME.test(entry.name)) { pending.push({ adopt: false, path: file, root }); }
 				continue;
 			}
 			if (!entry.isDirectory()) { continue; }
 			if (entry.name.endsWith('.prob.judger')) {
-				if (migrateRecord(file.slice(0, -'.judger'.length), root)) { migrated += 1; }
+				pending.push({ adopt: false, path: file.slice(0, -'.judger'.length), root });
 				continue;
 			}
 			const nested = entry.name === STORAGE_DIRECTORY || entry.name === '.cph';
@@ -323,5 +349,13 @@ export function migrateAllLegacyStorage(roots: string[], saveLocation?: string):
 	};
 	for (const root of roots) { walk(root, root, false); }
 	if (saveLocation) { walk(path.resolve(saveLocation), roots[0] ?? path.resolve(saveLocation), true); }
+	let migrated = 0;
+	for (let index = 0; index < pending.length; index += 1) {
+		const item = pending[index];
+		const moved = item.adopt ? adoptRecord(item.path, item.root) : migrateRecord(item.path, item.root);
+		if (moved) { migrated += 1; }
+		onProgress?.(index + 1, pending.length, path.basename(item.path));
+		await new Promise(resolve => setImmediate(resolve));
+	}
 	return migrated;
 }
