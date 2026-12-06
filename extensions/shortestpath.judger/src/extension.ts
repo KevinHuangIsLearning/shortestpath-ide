@@ -180,7 +180,7 @@ export async function activate(context: vscode.ExtensionContext) {
     // Compiled artifacts and program output from an earlier run are never reused.
     const workspaceRoots = vscode.workspace.workspaceFolders?.filter(folder => folder.uri.scheme === 'file').map(folder => folder.uri.fsPath) ?? [];
     // An update migrates every record once; opening a problem must not wait on it.
-    const storageLayoutVersion = 2;
+    const storageLayoutVersion = 3;
     if (context.globalState.get<number>('judger.storageLayoutVersion') !== storageLayoutVersion) {
         setTimeout(async () => {
             const title = localize(

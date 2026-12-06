@@ -310,7 +310,56 @@ function adoptRecord(directory: string, root: string): boolean {
 }
 
 /** A legacy record found by a migration scan, handled one at a time. */
-interface LegacyMigration { adopt: boolean; path: string; root: string }
+interface LegacyMigration { adopt: boolean; path: string; root: string; sidecar?: boolean }
+
+/** Notes a release kept next to the record instead of inside it. */
+const LEGACY_NOTES = /^\.(.+)_([a-f0-9]{32})\.prob\.notes\.md$/;
+/** Drawings from the retired stroke canvas, which nothing reads any more. */
+const LEGACY_DRAWING = /^\..+_[a-f0-9]{32}\.prob\.drawing\.json$/;
+
+/** Map the hashed file names a stray notes file still carries back to workspace paths. */
+function legacyPathHashes(root: string, names: Set<string>): Map<string, string> {
+	const hashes = new Map<string, string>();
+	const walk = (directory: string): void => {
+		let entries: fs.Dirent[];
+		try { entries = fs.readdirSync(directory, { withFileTypes: true }); } catch { return; }
+		for (const entry of entries) {
+			if (entry.isSymbolicLink()) { continue; }
+			const file = path.join(directory, entry.name);
+			if (entry.isDirectory()) {
+				if (!MIGRATION_SKIPPED.has(entry.name) && entry.name !== STORAGE_DIRECTORY && entry.name !== '.cph') { walk(file); }
+				continue;
+			}
+			if (!names.has(entry.name)) { continue; }
+			hashes.set(crypto.createHash('md5').update(path.relative(root, file)).digest('hex'), file);
+		}
+	};
+	walk(root);
+	return hashes;
+}
+
+/** Reunite a stray notes file with the problem it belongs to. */
+function adoptLegacyNotes(file: string, hashes: Map<string, string>): boolean {
+	const name = LEGACY_NOTES.exec(path.basename(file));
+	if (!name) { return false; }
+	// An untouched note carries nothing worth keeping, even without a home.
+	let content: string;
+	try { content = fs.readFileSync(file, 'utf8'); } catch { return false; }
+	if (!content.trim()) {
+		fs.rmSync(file, { force: true });
+		return true;
+	}
+	const srcPath = hashes.get(name[2]);
+	const directory = srcPath ? getProblemDirectory(srcPath) : undefined;
+	if (!directory) { return false; }
+	let stored: Omit<Problem, 'tests'> | null;
+	try { stored = readStoredProblemMetadata(directory); } catch { return false; }
+	if (!stored) { return false; }
+	const notes = path.join(directory, NOTES_FILE);
+	if (fs.existsSync(notes)) { fs.rmSync(file, { force: true }); }
+	else { moveInto(file, notes); }
+	return true;
+}
 
 /**
  * Move every record left by an earlier release into the current layout. An
@@ -321,6 +370,7 @@ interface LegacyMigration { adopt: boolean; path: string; root: string }
 export async function migrateAllLegacyStorage(roots: string[], saveLocation?: string, onProgress?: (done: number, total: number, name: string) => void): Promise<number> {
 	const visited = new Set<string>();
 	const pending: LegacyMigration[] = [];
+	const sidecarNames = new Set<string>();
 	const walk = (directory: string, root: string, storage: boolean): void => {
 		if (visited.has(directory)) { return; }
 		visited.add(directory);
@@ -334,12 +384,22 @@ export async function migrateAllLegacyStorage(roots: string[], saveLocation?: st
 			if (entry.isSymbolicLink()) { continue; }
 			const file = path.join(directory, entry.name);
 			if (entry.isFile()) {
+				const notes = LEGACY_NOTES.exec(entry.name);
 				if (LEGACY_STORAGE_NAME.test(entry.name)) { pending.push({ adopt: false, path: file, root }); }
+				else if (LEGACY_DRAWING.test(entry.name)) { fs.rmSync(file, { force: true }); }
+				else if (notes) {
+					sidecarNames.add(notes[1]);
+					pending.push({ adopt: false, path: file, root, sidecar: true });
+				}
 				continue;
 			}
 			if (!entry.isDirectory()) { continue; }
 			if (entry.name.endsWith('.prob.judger')) {
-				pending.push({ adopt: false, path: file.slice(0, -'.judger'.length), root });
+				let contents: string[];
+				try { contents = fs.readdirSync(file); } catch { contents = []; }
+				// Earlier releases moved the record out and left the empty shell behind.
+				if (!contents.length) { fs.rmSync(file, { recursive: true, force: true }); }
+				else { pending.push({ adopt: false, path: file.slice(0, -'.judger'.length), root }); }
 				continue;
 			}
 			const nested = entry.name === STORAGE_DIRECTORY || entry.name === '.cph';
@@ -349,11 +409,17 @@ export async function migrateAllLegacyStorage(roots: string[], saveLocation?: st
 	};
 	for (const root of roots) { walk(root, root, false); }
 	if (saveLocation) { walk(path.resolve(saveLocation), roots[0] ?? path.resolve(saveLocation), true); }
+	const hashesByRoot = new Map<string, Map<string, string>>();
 	let migrated = 0;
 	for (let index = 0; index < pending.length; index += 1) {
 		const item = pending[index];
-		const moved = item.adopt ? adoptRecord(item.path, item.root) : migrateRecord(item.path, item.root);
-		if (moved) { migrated += 1; }
+		if (item.sidecar) {
+			let hashes = hashesByRoot.get(item.root);
+			if (!hashes) { hashes = legacyPathHashes(item.root, sidecarNames); hashesByRoot.set(item.root, hashes); }
+			adoptLegacyNotes(item.path, hashes);
+		} else if (item.adopt ? adoptRecord(item.path, item.root) : migrateRecord(item.path, item.root)) {
+			migrated += 1;
+		}
 		onProgress?.(index + 1, pending.length, path.basename(item.path));
 		await new Promise(resolve => setImmediate(resolve));
 	}
