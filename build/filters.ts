@@ -115,10 +115,8 @@ export const unicodeFilter = Object.freeze<string[]>([
 	'!extensions/shortestpath.setup/src/toolchainDiagnostics.ts',
 	'!extensions/shortestpath.setup/src/fishMode.ts',
 	'!extensions/shortestpath.oj/**',
-	// Judger translation dictionaries and inherited CPH messages contain localized text.
-	'!extensions/shortestpath.judger/src/nativeTranslations.ts',
-	'!extensions/shortestpath.judger/src/webview/translations.ts',
-	'!extensions/shortestpath.judger/src/companion.ts',
+	// The Judger extension derives from CPH; its emoji, localized strings and inherited messages are upstream content.
+	'!extensions/shortestpath.judger/**',
 
 	'!scripts/delete_legacy_release_binaries.py',
 
