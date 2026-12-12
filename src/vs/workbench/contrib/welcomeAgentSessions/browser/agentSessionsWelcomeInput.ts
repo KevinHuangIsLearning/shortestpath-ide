@@ -20,6 +20,8 @@ export interface AgentSessionsWelcomeEditorOptions extends IEditorOptions {
 	workspaceKind?: AgentSessionsWelcomeWorkspaceKind;
 }
 
+export const OPEN_AGENT_SESSIONS_WELCOME_COMMAND_ID = 'workbench.action.openAgentSessionsWelcome';
+
 export class AgentSessionsWelcomeInput extends EditorInput {
 
 	static readonly ID = agentSessionsWelcomeInputTypeId;

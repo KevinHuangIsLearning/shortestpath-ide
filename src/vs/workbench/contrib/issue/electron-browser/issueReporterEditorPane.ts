@@ -38,20 +38,14 @@ import { INotificationService, Severity } from '../../../../platform/notificatio
 import { ChatMessageRole, ILanguageModelsService, getTextResponseFromStream } from '../../chat/common/languageModels.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IUpdateService, StateType } from '../../../../platform/update/common/update.js';
-import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
-
-/** Context key that's `true` whenever any IssueReporter editor is open in any group, even when not focused. */
-export const IssueReporterOpenContext = new RawContextKey<boolean>('issueReporterOpen', false);
 
 /**
  * Editor pane that hosts the issue reporter wizard inside an editor tab.
  */
 export class IssueReporterEditorPane extends EditorPane {
-
-	static readonly ID = 'workbench.editor.issueReporter';
 
 	/**
 	 * Live registry of issue reporter panes so commands can target the wizard
@@ -100,7 +94,7 @@ export class IssueReporterEditorPane extends EditorPane {
 		@IExtensionService private readonly extensionService: IExtensionService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 	) {
-		super(IssueReporterEditorPane.ID, group, telemetryService, themeService, storageService);
+		super(IssueReporterEditorInput.EditorID, group, telemetryService, themeService, storageService);
 		IssueReporterEditorPane.liveInstances.add(this);
 		this._register({ dispose: () => IssueReporterEditorPane.liveInstances.delete(this) });
 	}

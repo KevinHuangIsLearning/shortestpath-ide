@@ -7,11 +7,10 @@ import { Codicon } from '../../../../../base/common/codicons.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import { MenuId } from '../../../../../platform/actions/common/actions.js';
-import { ConfigurationTarget, IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { AgentSandboxSettingId } from '../../../../../platform/sandbox/common/settings.js';
-import { TerminalSettingId } from '../../../../../platform/terminal/common/terminal.js';
 import { registerWorkbenchContribution2, WorkbenchPhase, type IWorkbenchContribution } from '../../../../common/contributions.js';
 import { IChatWidgetService } from '../../../chat/browser/chat.js';
 import { ChatContextKeys } from '../../../chat/common/actions/chatContextKeys.js';
@@ -23,7 +22,6 @@ import { TerminalContextKeys } from '../../../terminal/common/terminalContextKey
 import { TerminalChatAgentToolsCommandId } from '../common/terminal.chatAgentTools.js';
 import { TerminalChatAgentToolsSettingId } from '../common/terminalChatAgentToolsConfiguration.js';
 import { AgentNetworkDomainSettingId } from '../../../../../platform/networkFilter/common/settings.js';
-import { AgentHostSandboxForwarder } from './agentHostSandboxForwarder.js';
 import { GetTerminalLastCommandTool, GetTerminalLastCommandToolData } from './tools/getTerminalLastCommandTool.js';
 import { KillTerminalTool, KillTerminalToolData } from './tools/killTerminalTool.js';
 import { GetTerminalOutputTool, GetTerminalOutputToolData } from './tools/getTerminalOutputTool.js';
@@ -35,52 +33,8 @@ import { CreateAndRunTaskTool, CreateAndRunTaskToolData } from './tools/task/cre
 import { GetTaskOutputTool, GetTaskOutputToolData } from './tools/task/getTaskOutputTool.js';
 import { RunTaskTool, RunTaskToolData } from './tools/task/runTaskTool.js';
 import { registerTerminalCompressors } from './tools/terminalOutputCompressor.js';
-import { InstantiationType, registerSingleton } from '../../../../../platform/instantiation/common/extensions.js';
-import { IWindowsMxcTerminalSandboxRuntime, WindowsMxcTerminalSandboxRuntime } from '../../../../../platform/sandbox/common/terminalSandboxMxcRuntime.js';
-import { ITerminalSandboxService, TerminalSandboxService } from '../common/terminalSandboxService.js';
-import { isNumber } from '../../../../../base/common/types.js';
 
-// #region Services
-
-registerSingleton(IWindowsMxcTerminalSandboxRuntime, WindowsMxcTerminalSandboxRuntime, InstantiationType.Delayed);
-registerSingleton(ITerminalSandboxService, TerminalSandboxService, InstantiationType.Delayed);
-
-// #endregion Services
-
-class ShellIntegrationTimeoutMigrationContribution extends Disposable implements IWorkbenchContribution {
-	static readonly ID = 'terminal.shellIntegrationTimeoutMigration';
-
-	constructor(
-		@IConfigurationService configurationService: IConfigurationService,
-	) {
-		super();
-		const deprecated = configurationService.inspect<number>(TerminalChatAgentToolsSettingId.ShellIntegrationTimeout);
-		const target = configurationService.inspect<number>(TerminalSettingId.ShellIntegrationTimeout);
-		if (deprecated.userValue !== undefined && target.userValue === undefined && isNumber(deprecated.userValue)) {
-			configurationService.updateValue(TerminalSettingId.ShellIntegrationTimeout, deprecated.userValue, ConfigurationTarget.USER);
-		}
-		if (deprecated.workspaceValue !== undefined && target.workspaceValue === undefined && isNumber(deprecated.workspaceValue)) {
-			configurationService.updateValue(TerminalSettingId.ShellIntegrationTimeout, deprecated.workspaceValue, ConfigurationTarget.WORKSPACE);
-		}
-	}
-}
-registerWorkbenchContribution2(ShellIntegrationTimeoutMigrationContribution.ID, ShellIntegrationTimeoutMigrationContribution, WorkbenchPhase.Eventually);
-
-class OutputLocationMigrationContribution extends Disposable implements IWorkbenchContribution {
-	static readonly ID = 'terminal.outputLocationMigration';
-
-	constructor(
-		@IConfigurationService configurationService: IConfigurationService,
-	) {
-		super();
-		// Migrate legacy 'none' value to 'chat'
-		const currentValue = configurationService.getValue<unknown>(TerminalChatAgentToolsSettingId.OutputLocation);
-		if (currentValue === 'none') {
-			configurationService.updateValue(TerminalChatAgentToolsSettingId.OutputLocation, 'chat');
-		}
-	}
-}
-registerWorkbenchContribution2(OutputLocationMigrationContribution.ID, OutputLocationMigrationContribution, WorkbenchPhase.Eventually);
+import './terminal.chatAgentTools.shared.contribution.js';
 
 export class ChatAgentToolsContribution extends Disposable implements IWorkbenchContribution {
 
@@ -187,7 +141,6 @@ export class ChatAgentToolsContribution extends Disposable implements IWorkbench
 	}
 }
 registerWorkbenchContribution2(ChatAgentToolsContribution.ID, ChatAgentToolsContribution, WorkbenchPhase.AfterRestored);
-registerWorkbenchContribution2(AgentHostSandboxForwarder.ID, AgentHostSandboxForwarder, WorkbenchPhase.AfterRestored);
 
 // #endregion Contributions
 

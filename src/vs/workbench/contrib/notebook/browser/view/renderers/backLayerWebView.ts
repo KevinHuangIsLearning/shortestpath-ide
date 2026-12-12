@@ -42,7 +42,7 @@ import { IWorkspaceTrustManagementService } from '../../../../../../platform/wor
 import { EditorInput } from '../../../../../common/editor/editorInput.js';
 import { CellEditState, ICellOutputViewModel, ICellViewModel, ICommonCellInfo, IDisplayOutputLayoutUpdateRequest, IDisplayOutputViewModel, IFocusNotebookCellOptions, IGenericCellViewModel, IInsetRenderOutput, INotebookEditorCreationOptions, INotebookWebviewMessage, RenderOutputType } from '../../notebookBrowser.js';
 import { NOTEBOOK_WEBVIEW_BOUNDARY } from '../notebookCellList.js';
-import { preloadsScriptStr } from './webviewPreloads.js';
+import type { preloadsScriptStr } from './webviewPreloads.js';
 import { transformWebviewThemeVars } from './webviewThemeMapping.js';
 import { MarkupCellViewModel } from '../../viewModel/markupCellViewModel.js';
 import { CellUri, ICellOutput, INotebookRendererInfo, RendererMessagingSpec } from '../../../common/notebookCommon.js';
@@ -213,12 +213,6 @@ export class BackLayerWebView<T extends ICommonCellInfo> extends Themable {
 			};
 		}
 
-		this._register(workspaceTrustManagementService.onDidChangeTrust(e => {
-			const baseUrl = this.asWebviewUri(this.getNotebookBaseUri(), undefined);
-			const htmlContent = this.generateContent(baseUrl.toString());
-			this.webview?.setHtml(htmlContent);
-		}));
-
 		this._register(TokenizationRegistry.onDidChange(() => {
 			this._sendMessageToWebview({
 				type: 'tokenizedStylesChanged',
@@ -289,7 +283,7 @@ export class BackLayerWebView<T extends ICommonCellInfo> extends Themable {
 		};
 	}
 
-	private generateContent(baseUrl: string) {
+	private generateContent(baseUrl: string, createPreloadScript: typeof preloadsScriptStr) {
 		const renderersData = this.getRendererData();
 		const preloadsData = this.getStaticPreloadsData();
 		const renderOptions = {
@@ -299,7 +293,7 @@ export class BackLayerWebView<T extends ICommonCellInfo> extends Themable {
 			linkifyFilePaths: this.options.outputLinkifyFilePaths,
 			minimalError: this.options.minimalError
 		};
-		const preloadScript = preloadsScriptStr(
+		const preloadScript = createPreloadScript(
 			{
 				...this.options,
 				tokenizationCss: getTokenizationCss(),
@@ -549,10 +543,27 @@ export class BackLayerWebView<T extends ICommonCellInfo> extends Themable {
 		return !!this.webview;
 	}
 
-	createWebview(targetWindow: CodeWindow): Promise<void> {
-		const baseUrl = this.asWebviewUri(this.getNotebookBaseUri(), undefined);
-		const htmlContent = this.generateContent(baseUrl.toString());
-		return this._initialize(htmlContent, targetWindow);
+	async createWebview(targetWindow: CodeWindow): Promise<void> {
+		const result = await this.mountWebview(targetWindow);
+		return result?.whenReady;
+	}
+
+	async mountWebview(targetWindow: CodeWindow): Promise<{ whenReady: Promise<void> } | undefined> {
+		const moduleUrl = FileAccess.asBrowserUri('vs/workbench/contrib/notebook/browser/view/renderers/webviewPreloads.js').toString(true);
+		const { preloadsScriptStr } = await import(moduleUrl) as typeof import('./webviewPreloads.js');
+		if (this._disposed) {
+			return;
+		}
+
+		const generateContent = () => {
+			const baseUrl = this.asWebviewUri(this.getNotebookBaseUri(), undefined);
+			return this.generateContent(baseUrl.toString(), preloadsScriptStr);
+		};
+		const initialized = this._initialize(generateContent(), targetWindow);
+		this._register(this.workspaceTrustManagementService.onDidChangeTrust(() => {
+			this.webview?.setHtml(generateContent());
+		}));
+		return { whenReady: initialized };
 	}
 
 	private getNotebookBaseUri() {

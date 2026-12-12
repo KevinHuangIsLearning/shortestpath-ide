@@ -7,7 +7,8 @@ import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { IEditorPane } from '../../../common/editor.js';
 import { IOutline, IOutlineCreator, IOutlineService, OutlineTarget } from '../../../services/outline/browser/outline.js';
 import { ChatOutline, ChatOutlineEntry } from './chatOutline.js';
-import { ChatEditor } from './widgetHosts/editor/chatEditor.js';
+import type { ChatEditor } from './widgetHosts/editor/chatEditor.js';
+import { isChatEditor } from './widgetHosts/editor/chatEditorInput.js';
 
 /**
  * Registers a {@link ChatOutline} for the chat editor pane so Go to Symbol, the
@@ -27,7 +28,7 @@ export class ChatOutlineCreator implements IOutlineCreator<ChatEditor, ChatOutli
 	}
 
 	matches(candidate: IEditorPane): candidate is ChatEditor {
-		return candidate instanceof ChatEditor;
+		return isChatEditor(candidate);
 	}
 
 	async createOutline(editor: ChatEditor, target: OutlineTarget, _token: CancellationToken): Promise<IOutline<ChatOutlineEntry> | undefined> {

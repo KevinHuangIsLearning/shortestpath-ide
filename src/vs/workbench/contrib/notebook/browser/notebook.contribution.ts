@@ -29,12 +29,11 @@ import { NotebookEditor } from './notebookEditor.js';
 import { NotebookEditorInput, NotebookEditorInputOptions } from '../common/notebookEditorInput.js';
 import { INotebookService } from '../common/notebookService.js';
 import { NotebookService } from './services/notebookServiceImpl.js';
-import { CellKind, CellUri, IResolvedNotebookEditorModel, NotebookWorkingCopyTypeIdentifier, NotebookSetting, ICellOutput, ICell, NotebookCellsChangeType, NotebookMetadataUri } from '../common/notebookCommon.js';
+import { CellKind, CellUri, IResolvedNotebookEditorModel, NotebookWorkingCopyTypeIdentifier, NotebookSetting, ICellOutput, ICell, NotebookCellsChangeType, NotebookMetadataUri, NOTEBOOK_DIFF_EDITOR_ID } from '../common/notebookCommon.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IUndoRedoService } from '../../../../platform/undoRedo/common/undoRedo.js';
 import { INotebookEditorModelResolverService } from '../common/notebookEditorModelResolverService.js';
 import { NotebookDiffEditorInput } from '../common/notebookDiffEditorInput.js';
-import { NotebookTextDiffEditor } from './diff/notebookDiffEditor.js';
 import { INotebookEditorWorkerService } from '../common/services/notebookWorkerService.js';
 import { NotebookEditorWorkerServiceImpl } from './services/notebookWorkerServiceImpl.js';
 import { INotebookCellStatusBarService } from '../common/notebookCellStatusBarService.js';
@@ -69,7 +68,6 @@ import './controller/editActions.js';
 import './controller/cellOutputActions.js';
 import './controller/apiActions.js';
 import './controller/foldingController.js';
-import './controller/chat/notebook.chat.contribution.js';
 import './controller/variablesActions.js';
 
 // Editor Contribution
@@ -149,9 +147,9 @@ Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane
 );
 
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		NotebookTextDiffEditor,
-		NotebookTextDiffEditor.ID,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./diff/notebookDiffEditor.js')).NotebookTextDiffEditor,
+		NOTEBOOK_DIFF_EDITOR_ID,
 		'Notebook Diff Editor'
 	),
 	[

@@ -8,10 +8,40 @@ import { localize } from '../../../../nls.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Schemas } from '../../../../base/common/network.js';
-import { IUntypedEditorInput } from '../../../common/editor.js';
+import { IEditorPane, IEditorSerializer, IUntypedEditorInput } from '../../../common/editor.js';
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import type { GettingStartedPage } from './gettingStarted.js';
 import { IEditorOptions } from '../../../../platform/editor/common/editor.js';
 
 export const gettingStartedInputTypeId = 'workbench.editors.gettingStartedInput';
+export const inWelcomeContext = new RawContextKey<boolean>('inWelcome', false);
+
+export function isGettingStartedPage(pane: IEditorPane | undefined): pane is IEditorPane & GettingStartedPage {
+	return pane?.getId() === GettingStartedInput.EditorID;
+}
+
+export class GettingStartedInputSerializer implements IEditorSerializer {
+	public canSerialize(editorInput: GettingStartedInput): boolean {
+		return true;
+	}
+
+	public serialize(editorInput: GettingStartedInput): string {
+		return JSON.stringify({ selectedCategory: editorInput.selectedCategory, selectedStep: editorInput.selectedStep });
+	}
+
+	public deserialize(instantiationService: IInstantiationService, serializedEditorInput: string): GettingStartedInput {
+
+		return instantiationService.invokeFunction(accessor => {
+			try {
+				const { selectedCategory, selectedStep } = JSON.parse(serializedEditorInput);
+				return new GettingStartedInput({ selectedCategory, selectedStep });
+			} catch { }
+			return new GettingStartedInput({});
+
+		});
+	}
+}
 
 export interface GettingStartedEditorOptions extends IEditorOptions {
 	selectedCategory?: string;
@@ -25,6 +55,7 @@ export interface GettingStartedEditorOptions extends IEditorOptions {
 }
 
 export class GettingStartedInput extends EditorInput {
+	static readonly EditorID = 'gettingStartedPage';
 
 	static readonly ID = gettingStartedInputTypeId;
 	static readonly RESOURCE = URI.from({ scheme: Schemas.walkThrough, authority: 'vscode_getting_started_page' });

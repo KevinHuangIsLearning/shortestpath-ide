@@ -24,6 +24,7 @@ const KeybindingsEditorIcon = registerIcon('keybindings-editor-label-icon', Codi
 export class KeybindingsEditorInput extends EditorInput {
 
 	static readonly ID: string = 'workbench.input.keybindings';
+	static readonly EditorID = 'workbench.editor.keybindings';
 	readonly keybindingsModel: KeybindingsEditorModel;
 
 	searchOptions: IKeybindingsEditorSearchOptions | null = null;

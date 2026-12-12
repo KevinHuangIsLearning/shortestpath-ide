@@ -53,21 +53,31 @@ class WorkbenchAgentHostService {
 class AgentHostPrewarmer extends Disposable {
 
 	private _assignmentContextRequest = 0;
+	private _started: boolean;
 
 	constructor(
+		prewarm: boolean,
 		@IAgentHostService private readonly agentHostService: IAgentHostService,
 		@IWorkbenchAssignmentService private readonly assignmentService: IWorkbenchAssignmentService,
 		@ILogService private readonly logService: ILogService,
 	) {
 		super();
-		this._register(this.agentHostService.onAgentHostStart(() => this.updateAssignmentContext()));
+		this._started = prewarm;
+		this._register(this.agentHostService.onAgentHostStart(() => {
+			this._started = true;
+			this.updateAssignmentContext();
+		}));
 		this._register(this.assignmentService.onDidRefetchAssignments(() => this.updateAssignmentContext()));
-		this.agentHostService.startAgentHost();
-		this.updateAssignmentContext();
+		if (prewarm) {
+			this.agentHostService.startAgentHost();
+			this.updateAssignmentContext();
+		}
 	}
 
 	private updateAssignmentContext(): void {
-		void this.doUpdateAssignmentContext().catch(error => this.logService.error('Failed to forward Agent Host assignment context', error));
+		if (this._started) {
+			void this.doUpdateAssignmentContext().catch(error => this.logService.error('Failed to forward Agent Host assignment context', error));
+		}
 	}
 
 	private async doUpdateAssignmentContext(): Promise<void> {
@@ -99,13 +109,9 @@ export class AgentHostPrewarmContribution extends Disposable implements IWorkben
 		}
 		this._register(autorun(reader => {
 			if (agentHostEnablementService.enabled.read(reader)) {
-				this.start();
+				this.prewarmer ??= this._register(this.instantiationService.createInstance(AgentHostPrewarmer, environmentService.isSessionsWindow));
 			}
 		}));
-	}
-
-	private start(): void {
-		this.prewarmer ??= this._register(this.instantiationService.createInstance(AgentHostPrewarmer));
 	}
 }
 

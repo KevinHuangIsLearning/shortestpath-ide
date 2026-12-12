@@ -27,14 +27,24 @@ export const runToolchainCommand: ToolchainCommand = (executable, args, report, 
 /** Use explicit includes so an ordinary file works without a project .clangd. */
 export async function compilerFallbackFlags(compiler: string, run: ToolchainCommand = runToolchainCommand, cppStandard = 'c++23'): Promise<string[]> {
 	let output = '';
-	await run(compiler, [...getCompilerPathFlags(compiler), '-E', '-x', 'c++', '-v', '-'], message => { output += message; });
+	// Both queries are read-only and the target query does not need the include path.
+	const [includeProbe, targetProbe] = await Promise.allSettled([
+		run(compiler, [...getCompilerPathFlags(compiler), '-E', '-x', 'c++', '-v', '-'], message => { output += message; }),
+		run(compiler, ['-dumpmachine'], () => { }),
+	]);
+	if (includeProbe.status === 'rejected') {
+		throw includeProbe.reason;
+	}
 	const search = output.match(/#include <\.\.\.> search starts here:\s*([\s\S]*?)End of search list\./)?.[1];
 	const paths = search?.split(/\r?\n/).map(line => line.trim()).filter(Boolean) ?? [];
 	if (!paths.length) {
 		// allow-any-unicode-next-line
 		throw new Error('无法读取编译器的系统头文件路径。');
 	}
-	const target = (await run(compiler, ['-dumpmachine'], () => { })).trim();
+	if (targetProbe.status === 'rejected') {
+		throw targetProbe.reason;
+	}
+	const target = targetProbe.value.trim();
 	if (!/^[a-zA-Z0-9_.]+(?:-[a-zA-Z0-9_.]+)+$/.test(target)) {
 		// allow-any-unicode-next-line
 		throw new Error('无法读取编译器的目标平台。');

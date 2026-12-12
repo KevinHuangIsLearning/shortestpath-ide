@@ -37,7 +37,7 @@ import { IHostService } from '../../../../services/host/browser/host.js';
 import { IWorkbenchLayoutService, Parts } from '../../../../services/layout/browser/layoutService.js';
 import { IStatusbarEntry, IStatusbarEntryAccessor, IStatusbarService, StatusbarAlignment } from '../../../../services/statusbar/browser/statusbar.js';
 import { AccessibilityVoiceSettingId, SpeechTimeoutDefault, accessibilityConfigurationNodeBase } from '../../../accessibility/browser/accessibilityConfiguration.js';
-import { InlineChatController } from '../../../inlineChat/browser/inlineChatController.js';
+import { getInlineChatController } from '../../../inlineChat/browser/inlineChatSessionService.js';
 import { CTX_INLINE_CHAT_FOCUSED, MENU_INLINE_CHAT_WIDGET_SECONDARY } from '../../../inlineChat/common/inlineChat.js';
 import { NOTEBOOK_EDITOR_FOCUSED } from '../../../notebook/common/notebookContextKeys.js';
 import { CONTEXT_SETTINGS_EDITOR } from '../../../preferences/common/preferences.js';
@@ -118,7 +118,7 @@ class VoiceChatSessionControllerFactory {
 			case 'inline': {
 				const activeCodeEditor = getCodeEditor(editorService.activeTextEditorControl);
 				if (activeCodeEditor) {
-					const inlineChat = InlineChatController.get(activeCodeEditor);
+					const inlineChat = getInlineChatController(activeCodeEditor);
 					if (inlineChat) {
 						if (!inlineChat.isActive) {
 							inlineChat.run();

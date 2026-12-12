@@ -605,7 +605,7 @@ export class ExtensionEnablementService extends Disposable implements IWorkbench
 
 	private _isDisabledByExtensionDependency(extension: IExtension, extensions: ReadonlyArray<IExtension>, workspaceType: WorkspaceType, computedEnablementStates: Map<IExtension, EnablementState>): boolean {
 
-		if (!extension.manifest.extensionDependencies) {
+		if (!extension.manifest.extensionDependencies?.length) {
 			return false;
 		}
 
@@ -642,11 +642,11 @@ export class ExtensionEnablementService extends Disposable implements IWorkbench
 
 	private _getUserEnablementState(identifier: IExtensionIdentifier): EnablementState {
 		if (this.hasWorkspace) {
-			if (this._getWorkspaceEnabledExtensions().filter(e => areSameExtensions(e, identifier))[0]) {
+			if (this._getWorkspaceEnabledExtensions().some(e => areSameExtensions(e, identifier))) {
 				return EnablementState.EnabledWorkspace;
 			}
 
-			if (this._getWorkspaceDisabledExtensions().filter(e => areSameExtensions(e, identifier))[0]) {
+			if (this._getWorkspaceDisabledExtensions().some(e => areSameExtensions(e, identifier))) {
 				return EnablementState.DisabledWorkspace;
 			}
 		}

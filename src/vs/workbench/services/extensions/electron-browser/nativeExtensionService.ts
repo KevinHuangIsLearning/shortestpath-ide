@@ -128,13 +128,16 @@ export class NativeExtensionService extends AbstractExtensionService implements 
 
 		this._extensionScanner = extensionScanner;
 
-		// delay extension host creation and extension scanning
+		// delay extension host creation
 		// until the workbench is running. we cannot defer the
 		// extension host more (LifecyclePhase.Restored) because
 		// some editors require the extension host to restore
 		// and this would result in a deadlock
 		// see https://github.com/microsoft/vscode/issues/41322
 		lifecycleService.when(LifecyclePhase.Ready).then(() => {
+			// Begin reading extension metadata while views and editors restore.
+			// The extension host and the registry reuse this same scan.
+			void this._extensionScanner.scannedExtensions;
 			// reschedule to ensure this runs after restoring viewlets, panels, and editors
 			runWhenWindowIdle(mainWindow, () => {
 				this._initializeIfNeeded();
@@ -349,7 +352,7 @@ export class NativeExtensionService extends AbstractExtensionService implements 
 	}
 
 	private async _doResolveExtensions(emitter: AsyncIterableEmitter<ResolvedExtensions>): Promise<void> {
-		this._extensionScanner.startScanningExtensions();
+		const localExtensionsPromise = this._extensionScanner.scannedExtensions;
 
 		const remoteAuthority = this._environmentService.remoteAuthority;
 
@@ -390,7 +393,7 @@ export class NativeExtensionService extends AbstractExtensionService implements 
 				this._logService.info(`Finished waiting on IWorkspaceTrustManagementService.workspaceResolved.`);
 			}
 
-			const localExtensions = await this._scanAllLocalExtensions();
+			const localExtensions = await localExtensionsPromise;
 			const resolverExtensions = localExtensions.filter(extension => isResolverExtension(extension));
 			if (resolverExtensions.length) {
 				emitter.emitOne(new ResolverExtensions(resolverExtensions));

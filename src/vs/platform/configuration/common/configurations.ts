@@ -23,6 +23,7 @@ export class DefaultConfiguration extends Disposable {
 	readonly onDidChangeConfiguration = this._onDidChangeConfiguration.event;
 
 	private _configurationModel: ConfigurationModel;
+	private initialized = false;
 	get configurationModel(): ConfigurationModel {
 		return this._configurationModel;
 	}
@@ -33,8 +34,11 @@ export class DefaultConfiguration extends Disposable {
 	}
 
 	async initialize(): Promise<ConfigurationModel> {
-		this.resetConfigurationModel();
-		this._register(Registry.as<IConfigurationRegistry>(Extensions.Configuration).onDidUpdateConfiguration(({ properties, defaultsOverrides }) => this.onDidUpdateConfiguration(Array.from(properties), defaultsOverrides)));
+		if (!this.initialized) {
+			this.resetConfigurationModel();
+			this._register(Registry.as<IConfigurationRegistry>(Extensions.Configuration).onDidUpdateConfiguration(({ properties, defaultsOverrides }) => this.onDidUpdateConfiguration(Array.from(properties), defaultsOverrides)));
+			this.initialized = true;
+		}
 		return this.configurationModel;
 	}
 
@@ -55,20 +59,24 @@ export class DefaultConfiguration extends Disposable {
 	private resetConfigurationModel(): void {
 		this._configurationModel = ConfigurationModel.createEmptyModel(this.logService);
 		const properties = Registry.as<IConfigurationRegistry>(Extensions.Configuration).getConfigurationProperties();
-		this.updateConfigurationModel(Object.keys(properties), properties);
+		this.updateConfigurationModel(Object.keys(properties), properties, true);
 	}
 
-	private updateConfigurationModel(properties: string[], configurationProperties: IStringDictionary<IRegisteredConfigurationPropertySchema>): void {
+	private updateConfigurationModel(properties: string[], configurationProperties: IStringDictionary<IRegisteredConfigurationPropertySchema>, fromEmptyModel = false): void {
 		const configurationDefaultsOverrides = this.getConfigurationDefaultOverrides();
 		for (const key of properties) {
 			const defaultOverrideValue = configurationDefaultsOverrides[key];
 			const propertySchema = configurationProperties[key];
-			if (defaultOverrideValue !== undefined) {
-				this._configurationModel.setValue(key, defaultOverrideValue);
-			} else if (propertySchema) {
-				this._configurationModel.setValue(key, this.getDefaultValue(key, propertySchema));
-			} else {
+			if (defaultOverrideValue === undefined && !propertySchema) {
 				this._configurationModel.removeValue(key);
+				continue;
+			}
+			const value = defaultOverrideValue !== undefined ? defaultOverrideValue : this.getDefaultValue(key, propertySchema);
+			if (fromEmptyModel) {
+				// The registry's own keys are unique, so there is nothing to look up.
+				this._configurationModel.addValue(key, value);
+			} else {
+				this._configurationModel.setValue(key, value);
 			}
 		}
 	}
@@ -99,6 +107,7 @@ export class PolicyConfiguration extends Disposable implements IPolicyConfigurat
 	readonly onDidChangeConfiguration = this._onDidChangeConfiguration.event;
 
 	private readonly configurationRegistry: IConfigurationRegistry;
+	private initialization: Promise<void> | undefined;
 
 	private _configurationModel: ConfigurationModel;
 	get configurationModel() { return this._configurationModel; }
@@ -120,15 +129,30 @@ export class PolicyConfiguration extends Disposable implements IPolicyConfigurat
 	}
 
 	async initialize(): Promise<ConfigurationModel> {
+		const initialization = this.initialization ??= this.initializePolicies();
+		try {
+			await initialization;
+		} catch (error) {
+			if (this.initialization === initialization) {
+				this.initialization = undefined;
+			}
+			throw error;
+		}
+		return this._configurationModel;
+	}
+
+	private async initializePolicies(): Promise<void> {
 		this.logService.trace('PolicyConfiguration#initialize');
 
-		this.update(await this.updatePolicyDefinitions([
-			...this.defaultConfiguration.configurationModel.keys,
-			...Object.keys(this.configurationRegistry.getExcludedConfigurationProperties()),
-		]), false);
+		const keys = new Set(this.configurationRegistry.getPolicyConfigurations().values());
+		for (const references of this.configurationRegistry.getPolicyReferenceConfigurations().values()) {
+			for (const key of references) {
+				keys.add(key);
+			}
+		}
+		this.update(await this.updatePolicyDefinitions([...keys]), false);
 		this._register(this.policyService.onDidChange(policyNames => this.onDidChangePolicies(policyNames)));
 		this._register(this.defaultConfiguration.onDidChangeConfiguration(async ({ properties }) => this.update(await this.updatePolicyDefinitions(properties), true)));
-		return this._configurationModel;
 	}
 
 	private toPolicyDefinitionType(configType: unknown, policyName: PolicyName): 'string' | 'number' | 'boolean' | undefined {

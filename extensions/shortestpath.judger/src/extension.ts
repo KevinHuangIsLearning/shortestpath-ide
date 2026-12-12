@@ -1,10 +1,8 @@
 // Dependencies read preferences while loading, before activate() runs.
 import './logger';
 import { registerSourceLifecycle } from './registerSourceLifecycle';
-import { registerDashboard } from './webview/DashboardView';
 import { registerIntegratedTestCommands } from './integratedTestCommands';
 import { usesIntegratedTests } from './integratedTests';
-import { runEnvironmentSelfTest } from './environmentSelfTest';
 import { Problem } from './types';
 import { getProblemDirectory, migrateAllLegacyStorage } from './parser';
 import { registerProblemDocuments } from './problemDocument';
@@ -29,7 +27,6 @@ import {
     getDefaultOnlineJudge,
     getSaveLocationPref,
 } from './preferences';
-import TelemetryReporter from '@vscode/extension-telemetry';
 import config from './config';
 import localize from './i18n';
 import { setOnlineJudgeEnv } from './compiler';
@@ -38,6 +35,7 @@ import { createLatestTaskScheduler } from './webview/judgeLifecycle';
 import { registerProblemNotes } from './problemNotes';
 import { registerMarkdownEditor } from './markdownEditor';
 import { cleanJudgerTempFiles } from './tempCleanup';
+import { createSharedDirectoryReader } from './directoryReader';
 
 let judgeViewProvider: JudgeViewProvider;
 let statusBarItem: vscode.StatusBarItem;
@@ -57,10 +55,22 @@ const registerCommands = (context: vscode.ExtensionContext) => {
     globalThis.logger.log('Registering commands');
     registerProblemNotes(context);
     registerMarkdownEditor(context);
-    registerDashboard(context);
+    let dashboard: ReturnType<typeof import('./webview/DashboardView').createDashboard> | undefined;
+    context.subscriptions.push(
+        vscode.commands.registerCommand('judger.getHomepageHeatmap', async () => (await import('./webview/DashboardView')).getHomepageHeatmap()),
+        vscode.commands.registerCommand('judger.refreshDashboard', () => dashboard?.refresh()),
+        vscode.commands.registerCommand('judger.openDashboard', async () => {
+            const { createDashboard } = await import('./webview/DashboardView');
+            if (!dashboard) {
+                dashboard = createDashboard(context);
+                context.subscriptions.push(dashboard);
+            }
+            dashboard.open();
+        }),
+    );
     registerBrowserSubmission(context);
     registerProblemBrowser(context, problem => judgeViewProvider?.extensionToJudgeViewMessage({ command: 'new-problem', problem, onlyIfActive: true }));
-    context.subscriptions.push(vscode.commands.registerCommand('judger.selfTestEnvironment', runEnvironmentSelfTest));
+    context.subscriptions.push(vscode.commands.registerCommand('judger.selfTestEnvironment', async options => (await import('./environmentSelfTest')).runEnvironmentSelfTest(options)));
     registerBrowserImport(context, (problem, sourceUrl) => handleNewProblem(problem, undefined, undefined, true, true, sourceUrl));
     context.subscriptions.push(vscode.commands.registerCommand('judger.getProblemDirectory', (srcPath: string) => getProblemDirectory(srcPath)));
     // Keep existing user keybindings and external callers working after the ID change.
@@ -138,8 +148,6 @@ const registerCommands = (context: vscode.ExtensionContext) => {
     context.subscriptions.push(disposable3);
     context.subscriptions.push(disposable4);
     context.subscriptions.push(disposable5);
-    globalThis.reporter = new TelemetryReporter(config.telemetryKey);
-    context.subscriptions.push(globalThis.reporter);
 };
 
 // This method is called when the extension is activated
@@ -148,6 +156,14 @@ export async function activate(context: vscode.ExtensionContext) {
     setOnlineJudgeEnv(getDefaultOnlineJudge());
     globalThis.logger.log('cph: activate() execution started');
     globalThis.extensionContext = context;
+    if (config.telemetryKey) {
+        const { default: TelemetryReporter } = await import('@vscode/extension-telemetry');
+        const reporter = new TelemetryReporter(config.telemetryKey);
+        globalThis.reporter = reporter;
+        context.subscriptions.push(reporter);
+    } else {
+        globalThis.reporter = { sendTelemetryEvent() { } };
+    }
 
     downloadRemoteMessage();
 
@@ -169,13 +185,14 @@ export async function activate(context: vscode.ExtensionContext) {
     statusBarItem.command = 'judger.runTestCases';
 
     registerCommands(context);
+    const readStartupDirectory = createSharedDirectoryReader();
     registerSourceLifecycle(context, async result => {
         await judgeViewProvider.refreshSourceLifecycle(result.deleted, result.renamed);
         try { await vscode.commands.executeCommand('shortestpath.oj.sourceFilesChanged', result); } catch { /* OJ may not be installed or active. */ }
         await vscode.commands.executeCommand('judger.refreshDashboard');
     }, async () => {
         if (vscode.extensions.getExtension('shortestpath.shortestpath-oj')) { await vscode.commands.executeCommand('shortestpath.oj.prepareSourceFilesChange'); }
-    });
+    }, readStartupDirectory);
     registerProblemDocuments(context, problem => { void judgeViewProvider.extensionToJudgeViewMessage({ command: 'new-problem', problem, onlyIfActive: true }); });
     // Compiled artifacts and program output from an earlier run are never reused.
     const workspaceRoots = vscode.workspace.workspaceFolders?.filter(folder => folder.uri.scheme === 'file').map(folder => folder.uri.fsPath) ?? [];
@@ -210,7 +227,7 @@ export async function activate(context: vscode.ExtensionContext) {
             }
         }, 0);
     }
-    void cleanJudgerTempFiles(workspaceRoots, getSaveLocationPref() || undefined)
+    void cleanJudgerTempFiles(workspaceRoots, getSaveLocationPref() || undefined, readStartupDirectory)
         .catch(error => globalThis.logger.log('Unable to clean Judger temporary files', String(error)));
     const companion = setupCompanionServer();
     if (companion) { context.subscriptions.push(new vscode.Disposable(() => companion.close())); }

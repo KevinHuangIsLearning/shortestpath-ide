@@ -12,7 +12,6 @@ import { ServicesAccessor } from '../../../../../platform/instantiation/common/i
 import { ActiveEditorContext } from '../../../../common/contextkeys.js';
 import { DiffElementCellViewModelBase, NotebookDocumentMetadataViewModel, SideBySideDiffElementViewModel } from './diffElementViewModel.js';
 import { INotebookTextDiffEditor, NOTEBOOK_DIFF_CELL_IGNORE_WHITESPACE_KEY, NOTEBOOK_DIFF_CELL_INPUT, NOTEBOOK_DIFF_CELL_PROPERTY, NOTEBOOK_DIFF_CELL_PROPERTY_EXPANDED, NOTEBOOK_DIFF_HAS_UNCHANGED_CELLS, NOTEBOOK_DIFF_ITEM_DIFF_STATE, NOTEBOOK_DIFF_ITEM_KIND, NOTEBOOK_DIFF_METADATA, NOTEBOOK_DIFF_UNCHANGED_CELLS_HIDDEN } from './notebookDiffEditorBrowser.js';
-import { NotebookTextDiffEditor } from './notebookDiffEditor.js';
 import { NotebookDiffEditorInput } from '../../common/notebookDiffEditorInput.js';
 import { nextChangeIcon, openAsTextIcon, previousChangeIcon, renderOutputIcon, revertIcon, toggleWhitespace } from '../notebookIcons.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
@@ -39,11 +38,11 @@ registerAction2(class extends Action2 {
 			id: 'notebook.diff.openFile',
 			icon: Codicon.goToFile,
 			title: localize2('notebook.diff.openFile', 'Open File'),
-			precondition: ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
+			precondition: ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
 			menu: [{
 				id: MenuId.EditorTitle,
 				group: 'navigation',
-				when: ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
+				when: ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
 			}]
 		});
 	}
@@ -55,7 +54,7 @@ registerAction2(class extends Action2 {
 		if (!activeEditor) {
 			return;
 		}
-		if (activeEditor instanceof NotebookTextDiffEditor || activeEditor instanceof NotebookMultiTextDiffEditor) {
+		if (activeEditor.getId() === NOTEBOOK_DIFF_EDITOR_ID || activeEditor instanceof NotebookMultiTextDiffEditor) {
 			const diffEditorInput = activeEditor.input as NotebookDiffEditorInput;
 			const resource = diffEditorInput.modified.resource;
 			await editorService.openEditor({ resource });
@@ -70,11 +69,11 @@ registerAction2(class extends Action2 {
 			title: localize2('notebook.diff.cell.toggleCollapseUnchangedRegions', 'Toggle Collapse Unchanged Regions'),
 			icon: Codicon.map,
 			toggled: ContextKeyExpr.has('config.diffEditor.hideUnchangedRegions.enabled'),
-			precondition: ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID),
+			precondition: ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID),
 			menu: {
 				id: MenuId.EditorTitle,
 				group: 'navigation',
-				when: ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID),
+				when: ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID),
 			},
 		});
 	}
@@ -93,11 +92,11 @@ registerAction2(class extends Action2 {
 			id: 'notebook.diff.switchToText',
 			icon: openAsTextIcon,
 			title: localize2('notebook.diff.switchToText', 'Open Text Diff Editor'),
-			precondition: ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
+			precondition: ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
 			menu: [{
 				id: MenuId.EditorTitle,
 				group: 'navigation',
-				when: ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
+				when: ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
 			}]
 		});
 	}
@@ -109,7 +108,7 @@ registerAction2(class extends Action2 {
 		if (!activeEditor) {
 			return;
 		}
-		if (activeEditor instanceof NotebookTextDiffEditor || activeEditor instanceof NotebookMultiTextDiffEditor) {
+		if (activeEditor.getId() === NOTEBOOK_DIFF_EDITOR_ID || activeEditor instanceof NotebookMultiTextDiffEditor) {
 			const diffEditorInput = activeEditor.input as NotebookDiffEditorInput;
 
 			await editorService.openEditor(
@@ -238,7 +237,7 @@ registerAction2(class extends Action2 {
 
 		const editorService = accessor.get(IEditorService);
 		const activeEditorPane = editorService.activeEditorPane;
-		if (!(activeEditorPane instanceof NotebookTextDiffEditor)) {
+		if (activeEditorPane?.getId() !== NOTEBOOK_DIFF_EDITOR_ID) {
 			return;
 		}
 
@@ -611,7 +610,7 @@ registerAction2(class extends ToggleRenderAction {
 	constructor() {
 		super('notebook.diff.showOutputs',
 			localize2('notebook.diff.showOutputs', 'Show Outputs Differences'),
-			ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
+			ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
 			ContextKeyExpr.notEquals('config.notebook.diff.ignoreOutputs', true),
 			2,
 			true,
@@ -624,7 +623,7 @@ registerAction2(class extends ToggleRenderAction {
 	constructor() {
 		super('notebook.diff.showMetadata',
 			localize2('notebook.diff.showMetadata', 'Show Metadata Differences'),
-			ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
+			ContextKeyExpr.or(ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID), ActiveEditorContext.isEqualTo(NotebookMultiTextDiffEditor.ID)),
 			ContextKeyExpr.notEquals('config.notebook.diff.ignoreMetadata', true),
 			1,
 			undefined,
@@ -644,12 +643,12 @@ registerAction2(class extends Action2 {
 				keybinding: {
 					primary: KeyMod.Shift | KeyMod.Alt | KeyCode.F3,
 					weight: KeybindingWeight.WorkbenchContrib,
-					when: ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID)
+					when: ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID)
 				},
 				menu: {
 					id: MenuId.EditorTitle,
 					group: 'navigation',
-					when: ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID)
+					when: ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID)
 				}
 			}
 		);
@@ -676,12 +675,12 @@ registerAction2(class extends Action2 {
 				keybinding: {
 					primary: KeyMod.Alt | KeyCode.F3,
 					weight: KeybindingWeight.WorkbenchContrib,
-					when: ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID)
+					when: ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID)
 				},
 				menu: {
 					id: MenuId.EditorTitle,
 					group: 'navigation',
-					when: ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID)
+					when: ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID)
 				}
 			}
 		);
@@ -707,7 +706,7 @@ registerAction2(class extends Action2 {
 					id: MenuId.EditorTitle,
 					group: '1_diff',
 					order: 10,
-					when: ContextKeyExpr.and(ActiveEditorContext.isEqualTo(NotebookTextDiffEditor.ID),
+					when: ContextKeyExpr.and(ActiveEditorContext.isEqualTo(NOTEBOOK_DIFF_EDITOR_ID),
 						ContextKeyExpr.equals('config.notebook.diff.experimental.toggleInline', true),
 						ctxHasEditorModification.negate(), ctxHasRequestInProgress.negate())
 				}

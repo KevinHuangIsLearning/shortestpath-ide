@@ -40,18 +40,18 @@ async function loadDashboardData(year?: number, filter: DashboardFilter = {}, ra
 	return { ...buildDashboard(result.records, year, filter, new Date(), range), skipped: result.skipped };
 }
 
+export async function getHomepageHeatmap() {
+	const now = new Date();
+	const range = { start: dashboardDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 364)), end: dashboardDate(now) };
+	const data = await loadDashboardData(undefined, {}, range);
+	return { days: data.days, skipped: data.skipped };
+}
+
 /** One standalone page per extension instance; all paths and URLs come from the host snapshot. */
-export function registerDashboard(context: vscode.ExtensionContext): void {
+export function createDashboard(context: vscode.ExtensionContext) {
 	let panel: vscode.WebviewPanel | undefined;
 	let refresh: (() => Promise<void>) | undefined;
-	context.subscriptions.push(vscode.commands.registerCommand('judger.getHomepageHeatmap', async () => {
-		const now = new Date();
-		const range = { start: dashboardDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 364)), end: dashboardDate(now) };
-		const data = await loadDashboardData(undefined, {}, range);
-		return { days: data.days, skipped: data.skipped };
-	}));
-	context.subscriptions.push(vscode.commands.registerCommand('judger.refreshDashboard', () => refresh?.()));
-	context.subscriptions.push(vscode.commands.registerCommand('judger.openDashboard', () => {
+	const open = () => {
 		if (panel) { const alreadyActive = panel.active; panel.reveal(); if (alreadyActive) { void refresh?.(); } return; }
 		const current = vscode.window.createWebviewPanel('judger.dashboard', localize('judger.dashboard.title', 'Practice History'), vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'dist')] });
 		panel = current;
@@ -125,6 +125,6 @@ export function registerDashboard(context: vscode.ExtensionContext): void {
 		const language = vscode.env.language.toLowerCase();
 		const locale = language.startsWith('zh') ? 'zh-cn' : language.split('-')[0];
 		current.webview.html = `<!DOCTYPE html><html lang="${locale}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${current.webview.cspSource}; script-src 'nonce-${nonce}';"><link rel="stylesheet" href="${style}"></head><body><div id="dashboard"></div><script nonce="${nonce}">${webviewBootstrap({ translations: translations[locale] || translations.en })}</script><script nonce="${nonce}" src="${script}"></script></body></html>`;
-	}));
-	context.subscriptions.push({ dispose: () => panel?.dispose() });
+	};
+	return { open, refresh: () => refresh?.(), dispose: () => panel?.dispose() };
 }

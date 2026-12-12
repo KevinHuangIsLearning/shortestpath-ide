@@ -4,11 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { createHash } from 'crypto';
+import { opendir } from 'fs/promises';
 import { isEqual } from '../../../base/common/extpath.js';
 import { Schemas } from '../../../base/common/network.js';
+import { equals } from '../../../base/common/objects.js';
 import { join } from '../../../base/common/path.js';
 import { isLinux } from '../../../base/common/platform.js';
 import { extUriBiasedIgnorePathCase } from '../../../base/common/resources.js';
+import { URI } from '../../../base/common/uri.js';
 import { Promises, RimRafMode } from '../../../base/node/pfs.js';
 import { IBackupMainService } from './backup.js';
 import { ISerializedBackupWorkspaces, IEmptyWindowBackupInfo, isEmptyWindowBackupInfo, deserializeWorkspaceInfos, deserializeFolderInfos, ISerializedWorkspaceBackupInfo, ISerializedFolderBackupInfo, ISerializedEmptyWindowBackupInfo } from '../node/backup.js';
@@ -20,6 +23,12 @@ import { ILogService } from '../../log/common/log.js';
 import { IFolderBackupInfo, isFolderBackupInfo, IWorkspaceBackupInfo } from '../common/backup.js';
 import { isWorkspaceIdentifier } from '../../workspace/common/workspace.js';
 import { createEmptyWorkspaceIdentifier } from '../../workspaces/node/workspaces.js';
+
+interface BackupCandidate<T> {
+	readonly entry: T;
+	readonly backupPath: string;
+	readonly target?: URI;
+}
 
 export class BackupMainService implements IBackupMainService {
 
@@ -161,37 +170,20 @@ export class BackupMainService implements IBackupMainService {
 			return [];
 		}
 
-		const seenIds: Set<string> = new Set();
-		const result: IWorkspaceBackupInfo[] = [];
-
-		// Validate Workspaces
-		for (const workspaceInfo of rootWorkspaces) {
-			const workspace = workspaceInfo.workspace;
+		const candidates: BackupCandidate<IWorkspaceBackupInfo>[] = [];
+		const seenIds = new Set<string>();
+		for (const entry of rootWorkspaces) {
+			const workspace = entry.workspace;
 			if (!isWorkspaceIdentifier(workspace)) {
+				await this.validateBackups(candidates);
 				return []; // wrong format, skip all entries
 			}
-
 			if (!seenIds.has(workspace.id)) {
 				seenIds.add(workspace.id);
-
-				const backupPath = join(this.backupHome, workspace.id);
-				const hasBackups = await this.doHasBackups(backupPath);
-
-				// If the workspace has no backups, ignore it
-				if (hasBackups) {
-					if (workspace.configPath.scheme !== Schemas.file || await Promises.exists(workspace.configPath.fsPath)) {
-						result.push(workspaceInfo);
-					} else {
-						// If the workspace has backups, but the target workspace is missing, convert backups to empty ones
-						await this.convertToEmptyWindowBackup(backupPath);
-					}
-				} else {
-					await this.deleteStaleBackup(backupPath);
-				}
+				candidates.push({ entry, backupPath: join(this.backupHome, workspace.id), target: workspace.configPath });
 			}
 		}
-
-		return result;
+		return this.validateBackups(candidates);
 	}
 
 	private async validateFolders(folderWorkspaces: IFolderBackupInfo[]): Promise<IFolderBackupInfo[]> {
@@ -199,32 +191,16 @@ export class BackupMainService implements IBackupMainService {
 			return [];
 		}
 
-		const result: IFolderBackupInfo[] = [];
-		const seenIds: Set<string> = new Set();
-		for (const folderInfo of folderWorkspaces) {
-			const folderURI = folderInfo.folderUri;
-			const key = this.backupUriComparer.getComparisonKey(folderURI);
+		const candidates: BackupCandidate<IFolderBackupInfo>[] = [];
+		const seenIds = new Set<string>();
+		for (const entry of folderWorkspaces) {
+			const key = this.backupUriComparer.getComparisonKey(entry.folderUri);
 			if (!seenIds.has(key)) {
 				seenIds.add(key);
-
-				const backupPath = join(this.backupHome, this.getFolderHash(folderInfo));
-				const hasBackups = await this.doHasBackups(backupPath);
-
-				// If the folder has no backups, ignore it
-				if (hasBackups) {
-					if (folderURI.scheme !== Schemas.file || await Promises.exists(folderURI.fsPath)) {
-						result.push(folderInfo);
-					} else {
-						// If the folder has backups, but the target workspace is missing, convert backups to empty ones
-						await this.convertToEmptyWindowBackup(backupPath);
-					}
-				} else {
-					await this.deleteStaleBackup(backupPath);
-				}
+				candidates.push({ entry, backupPath: join(this.backupHome, this.getFolderHash(entry)), target: entry.folderUri });
 			}
 		}
-
-		return result;
+		return this.validateBackups(candidates);
 	}
 
 	private async validateEmptyWorkspaces(emptyWorkspaces: IEmptyWindowBackupInfo[]): Promise<IEmptyWindowBackupInfo[]> {
@@ -232,28 +208,52 @@ export class BackupMainService implements IBackupMainService {
 			return [];
 		}
 
-		const result: IEmptyWindowBackupInfo[] = [];
-		const seenIds: Set<string> = new Set();
-
-		// Validate Empty Windows
-		for (const backupInfo of emptyWorkspaces) {
-			const backupFolder = backupInfo.backupFolder;
-			if (typeof backupFolder !== 'string') {
+		const candidates: BackupCandidate<IEmptyWindowBackupInfo>[] = [];
+		const seenIds = new Set<string>();
+		for (const entry of emptyWorkspaces) {
+			if (typeof entry.backupFolder !== 'string') {
+				await this.validateBackups(candidates);
 				return [];
 			}
+			if (!seenIds.has(entry.backupFolder)) {
+				seenIds.add(entry.backupFolder);
+				candidates.push({ entry, backupPath: join(this.backupHome, entry.backupFolder) });
+			}
+		}
+		return this.validateBackups(candidates);
+	}
 
-			if (!seenIds.has(backupFolder)) {
-				seenIds.add(backupFolder);
+	private async validateBackups<T>(candidates: BackupCandidate<T>[]): Promise<T[]> {
+		const result: T[] = [];
+		const batchSize = 4;
+		for (let offset = 0; offset < candidates.length;) {
+			const batch = [candidates[offset++]];
+			// Keep aliases in separate batches so later probes see earlier cleanup.
+			while (offset < candidates.length && batch.length < batchSize) {
+				const next = candidates[offset];
+				if (batch.some(candidate => this.backupPathComparer.isEqual(candidate.backupPath, next.backupPath))) {
+					break;
+				}
+				batch.push(next);
+				offset++;
+			}
 
-				const backupPath = join(this.backupHome, backupFolder);
-				if (await this.doHasBackups(backupPath)) {
-					result.push(backupInfo);
-				} else {
+			const checks = await Promise.all(batch.map(async ({ backupPath, target }) => {
+				const hasBackups = await this.doHasBackups(backupPath);
+				const targetExists = !target || target.scheme !== Schemas.file || (hasBackups && await Promises.exists(target.fsPath));
+				return { hasBackups, targetExists };
+			}));
+			for (const [index, { entry, backupPath }] of batch.entries()) {
+				const { hasBackups, targetExists } = checks[index];
+				if (!hasBackups) {
 					await this.deleteStaleBackup(backupPath);
+				} else if (!targetExists) {
+					await this.convertToEmptyWindowBackup(backupPath);
+				} else {
+					result.push(entry);
 				}
 			}
 		}
-
 		return result;
 	}
 
@@ -343,9 +343,13 @@ export class BackupMainService implements IBackupMainService {
 
 			for (const backupSchema of backupSchemas) {
 				try {
-					const backupSchemaChildren = await Promises.readdir(join(backupPath, backupSchema));
-					if (backupSchemaChildren.length > 0) {
-						return true;
+					const directory = await opendir(join(backupPath, backupSchema), { bufferSize: 1 });
+					try {
+						if (await directory.read()) {
+							return true;
+						}
+					} finally {
+						await directory.close();
 					}
 				} catch {
 					// invalid folder
@@ -398,7 +402,10 @@ export class BackupMainService implements IBackupMainService {
 			})
 		};
 
-		this.stateService.setItem(BackupMainService.backupWorkspacesMetadataStorageKey, serializedBackupWorkspaces);
+		const storageKey = BackupMainService.backupWorkspacesMetadataStorageKey;
+		if (!equals(this.stateService.getItem<ISerializedBackupWorkspaces>(storageKey), serializedBackupWorkspaces)) {
+			this.stateService.setItem(storageKey, serializedBackupWorkspaces);
+		}
 	}
 
 	protected getFolderHash(folder: IFolderBackupInfo): string {

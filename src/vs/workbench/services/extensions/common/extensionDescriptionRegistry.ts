@@ -55,11 +55,16 @@ export class ExtensionDescriptionRegistry extends Disposable implements IReadOnl
 
 	constructor(
 		private readonly _activationEventsReader: IActivationEventsReader,
-		extensionDescriptions: IExtensionDescription[]
+		extensionDescriptions: IExtensionDescription[],
+		initialDelta?: { toAdd: IExtensionDescription[]; toRemove: ExtensionIdentifier[] }
 	) {
 		super();
 		this._extensionDescriptions = extensionDescriptions;
-		this._initialize();
+		if (initialDelta) {
+			this.deltaExtensions(initialDelta.toAdd, initialDelta.toRemove);
+		} else {
+			this._initialize();
+		}
 	}
 
 	private _initialize(): void {
@@ -119,89 +124,47 @@ export class ExtensionDescriptionRegistry extends Disposable implements IReadOnl
 	}
 
 	private static _findLoopingExtensions(extensionDescriptions: IExtensionDescription[]): IExtensionDescription[] {
-		const G = new class {
-
-			private _arcs = new Map<string, string[]>();
-			private _nodesSet = new Set<string>();
-			private _nodesArr: string[] = [];
-
-			addNode(id: string): void {
-				if (!this._nodesSet.has(id)) {
-					this._nodesSet.add(id);
-					this._nodesArr.push(id);
+		const descriptions = new ExtensionIdentifierMap<IExtensionDescription>();
+		const remainingDependencies = new Map<string, number>();
+		const dependents = new Map<string, string[]>();
+		for (const extension of extensionDescriptions) {
+			descriptions.set(extension.identifier, extension);
+			const id = ExtensionIdentifier.toKey(extension.identifier);
+			for (const dependency of extension.extensionDependencies ?? []) {
+				const dependencyId = ExtensionIdentifier.toKey(dependency);
+				remainingDependencies.set(id, (remainingDependencies.get(id) ?? 0) + 1);
+				if (!remainingDependencies.has(dependencyId)) {
+					remainingDependencies.set(dependencyId, 0);
 				}
-			}
-
-			addArc(from: string, to: string): void {
-				this.addNode(from);
-				this.addNode(to);
-				if (this._arcs.has(from)) {
-					this._arcs.get(from)!.push(to);
-				} else {
-					this._arcs.set(from, [to]);
+				let waiting = dependents.get(dependencyId);
+				if (!waiting) {
+					waiting = [];
+					dependents.set(dependencyId, waiting);
 				}
-			}
-
-			getArcs(id: string): string[] {
-				if (this._arcs.has(id)) {
-					return this._arcs.get(id)!;
-				}
-				return [];
-			}
-
-			hasOnlyGoodArcs(id: string, good: Set<string>): boolean {
-				const dependencies = G.getArcs(id);
-				for (let i = 0; i < dependencies.length; i++) {
-					if (!good.has(dependencies[i])) {
-						return false;
-					}
-				}
-				return true;
-			}
-
-			getNodes(): string[] {
-				return this._nodesArr;
-			}
-		};
-
-		const descs = new ExtensionIdentifierMap<IExtensionDescription>();
-		for (const extensionDescription of extensionDescriptions) {
-			descs.set(extensionDescription.identifier, extensionDescription);
-			if (extensionDescription.extensionDependencies) {
-				for (const depId of extensionDescription.extensionDependencies) {
-					G.addArc(ExtensionIdentifier.toKey(extensionDescription.identifier), ExtensionIdentifier.toKey(depId));
-				}
+				waiting.push(id);
 			}
 		}
 
-		// initialize with all extensions with no dependencies.
-		const good = new Set<string>();
-		G.getNodes().filter(id => G.getArcs(id).length === 0).forEach(id => good.add(id));
-
-		// all other extensions will be processed below.
-		const nodes = G.getNodes().filter(id => !good.has(id));
-
-		let madeProgress: boolean;
-		do {
-			madeProgress = false;
-
-			// find one extension which has only good deps
-			for (let i = 0; i < nodes.length; i++) {
-				const id = nodes[i];
-
-				if (G.hasOnlyGoodArcs(id, good)) {
-					nodes.splice(i, 1);
-					i--;
-					good.add(id);
-					madeProgress = true;
-				}
+		// Resolve dependency-free nodes first, including dependencies absent from the registry.
+		const resolved: string[] = [];
+		for (const [id, count] of remainingDependencies) {
+			if (count === 0) { resolved.push(id); }
+		}
+		for (let index = 0; index < resolved.length; index++) {
+			for (const id of dependents.get(resolved[index]) ?? []) {
+				const count = remainingDependencies.get(id)! - 1;
+				remainingDependencies.set(id, count);
+				if (count === 0) { resolved.push(id); }
 			}
-		} while (madeProgress);
+		}
 
-		// The remaining nodes are bad and have loops
-		return nodes.map(id => descs.get(id)!);
+		// Positive counts identify cycles and extensions blocked by those cycles.
+		const looping: IExtensionDescription[] = [];
+		for (const [id, count] of remainingDependencies) {
+			if (count > 0) { looping.push(descriptions.get(id)!); }
+		}
+		return looping;
 	}
-
 	public containsActivationEvent(activationEvent: string): boolean {
 		return this._activationMap.has(activationEvent);
 	}
@@ -418,6 +381,9 @@ function extensionCmp(a: IExtensionDescription, b: IExtensionDescription): numbe
 }
 
 function removeExtensions(arr: IExtensionDescription[], toRemove: ExtensionIdentifier[]): IExtensionDescription[] {
+	if (toRemove.length === 0) {
+		return arr;
+	}
 	const toRemoveSet = new ExtensionIdentifierSet(toRemove);
 	return arr.filter(extension => !toRemoveSet.has(extension.identifier));
 }

@@ -188,6 +188,7 @@ export class DesktopMain extends Disposable {
 		// Main Process
 		const mainProcessService = this._register(new ElectronIPCMainProcessService(this.configuration.windowId));
 		serviceCollection.set(IMainProcessService, mainProcessService);
+		const keyboardLayoutService = this.createKeyboardLayoutService(mainProcessService);
 
 		// Product
 		const productService: IProductService = { _serviceBrand: undefined, ...product };
@@ -276,6 +277,8 @@ export class DesktopMain extends Disposable {
 		serviceCollection.set(IUserDataProfilesService, userDataProfilesService);
 		const userDataProfileService = new UserDataProfileService(reviveProfile(this.configuration.profiles.profile, userDataProfilesService.profilesHome.scheme));
 		serviceCollection.set(IUserDataProfileService, userDataProfileService);
+		const workspace = this.resolveWorkspaceIdentifier(environmentService);
+		const storageServiceReady = this.createStorageService(workspace, environmentService, userDataProfileService, userDataProfilesService, mainProcessService);
 
 		// Use FileUserDataProvider for user data to
 		// enable atomic read / write operations.
@@ -301,7 +304,6 @@ export class DesktopMain extends Disposable {
 		// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
 		// Create services that require resolving in parallel
-		const workspace = this.resolveWorkspaceIdentifier(environmentService);
 		const [configurationService, storageService] = await Promise.all([
 			this.createWorkspaceService(workspace, environmentService, userDataProfileService, userDataProfilesService, fileService, remoteAgentService, uriIdentityService, logService, policyService).then(service => {
 
@@ -314,7 +316,7 @@ export class DesktopMain extends Disposable {
 				return service;
 			}),
 
-			this.createStorageService(workspace, environmentService, userDataProfileService, userDataProfilesService, mainProcessService).then(service => {
+			storageServiceReady.then(service => {
 
 				// Storage
 				serviceCollection.set(IStorageService, service);
@@ -322,7 +324,7 @@ export class DesktopMain extends Disposable {
 				return service;
 			}),
 
-			this.createKeyboardLayoutService(mainProcessService).then(service => {
+			keyboardLayoutService.then(service => {
 
 				// KeyboardLayout
 				serviceCollection.set(INativeKeyboardLayoutService, service);

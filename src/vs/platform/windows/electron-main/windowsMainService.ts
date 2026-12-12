@@ -930,7 +930,6 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 	}
 
 	private async doExtractPathsFromCLI(cli: NativeParsedArgs): Promise<IPath[]> {
-		const pathsToOpen: IPathToOpen[] = [];
 		const pathResolveOptions: IPathResolveOptions = {
 			ignoreFileNotFound: true,
 			gotoLineMode: cli.goto,
@@ -943,44 +942,22 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 				cli.merge && cli._.length === 4
 		};
 
-		// folder uris
-		const folderUris = cli['folder-uri'];
-		if (folderUris) {
-			const resolvedFolderUris = await Promise.all(folderUris.map(rawFolderUri => {
+		// Resolve independent inputs together, retaining folder URI, file URI,
+		// and positional argument order for the window-opening logic.
+		const resolvedPaths = await Promise.all([
+			Promise.all((cli['folder-uri'] ?? []).map(rawFolderUri => {
 				const folderUri = this.cliArgToUri(rawFolderUri);
-				if (!folderUri) {
-					return undefined;
-				}
-
-				return this.resolveOpenable({ folderUri }, pathResolveOptions);
-			}));
-
-			pathsToOpen.push(...coalesce(resolvedFolderUris));
-		}
-
-		// file uris
-		const fileUris = cli['file-uri'];
-		if (fileUris) {
-			const resolvedFileUris = await Promise.all(fileUris.map(rawFileUri => {
+				return folderUri ? this.resolveOpenable({ folderUri }, pathResolveOptions) : undefined;
+			})),
+			Promise.all((cli['file-uri'] ?? []).map(rawFileUri => {
 				const fileUri = this.cliArgToUri(rawFileUri);
-				if (!fileUri) {
-					return undefined;
-				}
-
-				return this.resolveOpenable(hasWorkspaceFileExtension(rawFileUri) ? { workspaceUri: fileUri } : { fileUri }, pathResolveOptions);
-			}));
-
-			pathsToOpen.push(...coalesce(resolvedFileUris));
-		}
-
-		// folder or file paths
-		const resolvedCliPaths = await Promise.all(cli._.map(cliPath => {
-			return pathResolveOptions.remoteAuthority ? this.doResolveRemotePath(cliPath, pathResolveOptions) : this.doResolveFilePath(cliPath, pathResolveOptions);
-		}));
-
-		pathsToOpen.push(...coalesce(resolvedCliPaths));
-
-		return pathsToOpen;
+				return fileUri ? this.resolveOpenable(hasWorkspaceFileExtension(rawFileUri) ? { workspaceUri: fileUri } : { fileUri }, pathResolveOptions) : undefined;
+			})),
+			Promise.all(cli._.map(cliPath => pathResolveOptions.remoteAuthority
+				? this.doResolveRemotePath(cliPath, pathResolveOptions)
+				: this.doResolveFilePath(cliPath, pathResolveOptions)))
+		]);
+		return coalesce(resolvedPaths.flat());
 	}
 
 	private cliArgToUri(arg: string): URI | undefined {
@@ -1029,11 +1006,25 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 					lastSessionWindows.push(this.windowsStateHandler.state.lastActiveWindow);
 				}
 
+				// The last active window can also appear in openedWindows.
+				// Reuse its filesystem checks while keeping the restore order.
+				const resolvedPaths = new Map<string, Promise<IPathToOpen | undefined>>();
+				const resolveOnce = (uri: URI, kind: 'workspace' | 'folder', remoteAuthority: string | undefined) => {
+					const key = JSON.stringify([kind, uri.toString(), remoteAuthority]);
+					let resolved = resolvedPaths.get(key);
+					if (!resolved) {
+						resolved = kind === 'workspace'
+							? this.resolveOpenable({ workspaceUri: uri }, { remoteAuthority, rejectTransientWorkspaces: true /* https://github.com/microsoft/vscode/issues/119695 */ })
+							: this.resolveOpenable({ folderUri: uri }, { remoteAuthority });
+						resolvedPaths.set(key, resolved);
+					}
+					return resolved;
+				};
 				const pathsToOpen = await Promise.all(lastSessionWindows.map(async lastSessionWindow => {
 
 					// Workspaces
 					if (lastSessionWindow.workspace) {
-						const pathToOpen = await this.resolveOpenable({ workspaceUri: lastSessionWindow.workspace.configPath }, { remoteAuthority: lastSessionWindow.remoteAuthority, rejectTransientWorkspaces: true /* https://github.com/microsoft/vscode/issues/119695 */ });
+						const pathToOpen = await resolveOnce(lastSessionWindow.workspace.configPath, 'workspace', lastSessionWindow.remoteAuthority);
 						if (isWorkspacePathToOpen(pathToOpen)) {
 							return pathToOpen;
 						}
@@ -1041,7 +1032,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 
 					// Folders
 					else if (lastSessionWindow.folderUri) {
-						const pathToOpen = await this.resolveOpenable({ folderUri: lastSessionWindow.folderUri }, { remoteAuthority: lastSessionWindow.remoteAuthority });
+						const pathToOpen = await resolveOnce(lastSessionWindow.folderUri, 'folder', lastSessionWindow.remoteAuthority);
 						if (isSingleFolderWorkspacePathToOpen(pathToOpen)) {
 							return pathToOpen;
 						}
@@ -1078,9 +1069,14 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 
 	private async doGetWorkspaceMatchingFoldersFromLastSession(remoteAuthority: string | undefined, folders: ISingleFolderWorkspacePathToOpen[]): Promise<IWorkspaceIdentifier | undefined> {
 		const workspaces = (await this.doGetPathsFromLastSession()).filter(path => isWorkspacePathToOpen(path));
-		const folderUris = folders.map(folder => folder.workspace.uri);
+		const folderSet = new ResourceSet(folders.map(folder => folder.workspace.uri), uri => extUriBiasedIgnorePathCase.getComparisonKey(uri));
+		const checkedWorkspaces = new ResourceSet();
 
 		for (const { workspace } of workspaces) {
+			if (checkedWorkspaces.has(workspace.configPath)) {
+				continue;
+			}
+			checkedWorkspaces.add(workspace.configPath);
 			const resolvedWorkspace = await this.workspacesManagementMainService.resolveLocalWorkspace(workspace.configPath);
 			if (
 				!resolvedWorkspace ||
@@ -1091,7 +1087,6 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 				continue;
 			}
 
-			const folderSet = new ResourceSet(folderUris, uri => extUriBiasedIgnorePathCase.getComparisonKey(uri));
 			if (resolvedWorkspace.folders.every(folder => folderSet.has(folder.uri))) {
 				return resolvedWorkspace;
 			}

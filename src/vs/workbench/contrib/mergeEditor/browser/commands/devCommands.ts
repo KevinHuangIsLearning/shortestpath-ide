@@ -17,7 +17,7 @@ import { ServicesAccessor } from '../../../../../platform/instantiation/common/i
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IResourceMergeEditorInput } from '../../../../common/editor.js';
-import { MergeEditor } from '../view/mergeEditor.js';
+import { isMergeEditor } from '../mergeEditorInput.js';
 import { ctxIsMergeEditor, MergeEditorContents } from '../../common/mergeEditor.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 
@@ -40,7 +40,7 @@ export class MergeEditorCopyContentsToJSON extends Action2 {
 		const clipboardService = accessor.get(IClipboardService);
 		const notificationService = accessor.get(INotificationService);
 
-		if (!(activeEditorPane instanceof MergeEditor)) {
+		if (!isMergeEditor(activeEditorPane)) {
 			notificationService.info({
 				name: localize('mergeEditor.name', 'Merge Editor'),
 				message: localize('mergeEditor.noActiveMergeEditor', "No active merge editor")
@@ -88,7 +88,7 @@ export class MergeEditorSaveContentsToFolder extends Action2 {
 		const fileService = accessor.get(IFileService);
 		const languageService = accessor.get(ILanguageService);
 
-		if (!(activeEditorPane instanceof MergeEditor)) {
+		if (!isMergeEditor(activeEditorPane)) {
 			notificationService.info({
 				name: localize('mergeEditor.name', 'Merge Editor'),
 				message: localize('mergeEditor.noActiveMergeEditor', "No active merge editor")

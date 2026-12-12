@@ -827,19 +827,18 @@ export class CodeApplication extends Disposable {
 
 		// Resolve unique machine ID
 		mark('code/willResolveMachineId');
-		const [machineId, sqmId, devDeviceId] = await Promise.all([
+		const machineIds = Promise.all([
 			resolveMachineId(this.stateService, this.logService),
 			resolveSqmId(this.stateService, this.logService),
 			resolveDevDeviceId(this.stateService, this.logService)
-		]);
-		mark('code/didResolveMachineId');
-
-		// Shared process
-		const { sharedProcessReady, sharedProcessClient } = this.setupSharedProcess(machineId, sqmId, devDeviceId);
+		]).then(ids => {
+			mark('code/didResolveMachineId');
+			return ids;
+		});
 
 		// Services
 		mark('code/willInitAppServices');
-		const appInstantiationService = await this.initServices(machineId, sqmId, devDeviceId, sharedProcessReady);
+		const { appInstantiationService, sharedProcessClient } = await this.initServices(machineIds);
 		mark('code/didInitAppServices');
 
 		// Error telemetry
@@ -1015,9 +1014,15 @@ export class CodeApplication extends Disposable {
 			? this.configurationService.inspect<string>('cph.language.cpp.Args').userValue
 			?? this.configurationService.inspect<string>('c-cpp-compile-run.cpp-flags').userValue
 			: undefined;
+		const recommendedSettings = request.mode === 'recommended'
+			? await Promise.all([
+				this.readShortestPathSetupSettings('cph-defaults.json'),
+				this.readShortestPathSetupSettings('recommended-settings.json'),
+			])
+			: [];
 		const settings: Record<string, unknown> = {
-			...(request.mode === 'recommended' ? this.getShortestPathCphDefaultSettings() : {}),
-			...(request.mode === 'recommended' ? this.getShortestPathRecommendedSettings() : {}),
+			...recommendedSettings[0],
+			...recommendedSettings[1],
 			'files.exclude': fileExcludes,
 			'cph.language.cpp.Command': compiler,
 			'c-cpp-compile-run.output-location': '.',
@@ -1050,14 +1055,9 @@ export class CodeApplication extends Disposable {
 		await this.configurationService.updateValue('shortestpath.setup.completed', true, ConfigurationTarget.USER);
 	}
 
-	private getShortestPathCphDefaultSettings(): Record<string, unknown> {
-		const defaultsPath = join(this.environmentMainService.appRoot, 'extensions', 'shortestpath.setup', 'resources', 'cph-defaults.json');
-		return JSON.parse(fs.readFileSync(defaultsPath, 'utf8')) as Record<string, unknown>;
-	}
-
-	private getShortestPathRecommendedSettings(): Record<string, unknown> {
-		const defaultsPath = join(this.environmentMainService.appRoot, 'extensions', 'shortestpath.setup', 'resources', 'recommended-settings.json');
-		return JSON.parse(fs.readFileSync(defaultsPath, 'utf8')) as Record<string, unknown>;
+	private async readShortestPathSetupSettings(fileName: string): Promise<Record<string, unknown>> {
+		const defaultsPath = join(this.environmentMainService.appRoot, 'extensions', 'shortestpath.setup', 'resources', fileName);
+		return JSON.parse(await fs.promises.readFile(defaultsPath, 'utf8')) as Record<string, unknown>;
 	}
 
 	private async createShortestPathClangdConfig(configPath: string, compiler: string, cppStandard: IShortestPathSetupRequest['cppStandard']): Promise<void> {
@@ -1075,10 +1075,10 @@ export class CodeApplication extends Disposable {
 		}
 	}
 
-	private getShortestPathOnboardingScript(): IShortestPathToolchainPreset {
+	private async getShortestPathOnboardingScript(): Promise<IShortestPathToolchainPreset> {
 		const presetName = this.getShortestPathPlatformName() + '.json';
 		const presetPath = join(this.environmentMainService.appRoot, 'extensions', 'shortestpath.setup', 'resources', presetName);
-		return JSON.parse(fs.readFileSync(presetPath, 'utf8')) as IShortestPathToolchainPreset;
+		return JSON.parse(await fs.promises.readFile(presetPath, 'utf8')) as IShortestPathToolchainPreset;
 	}
 
 	private getShortestPathPlatformName(): 'windows' | 'mac' | 'linux' {
@@ -1092,7 +1092,7 @@ export class CodeApplication extends Disposable {
 
 	private async installShortestPathToolchain(sourceId: unknown, stage: string | undefined, reportProgress: (message: string) => void): Promise<{ readonly success: boolean; readonly message: string }> {
 		const presetName = this.getShortestPathPlatformName() + '.json';
-		const preset = this.getShortestPathOnboardingScript();
+		const preset = await this.getShortestPathOnboardingScript();
 		const source = typeof sourceId === 'string'
 			? preset.downloadSources?.find(candidate => candidate.id === sourceId && !candidate.unavailable)
 			: undefined;
@@ -1700,7 +1700,7 @@ export class CodeApplication extends Disposable {
 		return { sharedProcessReady, sharedProcessClient };
 	}
 
-	private async initServices(machineId: string, sqmId: string, devDeviceId: string, sharedProcessReady: Promise<MessagePortClient>): Promise<IInstantiationService> {
+	private async initServices(machineIds: Promise<[string, string, string]>): Promise<{ appInstantiationService: IInstantiationService; sharedProcessClient: Promise<MessagePortClient> }> {
 		const services = new ServiceCollection();
 
 		// Update
@@ -1723,7 +1723,6 @@ export class CodeApplication extends Disposable {
 		}
 
 		// Windows
-		services.set(IWindowsMainService, new SyncDescriptor(WindowsMainService, [machineId, sqmId, devDeviceId, this.userEnv], false));
 		services.set(IAuxiliaryWindowsMainService, new SyncDescriptor(AuxiliaryWindowsMainService, undefined, false));
 
 		// Dialogs
@@ -1735,7 +1734,6 @@ export class CodeApplication extends Disposable {
 
 		// Diagnostics
 		services.set(IDiagnosticsMainService, new SyncDescriptor(DiagnosticsMainService, undefined, false /* proxied to other processes */));
-		services.set(IDiagnosticsService, ProxyChannel.toService(getDelayedChannel(sharedProcessReady.then(client => client.getChannel('diagnostics')))));
 
 		// Encryption
 		services.set(IEncryptionMainService, new SyncDescriptor(EncryptionMainService));
@@ -1819,19 +1817,26 @@ export class CodeApplication extends Disposable {
 		// URL handling
 		services.set(IURLService, new SyncDescriptor(NativeURLService, undefined, false /* proxied to other processes */));
 
-		// Telemetry
-		if (supportsTelemetry(this.productService, this.environmentMainService)) {
-			const isInternal = isInternalTelemetry(this.productService, this.configurationService);
-			const channel = getDelayedChannel(sharedProcessReady.then(client => client.getChannel('telemetryAppender')));
-			const appender = new TelemetryAppenderClient(channel);
-			const commonProperties = resolveCommonProperties(release(), hostname(), process.arch, this.productService.commit, this.productService.version, machineId, sqmId, devDeviceId, isInternal, this.productService.date);
-			const piiPaths = getPiiPathsFromEnvironment(this.environmentMainService);
-			const config: ITelemetryServiceConfig = { appenders: [appender], commonProperties, piiPaths, sendErrorTelemetry: true };
+		// Start the shared process as soon as the identifiers are ready, while
+		// backups and workspace files are being read independently.
+		const sharedProcess = machineIds.then(([machineId, sqmId, devDeviceId]) => {
+			const connection = this.setupSharedProcess(machineId, sqmId, devDeviceId);
+			services.set(IWindowsMainService, new SyncDescriptor(WindowsMainService, [machineId, sqmId, devDeviceId, this.userEnv], false));
+			services.set(IDiagnosticsService, ProxyChannel.toService(getDelayedChannel(connection.sharedProcessReady.then(client => client.getChannel('diagnostics')))));
+			if (supportsTelemetry(this.productService, this.environmentMainService)) {
+				const isInternal = isInternalTelemetry(this.productService, this.configurationService);
+				const channel = getDelayedChannel(connection.sharedProcessReady.then(client => client.getChannel('telemetryAppender')));
+				const appender = new TelemetryAppenderClient(channel);
+				const commonProperties = resolveCommonProperties(release(), hostname(), process.arch, this.productService.commit, this.productService.version, machineId, sqmId, devDeviceId, isInternal, this.productService.date);
+				const piiPaths = getPiiPathsFromEnvironment(this.environmentMainService);
+				const config: ITelemetryServiceConfig = { appenders: [appender], commonProperties, piiPaths, sendErrorTelemetry: true };
 
-			services.set(ITelemetryService, new SyncDescriptor(TelemetryService, [config], false));
-		} else {
-			services.set(ITelemetryService, NullTelemetryService);
-		}
+				services.set(ITelemetryService, new SyncDescriptor(TelemetryService, [config], false));
+			} else {
+				services.set(ITelemetryService, NullTelemetryService);
+			}
+			return connection;
+		});
 
 		// Default Extensions Profile Init
 		services.set(IExtensionsProfileScannerService, new SyncDescriptor(ExtensionsProfileScannerService, undefined, true));
@@ -1851,12 +1856,12 @@ export class CodeApplication extends Disposable {
 		services.set(ICSSDevelopmentService, new SyncDescriptor(CSSDevelopmentService, undefined, true));
 
 		// Init services that require it
-		await Promises.settled([
-			backupMainService.initialize(),
-			workspacesManagementMainService.initialize()
+		const [{ sharedProcessClient }] = await Promise.all([
+			sharedProcess,
+			Promises.settled([backupMainService.initialize(), workspacesManagementMainService.initialize()])
 		]);
 
-		return this.mainInstantiationService.createChild(services);
+		return { appInstantiationService: this.mainInstantiationService.createChild(services), sharedProcessClient };
 	}
 
 	private initChannels(accessor: ServicesAccessor, mainProcessElectronServer: ElectronIPCServer, sharedProcessClient: Promise<MessagePortClient>): void {

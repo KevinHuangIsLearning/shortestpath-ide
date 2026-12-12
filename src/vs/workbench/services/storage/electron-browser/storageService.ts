@@ -36,7 +36,7 @@ export class NativeWorkbenchStorageService extends RemoteStorageService {
 	}
 
 	protected override async doInitialize(): Promise<void> {
-		await super.doInitialize();
+		const storageReady = super.doInitialize();
 		const applicationSharedStorage = this.getStorage(StorageScope.APPLICATION_SHARED);
 		if (applicationSharedStorage instanceof MigratingStorage) {
 			// Fall back to APPLICATION storage for transparent
@@ -46,13 +46,16 @@ export class NativeWorkbenchStorageService extends RemoteStorageService {
 			if (this.workbenchEnvironmentService.isSessionsWindow) {
 				const channel = this.remoteService.getChannel('storage');
 				applicationSharedFallbackStorage = this._register(new Storage(this._register(new FallbackApplicationStorageDatabaseClient(channel))));
-				await applicationSharedFallbackStorage.init();
+				await Promise.all([storageReady, applicationSharedFallbackStorage.init()]);
 			} else {
+				await storageReady;
 				applicationSharedFallbackStorage = this.getStorage(StorageScope.APPLICATION);
 			}
 			if (applicationSharedFallbackStorage) {
 				applicationSharedStorage.setFallbackStorage(applicationSharedFallbackStorage, this.workbenchEnvironmentService.isSessionsWindow);
 			}
+		} else {
+			await storageReady;
 		}
 	}
 

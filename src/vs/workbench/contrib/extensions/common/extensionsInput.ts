@@ -28,6 +28,7 @@ export interface IExtensionEditorOptions extends IEditorOptions {
 export class ExtensionsInput extends EditorInput {
 
 	static readonly ID = 'workbench.extensions.input2';
+	static readonly EditorID = 'workbench.editor.extension';
 
 	override get typeId(): string {
 		return ExtensionsInput.ID;

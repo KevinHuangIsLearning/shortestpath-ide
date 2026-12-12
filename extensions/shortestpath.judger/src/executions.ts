@@ -9,11 +9,9 @@ import path from 'path';
 import { onlineJudgeEnv, runningCompilers } from './compiler';
 import telmetry from './telmetry';
 import localize from './i18n';
-import { executeTestlibChecker } from './testlibChecker';
 import fs from 'fs';
 import { AuxiliaryPrograms } from './auxiliaryPrograms';
-import { runInteractive, ProgramCommand } from './interactiveRunner';
-import { runNative } from './nativeRunner';
+import type { ProgramCommand } from './interactiveRunner';
 
 export const runningBinaries: ChildProcessWithoutNullStreams[] = [];
 let killRequested = false;
@@ -44,6 +42,8 @@ export const runCustomChecker = async (
             if ((error as Error).message !== 'CE') { throw error; }
             return { verdict: 'CE', command: checkerPath, stdout: '', stderr: localize('judger.checker.compileFailed', 'Checker compilation failed.'), code: 3, signal: null, time: 0, timeOut: false };
         }
+        const { executeTestlibChecker } = await import('./testlibChecker');
+        checkCancelled?.();
         return await executeTestlibChecker(executable, input, output, answer, runningBinaries, getTimeOutPref(), checkCancelled, getPythonCommand());
     } finally { if (!artifacts) { programs.dispose(); } }
 };
@@ -53,6 +53,7 @@ export async function runInteractiveTestCase(language: Language, binPath: string
     try {
         const interactor = await programs.prepare(interactorPath, checkCancelled);
         const solution = getProgramCommand(language, binPath);
+        const { runInteractive } = await import('./interactiveRunner');
         checkCancelled?.();
         return await runInteractive(solution, interactor, input, runningBinaries, timeoutMs, cwd, maxOutputSize);
     } finally { if (!artifacts) { programs.dispose(); } }
@@ -79,7 +80,7 @@ export function getProgramCommand(language: Language, binPath: string, includeLa
  * @param binPath path to the executable binary
  * @param input string to be piped into the stdin of the spawned process
  */
-export const runTestCase = (
+export const runTestCase = async (
     language: Language,
     binPath: string,
     input: string,
@@ -94,6 +95,8 @@ export const runTestCase = (
     } = {},
 ): Promise<Run> => {
     if (vscode.workspace.getConfiguration('judger.execution').get<string>('mode', 'native') === 'native' && !language.skipCompile && !['java', 'csharp'].includes(language.name)) {
+        const { runNative } = await import('./nativeRunner');
+        options.checkCancelled?.();
         return runNative(binPath, input, runningBinaries, options.timeoutMs ?? getTimeOutPref(), options.maxOutputSize, options.inputPath, options.cwd, options.checkCancelled);
     }
     if (options.logInput === false) {

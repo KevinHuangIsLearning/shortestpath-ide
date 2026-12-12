@@ -19,6 +19,7 @@ const SettingsEditorIcon = registerIcon('settings-editor-label-icon', Codicon.se
 export class SettingsEditor2Input extends EditorInput {
 
 	static readonly ID: string = 'workbench.input.settings2';
+	static readonly EditorID = 'workbench.editor.settings2';
 	private readonly _settingsModel: Settings2EditorModel;
 
 	readonly resource: URI = URI.from({

@@ -25,6 +25,7 @@ function getPluginId(item: IAgentPluginItem): string {
 export class AgentPluginEditorInput extends EditorInput {
 
 	static readonly ID = 'workbench.agentPlugin.input';
+	static readonly EditorID = 'workbench.editor.agentPlugin';
 
 	override get typeId(): string {
 		return AgentPluginEditorInput.ID;

@@ -107,7 +107,7 @@ function createHost(format?: (source: string, tabSize: number) => Promise<string
 			if (id === './platformSettings') { return require('../platformSettings'); }
 			if (id === './systemFonts') { return { async getSystemFonts() { fontReads++; return fonts; } }; }
 			if (id === './localization') { return { localize: (text: string) => text, localizeToolchainProgress: (text: string) => text, localizeWebviewHtml: (html: string) => html, localizeFormat: (text: string, ...args: string[]) => text.replace(/\{(\d+)\}/g, (_match, index) => args[Number(index)]) }; }
-			if (id === './simpleSettings') { return { getThemeOptions: () => [], findCppStandard: (flags: string) => flags.includes('c++23') ? 'c++23' : 'c++20', isCppStandard: () => true }; }
+			if (id === './settingsPreferences') { return { getThemeOptions: () => [], findCppStandard: (flags: string) => flags.includes('c++23') ? 'c++23' : 'c++20', isCppStandard: () => true }; }
 			return require(id);
 		}
 	});

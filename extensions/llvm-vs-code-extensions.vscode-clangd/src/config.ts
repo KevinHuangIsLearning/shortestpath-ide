@@ -1,4 +1,4 @@
-import {homedir} from 'os';
+import {homedir, totalmem} from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
@@ -6,6 +6,32 @@ import * as vscode from 'vscode';
 export async function get<T>(key: string): Promise<T> {
   return await substitute(
       vscode.workspace.getConfiguration('clangd').get<T>(key)!);
+}
+
+export async function getArguments(): Promise<string[]> {
+  const configuration = vscode.workspace.getConfiguration('clangd');
+  const args = configuration.get<string[]>('arguments') ?? [];
+  if (totalmem() > 16 * 1024 ** 3) {
+    return substitute(args);
+  }
+
+  const configured = configuration.inspect<string[]>('arguments');
+  const compiler = vscode.workspace.getConfiguration('judger.language.cpp', null)
+                       .get<string>('Command');
+  const queryDriver = compiler ? `--query-driver=${compiler}` : undefined;
+  const usesManagedDefaults =
+      configured?.workspaceValue === undefined &&
+      configured?.workspaceFolderValue === undefined &&
+      (args.length === 2 && args[0] === '--background-index' &&
+           (args[1] === '--header-insertion=never' || args[1] === queryDriver) ||
+       args.length === 3 && args[0] === '--background-index' &&
+           args[1] === '--header-insertion=never' && args[2] === queryDriver);
+
+  // Recognize the built-in and old Setup presets without rewriting settings.
+  // Explicitly customized arguments still take precedence on low-memory hosts.
+  return substitute(usesManagedDefaults
+                        ? ['--background-index=false', ...args.slice(1)]
+                        : args);
 }
 
 // Sets the config value `clangd.<key>`. Does not apply substitutions.

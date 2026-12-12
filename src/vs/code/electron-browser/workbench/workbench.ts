@@ -88,8 +88,9 @@ import { getPartsSplashColors } from './partsSplash.js';
 		window.document.head.appendChild(style);
 		style.textContent = `body {	background-color: ${shellBackground}; color: ${shellForeground}; margin: 0; padding: 0; }`;
 
-		// set zoom level as soon as possible
-		if (typeof data?.zoomLevel === 'number' && typeof preloadGlobals?.webFrame?.setZoomLevel === 'function') {
+		// The preload already applied the configured zoom. The splash only
+		// needs to update it when its saved zoom differs.
+		if (typeof data?.zoomLevel === 'number' && data.zoomLevel !== (configuration.zoomLevel ?? 0) && typeof preloadGlobals?.webFrame?.setZoomLevel === 'function') {
 			preloadGlobals.webFrame.setZoomLevel(data.zoomLevel);
 		}
 

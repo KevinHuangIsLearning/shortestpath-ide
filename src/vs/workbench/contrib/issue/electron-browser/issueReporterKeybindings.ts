@@ -11,16 +11,18 @@ import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { KeybindingsRegistry, KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
+import { EditorPaneDescriptor } from '../../../browser/editor.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IssueReporterEditorInput } from '../browser/issueReporterEditorInput.js';
-import { IssueReporterEditorPane, IssueReporterOpenContext } from './issueReporterEditorPane.js';
-import { IssueReporterOverlay } from '../browser/issueReporterOverlay.js';
+import type { IssueReporterOverlay } from '../browser/issueReporterOverlay.js';
 
 export const ISSUE_REPORTER_CAPTURE_SCREENSHOT_COMMAND_ID = 'workbench.action.issueReporter.captureScreenshot';
 export const ISSUE_REPORTER_TOGGLE_RECORDING_COMMAND_ID = 'workbench.action.issueReporter.toggleRecording';
+
+const IssueReporterOpenContext = new RawContextKey<boolean>('issueReporterOpen', false);
 
 /**
  * Watches the editor service to keep the `issueReporterOpen` context key in
@@ -83,15 +85,18 @@ class IssueReporterOpenStateContribution extends Disposable {
 
 registerWorkbenchContribution2(IssueReporterOpenStateContribution.ID, IssueReporterOpenStateContribution, WorkbenchPhase.AfterRestored);
 
-function withWizard(fn: (pane: IssueReporterEditorPane, wizard: IssueReporterOverlay) => void): void {
+async function withWizard(fn: (wizard: IssueReporterOverlay) => void): Promise<void> {
+	if (!EditorPaneDescriptor.didInstantiateEditorPane(IssueReporterEditorInput.EditorID)) {
+		return;
+	}
+	const { IssueReporterEditorPane } = await import('./issueReporterEditorPane.js');
 	// Look up any live issue reporter pane regardless of whether its tab is the
 	// active editor in its group. visibleEditorPanes only exposes the active
 	// pane per group, so we can't rely on it when the user has switched to
 	// another tab to set up a screenshot.
-	const pane = IssueReporterEditorPane.getAnyLiveInstance();
-	const wizard = pane?.getWizard();
-	if (pane && wizard) {
-		fn(pane, wizard);
+	const wizard = IssueReporterEditorPane.getAnyLiveInstance()?.getWizard();
+	if (wizard) {
+		fn(wizard);
 	}
 }
 
@@ -100,7 +105,7 @@ KeybindingsRegistry.registerCommandAndKeybindingRule({
 	weight: KeybindingWeight.WorkbenchContrib,
 	when: IssueReporterOpenContext,
 	primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyS,
-	handler: () => withWizard((_pane, wizard) => wizard.triggerCaptureScreenshot()),
+	handler: () => withWizard(wizard => wizard.triggerCaptureScreenshot()),
 });
 
 KeybindingsRegistry.registerCommandAndKeybindingRule({
@@ -108,5 +113,5 @@ KeybindingsRegistry.registerCommandAndKeybindingRule({
 	weight: KeybindingWeight.WorkbenchContrib,
 	when: IssueReporterOpenContext,
 	primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyR,
-	handler: () => withWizard((_pane, wizard) => wizard.triggerToggleRecording()),
+	handler: () => withWizard(wizard => wizard.triggerToggleRecording()),
 });

@@ -4,7 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize, localize2 } from '../../../../nls.js';
-import { GettingStartedInputSerializer, GettingStartedPage, inWelcomeContext } from './gettingStarted.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { EditorExtensions, IEditorFactoryRegistry } from '../../../common/editor.js';
 import { MenuId, registerAction2, Action2 } from '../../../../platform/actions/common/actions.js';
@@ -16,7 +15,7 @@ import { KeyCode } from '../../../../base/common/keyCodes.js';
 import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../browser/editor.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { IWalkthroughsService } from './gettingStartedService.js';
-import { GettingStartedEditorOptions, GettingStartedInput } from './gettingStartedInput.js';
+import { GettingStartedEditorOptions, GettingStartedInput, GettingStartedInputSerializer, inWelcomeContext, isGettingStartedPage } from './gettingStartedInput.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -31,7 +30,7 @@ import { Categories } from '../../../../platform/action/common/actionCommonCateg
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { GettingStartedAccessibleView } from './gettingStartedAccessibleView.js';
-import { AgentSessionsWelcomePage } from '../../welcomeAgentSessions/browser/agentSessionsWelcome.js';
+import { OPEN_AGENT_SESSIONS_WELCOME_COMMAND_ID } from '../../welcomeAgentSessions/browser/agentSessionsWelcomeInput.js';
 import { IChatEntitlementService } from '../../../services/chat/common/chatEntitlementService.js';
 
 export * as icons from './gettingStartedIcons.js';
@@ -70,7 +69,7 @@ registerAction2(class extends Action2 {
 
 		// If no specific walkthrough is requested and agent sessions welcome is preferred, open that instead
 		if (!walkthroughID && !chatEntitlementService.sentiment.hidden && configurationService.getValue<string>('workbench.startupEditor') === 'agentSessionsWelcomePage') {
-			commandService.executeCommand(AgentSessionsWelcomePage.COMMAND_ID);
+			commandService.executeCommand(OPEN_AGENT_SESSIONS_WELCOME_COMMAND_ID);
 			return;
 		} else {
 			if (walkthroughID) {
@@ -114,9 +113,9 @@ registerAction2(class extends Action2 {
 
 Registry.as<IEditorFactoryRegistry>(EditorExtensions.EditorFactory).registerEditorSerializer(GettingStartedInput.ID, GettingStartedInputSerializer);
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		GettingStartedPage,
-		GettingStartedPage.ID,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./gettingStarted.js')).GettingStartedPage,
+		GettingStartedInput.EditorID,
 		localize('welcome', "Welcome")
 	),
 	[
@@ -145,7 +144,7 @@ registerAction2(class extends Action2 {
 	run(accessor: ServicesAccessor) {
 		const editorService = accessor.get(IEditorService);
 		const editorPane = editorService.activeEditorPane;
-		if (editorPane instanceof GettingStartedPage) {
+		if (isGettingStartedPage(editorPane)) {
 			editorPane.escape();
 		}
 	}
@@ -156,7 +155,7 @@ CommandsRegistry.registerCommand({
 	handler: (accessor, stepID: string) => {
 		const editorService = accessor.get(IEditorService);
 		const editorPane = editorService.activeEditorPane;
-		if (editorPane instanceof GettingStartedPage) {
+		if (isGettingStartedPage(editorPane)) {
 			editorPane.selectStepLoose(stepID);
 		} else {
 			console.error('Cannot run walkthroughs.selectStep outside of walkthrough context');

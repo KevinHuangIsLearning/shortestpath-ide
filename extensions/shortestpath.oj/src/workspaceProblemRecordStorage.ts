@@ -32,11 +32,15 @@ export async function listProblemRecords(root: string, fileSystem: ProblemRecord
 	try {
 		const index: unknown = JSON.parse(new TextDecoder().decode(await fileSystem.readFile(path.join(root, 'oj-index.json'))));
 		if (!Array.isArray(index) || !index.every(isIndexEntry)) { throw new Error('Invalid ShortestPath OJ record index'); }
+		const legacyNames = new Set(legacy.map(record => record.name));
 		const migrated = new Set<string>();
 		for (const entry of index) {
+			const legacyName = getWorkspaceProblemRecordFileName(entry.problemRef);
+			// Only probe the replacement when it can hide a flat migration source.
+			if (!legacyNames.has(legacyName) || migrated.has(legacyName)) { continue; }
 			try {
 				const record = JSON.parse(new TextDecoder().decode(await fileSystem.readFile(path.resolve(root, entry.path))));
-				if ((record.version === 1 || record.version === 2) && record.problem?.ref === entry.problemRef) { migrated.add(getWorkspaceProblemRecordFileName(entry.problemRef)); }
+				if ((record.version === 1 || record.version === 2) && record.problem?.ref === entry.problemRef) { migrated.add(legacyName); }
 			} catch { /* Keep the flat source available when an indexed record cannot be read. */ }
 		}
 		return [...legacy.filter(record => !migrated.has(record.name)), ...index.map(entry => ({ name: path.basename(entry.path), file: path.resolve(root, entry.path), legacy: false }))];

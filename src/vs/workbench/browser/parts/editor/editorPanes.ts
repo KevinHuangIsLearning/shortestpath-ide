@@ -131,10 +131,25 @@ export class EditorPanes extends Disposable {
 		}
 	}
 
+	private openEditorRequest = 0;
+
 	async openEditor(editor: EditorInput, options: IEditorOptions | undefined, internalOptions: IInternalEditorOpenOptions | undefined, context: IEditorOpenContext = Object.create(null)): Promise<IOpenEditorResult> {
+		const request = ++this.openEditorRequest;
+		let loading: Promise<void> | undefined;
 		try {
-			return await this.doOpenEditor(this.getEditorPaneDescriptor(editor), editor, options, internalOptions, context);
+			const descriptor = this.getEditorPaneDescriptor(editor);
+			loading = descriptor.load?.();
+			if (loading) {
+				await loading;
+				if (this.isStaleOpenEditorRequest(request, editor)) {
+					return { cancelled: true };
+				}
+			}
+			return await this.doOpenEditor(descriptor, editor, options, internalOptions, context);
 		} catch (error) {
+			if (loading && this.isStaleOpenEditorRequest(request, editor)) {
+				return { cancelled: true };
+			}
 
 			// First check if caller instructed us to ignore error handling
 			if (options?.ignoreError) {
@@ -150,6 +165,10 @@ export class EditorPanes extends Disposable {
 
 			return this.doShowError(error, editor, options, internalOptions, context);
 		}
+	}
+
+	private isStaleOpenEditorRequest(request: number, editor: EditorInput): boolean {
+		return this._store.isDisposed || request !== this.openEditorRequest || this.groupView.activeEditor !== editor;
 	}
 
 	private async doShowError(error: Error, editor: EditorInput, options: IEditorOptions | undefined, internalOptions: IInternalEditorOpenOptions | undefined, context?: IEditorOpenContext): Promise<IOpenEditorResult> {

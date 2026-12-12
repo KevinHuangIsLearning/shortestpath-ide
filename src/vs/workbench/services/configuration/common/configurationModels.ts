@@ -142,12 +142,14 @@ export class Configuration extends BaseConfiguration {
 
 	compare(other: Configuration): IConfigurationChange {
 		const compare = (fromKeys: string[], toKeys: string[], overrideIdentifier?: string): string[] => {
+			const fromKeySet = new Set(fromKeys);
+			const toKeySet = new Set(toKeys);
 			const keys: string[] = [];
-			keys.push(...toKeys.filter(key => fromKeys.indexOf(key) === -1));
-			keys.push(...fromKeys.filter(key => toKeys.indexOf(key) === -1));
+			keys.push(...toKeys.filter(key => !fromKeySet.has(key)));
+			keys.push(...fromKeys.filter(key => !toKeySet.has(key)));
 			keys.push(...fromKeys.filter(key => {
 				// Ignore if the key does not exist in both models
-				if (toKeys.indexOf(key) === -1) {
+				if (!toKeySet.has(key)) {
 					return false;
 				}
 				// Compare workspace value

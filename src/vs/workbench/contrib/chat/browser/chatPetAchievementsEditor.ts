@@ -7,8 +7,7 @@ import * as DOM from '../../../../base/browser/dom.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
-import { localize } from '../../../../nls.js';
-import { IContextKey, IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IEditorOptions } from '../../../../platform/editor/common/editor.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -17,17 +16,12 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { IEditorOpenContext } from '../../../common/editor.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
+import { ChatPetAchievementsContextKeys } from './chatPetAchievements.js';
 import { ChatPetAchievementsWidget } from './chatPetAchievementsWidget.js';
 import { ChatPetAchievementsEditorInput } from './chatPetAchievementsEditorInput.js';
 import { IChatPetService } from './chatPetService.js';
 
-export const ChatPetAchievementsContextKeys = {
-	focused: new RawContextKey<boolean>('chatPetAchievementsFocused', false, localize('chatPet.achievements.context.focused', "Whether the chat pet Achievements modal is focused")),
-};
-
 export class ChatPetAchievementsEditor extends EditorPane {
-
-	static readonly ID = 'workbench.editor.chatPetAchievements';
 
 	private readonly editorDisposables = this._register(new DisposableStore());
 	private readonly focusedContextKey: IContextKey<boolean>;
@@ -44,7 +38,7 @@ export class ChatPetAchievementsEditor extends EditorPane {
 		@IContextKeyService contextKeyService: IContextKeyService,
 		@IChatPetService private readonly chatPetService: IChatPetService,
 	) {
-		super(ChatPetAchievementsEditor.ID, group, telemetryService, themeService, storageService);
+		super(ChatPetAchievementsEditorInput.EditorID, group, telemetryService, themeService, storageService);
 		this.focusedContextKey = ChatPetAchievementsContextKeys.focused.bindTo(contextKeyService);
 		this._register(toDisposable(() => this.focusedContextKey.reset()));
 		this._register(autorun(reader => {

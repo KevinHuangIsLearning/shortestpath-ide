@@ -23,7 +23,7 @@ import { IStorageService } from '../../../../../../platform/storage/common/stora
 import { registerIcon } from '../../../../../../platform/theme/common/iconRegistry.js';
 import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import { IAgentHostEnablementService } from '../../../../../../platform/agentHost/common/agentHostEnablementService.js';
-import { EditorInputCapabilities, IEditorIdentifier, IEditorSerializer, IUntypedEditorInput, Verbosity } from '../../../../../common/editor.js';
+import { EditorInputCapabilities, IEditorIdentifier, IEditorPane, IEditorSerializer, IUntypedEditorInput, Verbosity } from '../../../../../common/editor.js';
 import { EditorInput, IEditorCloseHandler } from '../../../../../common/editor/editorInput.js';
 import { IChatModelReference, IChatService } from '../../../common/chatService/chatService.js';
 import { IChatSessionsService, isAgentHostTarget, localChatSessionType } from '../../../common/chatSessionsService.js';
@@ -35,9 +35,13 @@ import { IAgentHostConnectionsService } from '../../../../../../platform/agentHo
 import { adoptLegacyCopilotCliResource, LEGACY_MIGRATION_RESTORE_TIMEOUT_MS } from '../../agentSessions/agentHost/agentHostLegacyMigration.js';
 import { migratedCopilotCliResource } from '../../copilotCliEventsUri.js';
 import { IClearEditingSessionConfirmationOptions } from '../../actions/chatActions.js';
-import type { IChatEditorOptions } from './chatEditor.js';
+import type { ChatEditor, IChatEditorOptions } from './chatEditor.js';
 
 const ChatEditorIcon = registerIcon('chat-editor-label-icon', Codicon.chatSparkle, nls.localize('chatEditorLabelIcon', 'Icon of the chat editor label.'));
+
+export function isChatEditor(pane: IEditorPane | undefined): pane is ChatEditor {
+	return pane?.getId() === ChatEditorInput.EditorID;
+}
 
 export class ChatEditorInput extends EditorInput implements IEditorCloseHandler {
 	static readonly TypeID: string = 'workbench.input.chatSession';

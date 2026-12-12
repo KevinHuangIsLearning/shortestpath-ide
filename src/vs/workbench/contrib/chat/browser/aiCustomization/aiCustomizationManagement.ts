@@ -13,6 +13,8 @@ import { MenuId } from '../../../../../platform/actions/common/actions.js';
 import { hasReadableCustomizationContent } from '../../../../../platform/agentHost/common/agentHostCustomizationUri.js';
 import { CustomizationMigrationCategoryId } from './customizationMigrationCategories.js';
 import { CustomizationMigrationHintTarget } from '../../common/promptSyntax/service/customizationMigrationService.js';
+import type { IEditorPane } from '../../../../common/editor.js';
+import type { AICustomizationManagementEditor } from './aiCustomizationManagementEditor.js';
 
 // Re-export for convenience — consumers import from this file
 export { AICustomizationManagementCommands, AICustomizationManagementSection } from '../../common/aiCustomizationWorkspaceService.js';
@@ -73,6 +75,10 @@ export function sectionToPromptType(section: AICustomizationManagementSection): 
  * Editor pane ID for the AI Customizations Management Editor.
  */
 export const AI_CUSTOMIZATION_MANAGEMENT_EDITOR_ID = 'workbench.editor.aiCustomizationManagement';
+
+export function isAICustomizationManagementEditor(pane: IEditorPane | undefined): pane is AICustomizationManagementEditor {
+	return pane?.getId() === AI_CUSTOMIZATION_MANAGEMENT_EDITOR_ID;
+}
 
 /**
  * Editor input type ID for serialization.

@@ -8,7 +8,7 @@ import { EditorInput, IEditorCloseHandler } from '../../../common/editor/editorI
 import { EditorInputCapabilities } from '../../../common/editor.js';
 import { ConfirmResult, IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IssueReporterData } from '../common/issue.js';
-import { IScreenshot } from './issueReporterOverlay.js';
+import type { IScreenshot } from './issueReporterOverlay.js';
 import { localize } from '../../../../nls.js';
 import { Codicon } from '../../../../base/common/codicons.js';
 import { registerIcon } from '../../../../platform/theme/common/iconRegistry.js';
@@ -19,6 +19,7 @@ const issueReporterIcon = registerIcon('issue-reporter', Codicon.report, localiz
 export class IssueReporterEditorInput extends EditorInput {
 
 	static readonly ID = 'workbench.input.issueReporter';
+	static readonly EditorID = 'workbench.editor.issueReporter';
 	static readonly RESOURCE = URI.from({ scheme: 'vscode-issue-reporter', path: 'reporter' });
 
 	readonly data: IssueReporterData | undefined;

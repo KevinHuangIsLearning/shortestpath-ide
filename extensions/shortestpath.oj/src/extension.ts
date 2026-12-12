@@ -15,14 +15,14 @@ import { CorrectionView } from './correctionView';
 import { AuxiliaryOperationRecovery } from './auxiliaryOperationRecovery';
 import type { SubmissionCorrectionAvailability, SubmissionCorrectionTaskResponse, SubmissionListResponse } from './generated/api-contract';
 import { createHash, randomUUID } from 'crypto';
-import { promises as fs } from 'fs';
+import { promises as fs, readFileSync } from 'fs';
 import * as http from 'http';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { localize, localizeFormat, localizeWebviewHtml } from './localization';
 import { canRequestEditorial, describeEditorialLockReason, getCurrentEditorialRemainingMs, getEditorialConfirmationMessage, shouldConfirmEditorial } from './editorialAccess';
 import { describeJudgeType, describeSubmissionDetailStatus, describeSubmissionStage, describeSubmissionStatus } from './judgeDisplay';
-import { createProblemMarkdownRenderer, ProblemMarkdownRenderer } from './markdownRenderer';
+import type { ProblemMarkdownRenderer } from './markdownRenderer';
 import { EditorCodeTheme } from './editorCodeTheme';
 import type { ThemeRegistration } from 'shiki';
 import { defaultProblemSourceRatio } from './problemPanelLayout';
@@ -123,7 +123,9 @@ function hasIncompatibleProblemState(problem: ImportedProblem): boolean {
 	return problem.compatibilityWarnings.some(warning => warning.includes('题目状态不兼容'));
 }
 
+let initializeMarkdownRenderer: (() => void) | undefined;
 let renderPlainMarkdown: ProblemMarkdownRenderer = (content) => {
+	initializeMarkdownRenderer?.();
 	return content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
 };
 const renderReportMarkdown: ProblemMarkdownRenderer = (content, baseUrl) => protectedMarkdownSlot(content, baseUrl, 'dom') ?? renderPlainMarkdown(content, baseUrl);
@@ -253,12 +255,18 @@ class ShortestPathOjProblemPanel {
 		this.embeddedJudge?.dispose();
 		this.embeddedJudge = undefined;
 		this.embeddedJudgeSource = undefined;
-		const extension = vscode.extensions.getExtension<{ createEmbeddedJudge(webview: vscode.Webview, sourcePath: string, post: (message: object) => void): NonNullable<ShortestPathOjProblemPanel['embeddedJudge']> }>('shortestpath.judger');
+		type EmbeddedJudge = NonNullable<ShortestPathOjProblemPanel['embeddedJudge']>;
+		const extension = vscode.extensions.getExtension<{ createEmbeddedJudge(webview: vscode.Webview, sourcePath: string, post: (message: object) => void): EmbeddedJudge | Promise<EmbeddedJudge> }>('shortestpath.judger');
 		const api = await extension?.activate();
 		if (!api || generation !== this.embeddedJudgeGeneration || this.panel !== panel || this.state?.sourcePath !== source) { return; }
-		this.embeddedJudge = api.createEmbeddedJudge(panel.webview, source, message => {
+		const embeddedJudge = await api.createEmbeddedJudge(panel.webview, source, message => {
 			if (generation === this.embeddedJudgeGeneration) { void panel.webview.postMessage({ type: 'judgerEvent', message }); }
 		});
+		if (generation !== this.embeddedJudgeGeneration || this.panel !== panel || this.state?.sourcePath !== source) {
+			embeddedJudge.dispose();
+			return;
+		}
+		this.embeddedJudge = embeddedJudge;
 		this.embeddedJudgeSource = source;
 		let snapshot: LocalTestsSnapshot | undefined;
 		try {
@@ -270,7 +278,7 @@ class ShortestPathOjProblemPanel {
 		}
 		if (generation !== this.embeddedJudgeGeneration || this.state?.sourcePath !== source) { return; }
 		if (snapshot) { this.updateLocalTests(snapshot); }
-		await panel.webview.postMessage({ type: 'judgerInit', frontend: this.embeddedJudge.frontend, explanations: this.getSampleExplanations() });
+		await panel.webview.postMessage({ type: 'judgerInit', frontend: embeddedJudge.frontend, explanations: this.getSampleExplanations() });
 	}
 	get problemRef(): string | undefined { return this.state?.problem.ref; }
 	get currentProblem(): ImportedProblem | undefined { return this.state?.problem; }
@@ -292,7 +300,7 @@ class ShortestPathOjProblemPanel {
 
 	constructor(
 		private readonly extensionUri: vscode.Uri,
-		private readonly template: string,
+		private readonly getTemplate: () => string,
 		private readonly actions: ProblemPanelActions,
 		private readonly unknownStressStarts: Set<string>,
 	) { }
@@ -902,6 +910,8 @@ class ShortestPathOjProblemPanel {
 			input?: unknown;
 			output?: unknown;
 			edits?: unknown;
+			requestId?: unknown;
+			text?: unknown;
 		};
 		const externalSubmission = value.command === 'submit' && state.problem.target?.kind === 'contest';
 		if (!connected && !externalSubmission && typeof value.command === 'string' && ['submit', 'answer', 'like', 'editorialLike', 'correct', 'watchSubmission', 'loadStress', 'startStress'].includes(value.command)) {
@@ -1358,7 +1368,7 @@ class ShortestPathOjProblemPanel {
 		if (!this.sentSections || this.renderedProblemRef !== this.state.problem.ref) {
 			// Full re-render: the webview reloads and must signal readiness before
 			// incremental updates can be delivered.
-			this.panel.webview.html = localizeWebviewHtml(getProblemWebviewHtml(this.state, sections, this.template, this.panel.webview, this.extensionUri));
+			this.panel.webview.html = localizeWebviewHtml(getProblemWebviewHtml(this.state, sections, this.getTemplate(), this.panel.webview, this.extensionUri));
 			this.sentSections = sections;
 			this.sentTimerJson = JSON.stringify(timer);
 			this.pendingSections = undefined;
@@ -1405,14 +1415,14 @@ class ShortestPathOjProblemPanels {
 	private readonly panels = new Map<string, ShortestPathOjProblemPanel>();
 	private active: ShortestPathOjProblemPanel | undefined;
 
-	constructor(private readonly extensionUri: vscode.Uri, private readonly template: string, private readonly actions: ProblemPanelActions, private readonly unknownStressStarts: Set<string>) { }
+	constructor(private readonly extensionUri: vscode.Uri, private readonly getTemplate: () => string, private readonly actions: ProblemPanelActions, private readonly unknownStressStarts: Set<string>) { }
 
 	updateProblem(problem: ImportedProblem, connected: boolean, sourcePath?: string, fromWebsite = false, restoredPanel?: vscode.WebviewPanel): ShortestPathOjProblemPanel {
 		const key = sourcePath ?? problem.ref;
 		let child = this.panels.get(key);
 		if (restoredPanel && child) { child.dispose(); this.panels.delete(key); child = undefined; }
 		if (!child) {
-			child = new ShortestPathOjProblemPanel(this.extensionUri, this.template, {
+			child = new ShortestPathOjProblemPanel(this.extensionUri, this.getTemplate, {
 				...this.actions,
 				activatePanel: () => this.actions.activatePanel?.(),
 				sourceChanged: async (problem, previous, sourcePath) => {
@@ -1489,8 +1499,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 	const log = (message: string) => output.appendLine(`[+${Date.now() - activationStartedAt}ms] ${message}`);
 	context.subscriptions.push(output);
 	log('Activating extension.');
-	const template = new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(context.extensionUri, 'resources', 'problemView.html')));
-	log('Problem view template loaded.');
+	// The packaged template is needed only when rendering a problem panel.
+	let problemViewTemplate: string | undefined;
+	const getProblemViewTemplate = () => {
+		if (problemViewTemplate === undefined) {
+			problemViewTemplate = readFileSync(context.asAbsolutePath('resources/problemView.html'), 'utf8');
+			log('Problem view template loaded.');
+		}
+		return problemViewTemplate;
+	};
 	// The action closures are created before their bridge and panel dependencies are assigned.
 	// eslint-disable-next-line prefer-const
 	let bridge: ShortestPathOjLocalBridge;
@@ -1501,7 +1518,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 	persistPendingSubmissionAttempts = async () => { await context.workspaceState.update('shortestpath.oj.pendingSubmissions.v2', Object.fromEntries([...unknownSubmissions].filter(([, attempt]) => attempt.accountId))); };
 	const unknownStressStarts = new Set<string>();
 	const restoringPanels = new Map<string, vscode.WebviewPanel>();
-	const panel = new ShortestPathOjProblemPanels(context.extensionUri, template, {
+	const panel = new ShortestPathOjProblemPanels(context.extensionUri, getProblemViewTemplate, {
 		activatePanel: () => scheduleProblemPanelSync(),
 		answer: (problem, hintId) => bridge.requestHintAnswer(problem.ref, hintId),
 		refreshHints: async problem => {
@@ -1655,8 +1672,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 		context.subscriptions.push(watcher.onDidChange(reloadStyles), watcher.onDidCreate(reloadStyles));
 		log('Development CSS hot reload enabled.');
 	}
-	// Loading Shiki can take long enough for the page's first WebSocket connection after a
-	// wake URI to fail. Start the local bridge first and upgrade the renderer when ready.
+	// Keep Shiki off the bridge and extension startup paths. The first plain
+	// Markdown render uses the existing fallback while the renderer loads.
 	const codeTheme = new EditorCodeTheme(
 		() => vscode.commands.executeCommand('_shortestpath.codeHighlightTheme'),
 		getShikiTheme,
@@ -1672,12 +1689,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 		if (event.affectsConfiguration('editor.tokenColorCustomizations') || event.affectsConfiguration('workbench.colorCustomizations')) { void codeTheme.refresh(); }
 	}));
 	void codeTheme.refresh();
-	void createProblemMarkdownRenderer(() => codeTheme.value).then(renderer => {
-		renderPlainMarkdown = renderer;
-		markdownContentCache = new WeakMap();
-		panel.refreshEditorial();
-		log('Problem Markdown renderer initialized.');
-	}).catch(error => log(`Failed to initialize problem Markdown renderer: ${error instanceof Error ? error.message : String(error)}`));
+	initializeMarkdownRenderer = () => {
+		initializeMarkdownRenderer = undefined;
+		void import('./markdownRenderer').then(({ createProblemMarkdownRenderer }) =>
+			createProblemMarkdownRenderer(() => codeTheme.value)
+		).then(renderer => {
+			renderPlainMarkdown = renderer;
+			markdownContentCache = new WeakMap();
+			panel.refreshEditorial();
+			log('Problem Markdown renderer initialized.');
+		}).catch(error => log(`Failed to initialize problem Markdown renderer: ${error instanceof Error ? error.message : String(error)}`));
+	};
 	const bridgeHandlers: LocalBridgeHandlers = {
 		async importProblem(problem, signal) {
 			signal.throwIfAborted();
@@ -1827,8 +1849,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 		() => log('Session association page unavailable; retrying.'), () => bridge.sessionLink.nativeConnected);
 	bridge.onListening(() => {
 		log(`WebSocket bridge listening at ws://127.0.0.1:${bridgePort}/shortestpath-oj with shortestpath-oj-v3.`);
-		if (getAllowedBridgeOrigins().has(sessionOrigin)) { sessionPage.start(); }
 	});
+	// The native page only pairs with an external browser on the same origin.
+	// Keep the bridge listening without creating another renderer until then.
+	const sessionPageActivation = bridge.sessionLink.onExternalPeer(origin => {
+		if (origin === sessionOrigin && getAllowedBridgeOrigins().has(origin)) {
+			sessionPageActivation.dispose();
+			sessionPage.start();
+		}
+	});
+	context.subscriptions.push(sessionPageActivation);
 	context.subscriptions.push(sessionPage, vscode.window.onDidCloseBrowserTab(tab => sessionPage.pageClosed(tab.id)));
 	bridge.onError(error => {
 		log(`WebSocket bridge error: ${error.message}`);
@@ -1850,11 +1880,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 		},
 	}));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.oj.showProblem', () => panel.reveal()));
-	const pendingImport = discardLegacyReadingText(context.globalState.get<{ problem: ImportedProblem; folder: string; createdAt: number }>('shortestpath.oj.pendingImport'));
-	await context.globalState.update('shortestpath.oj.pendingImport', undefined);
+	const pendingImportKey = 'shortestpath.oj.pendingImport';
+	const storedPendingImport = context.globalState.get<{ problem: ImportedProblem; folder: string; createdAt: number }>(pendingImportKey);
+	const pendingImport = discardLegacyReadingText(storedPendingImport);
+	if (storedPendingImport !== undefined) {
+		await context.globalState.update(pendingImportKey, undefined);
+	}
 	if (pendingImport && vscode.workspace.workspaceFolders?.[0]?.uri.toString() === pendingImport.folder) {
 		void (async () => {
-			await context.globalState.update('shortestpath.oj.pendingImport', undefined);
 			if (Date.now() - pendingImport.createdAt > 5 * 60_000) { return; }
 			await bridgeHandlers.importProblem(pendingImport.problem, new AbortController().signal);
 			await coordinator.openUrl(pendingImport.problem.url);
@@ -2124,8 +2157,14 @@ async function readWorkspaceProblemCacheFiles(directory = getWorkspaceCacheDirec
 		const cache = createEmptyWorkspaceProblemCache();
 		const recordContents = new Map<string, string>();
 		workspaceCacheRecordContents.set(cache, recordContents);
+		const decoder = new TextDecoder();
+		const [sourceRead, recordLocations] = await Promise.allSettled([
+			vscode.workspace.fs.readFile(getWorkspaceSourceIndexUri(directory)),
+			listProblemRecords(problemRecordRoot(directory), problemRecordFileSystem(directory)),
+		]);
 		try {
-			const sourceContent = new TextDecoder().decode(await vscode.workspace.fs.readFile(getWorkspaceSourceIndexUri(directory)));
+			if (sourceRead.status === 'rejected') { throw sourceRead.reason; }
+			const sourceContent = decoder.decode(sourceRead.value);
 			const sourceIndex = JSON.parse(sourceContent) as { sourcePaths?: Record<string, unknown>; recoveryContexts?: Record<string, unknown> };
 			const sourcePaths = sourceIndex.sourcePaths ?? sourceIndex as Record<string, unknown>;
 			for (const [ref, sourcePath] of Object.entries(sourcePaths)) {
@@ -2142,11 +2181,21 @@ async function readWorkspaceProblemCacheFiles(directory = getWorkspaceCacheDirec
 		let needsRewrite = false;
 		const locations = new Map<string, string>();
 		workspaceCacheRecordLocations.set(cache, locations);
-		const entries = await listProblemRecords(problemRecordRoot(directory), problemRecordFileSystem(directory));
-		for (const entry of entries) {
+		if (recordLocations.status === 'rejected') { throw recordLocations.reason; }
+		const entries = recordLocations.value;
+		const readBatchSize = 4;
+		let reads: PromiseSettledResult<Uint8Array>[] = [];
+		for (const [index, entry] of entries.entries()) {
+			const batchIndex = index % readBatchSize;
+			if (batchIndex === 0) {
+				reads = await Promise.allSettled(entries.slice(index, index + readBatchSize).map(({ file }) =>
+					vscode.workspace.fs.readFile(problemRecordUri(directory, file))));
+			}
 			const name = entry.name;
 			try {
-				const content = new TextDecoder().decode(await vscode.workspace.fs.readFile(problemRecordUri(directory, entry.file)));
+				const read = reads[batchIndex];
+				if (read.status === 'rejected') { throw read.reason; }
+				const content = decoder.decode(read.value);
 				if (!content.trim()) {
 					continue;
 				}

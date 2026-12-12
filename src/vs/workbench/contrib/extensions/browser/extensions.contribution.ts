@@ -8,6 +8,7 @@ import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Event } from '../../../../base/common/event.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
+import { EditorContextKeys } from '../../../../editor/common/editorContextKeys.js';
 import { mnemonicButtonLabel } from '../../../../base/common/labels.js';
 import { Disposable, DisposableStore, IDisposable, isDisposable } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
@@ -34,6 +35,7 @@ import { EXTENSION_CATEGORIES, ExtensionType } from '../../../../platform/extens
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import * as jsonContributionRegistry from '../../../../platform/jsonschemas/common/jsonContributionRegistry.js';
 import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
 import product from '../../../../platform/product/common/product.js';
@@ -65,14 +67,14 @@ import { WORKSPACE_TRUST_EXTENSION_SUPPORT } from '../../../services/workspaces/
 import { IPluginInstallService } from '../../chat/common/plugins/pluginInstallService.js';
 import { ILanguageModelToolsService } from '../../chat/common/tools/languageModelToolsService.js';
 import { CONTEXT_KEYBINDINGS_EDITOR } from '../../preferences/common/preferences.js';
-import { IWebview } from '../../webview/browser/webview.js';
+import { IWebview, KEYBINDING_CONTEXT_WEBVIEW_FIND_WIDGET_FOCUSED } from '../../webview/browser/webview.js';
 import { Query } from '../common/extensionQuery.js';
 import { AutoRestartConfigurationKey, AutoUpdateConfigurationKey, CONTEXT_EXTENSIONS_GALLERY_STATUS, CONTEXT_HAS_GALLERY, DefaultViewsContext, ExtensionEditorTab, ExtensionRuntimeActionType, EXTENSIONS_CATEGORY, extensionsFilterSubMenu, extensionsSearchActionsMenu, HasOutdatedExtensionsContext, IExtensionArg, IExtensionsViewPaneContainer, IExtensionsWorkbenchService, INSTALL_ACTIONS_GROUP, INSTALL_EXTENSION_FROM_VSIX_COMMAND_ID, IWorkspaceRecommendedExtensionsView, LIST_WORKSPACE_UNSUPPORTED_EXTENSIONS_COMMAND_ID, OUTDATED_EXTENSIONS_VIEW_ID, SELECT_INSTALL_VSIX_EXTENSION_COMMAND_ID, THEME_ACTIONS_GROUP, TOGGLE_IGNORE_EXTENSION_ACTION_ID, UPDATE_ACTIONS_GROUP, VIEWLET_ID, WORKSPACE_RECOMMENDATIONS_VIEW_ID } from '../common/extensions.js';
 import { ExtensionsConfigurationSchema, ExtensionsConfigurationSchemaId } from '../common/extensionsFileTemplate.js';
 import { ExtensionsInput } from '../common/extensionsInput.js';
 import { KeymapExtensions } from '../common/extensionsUtils.js';
 import { SearchExtensionsTool, SearchExtensionsToolData } from '../common/searchExtensionsTool.js';
-import { ExtensionEditor } from './extensionEditor.js';
+import type { ExtensionEditor } from './extensionEditor.js';
 import { ExtensionEnablementWorkspaceTrustTransitionParticipant } from './extensionEnablementWorkspaceTrustTransitionParticipant.js';
 import { ExtensionRecommendationNotificationService } from './extensionRecommendationNotificationService.js';
 import { ExtensionRecommendationsService } from './extensionRecommendationsService.js';
@@ -103,9 +105,9 @@ Registry.as<IQuickAccessRegistry>(Extensions.Quickaccess).registerQuickAccessPro
 
 // Editor
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		ExtensionEditor,
-		ExtensionEditor.ID,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./extensionEditor.js')).ExtensionEditor,
+		ExtensionsInput.EditorID,
 		localize('extension', "Extension")
 	),
 	[
@@ -582,15 +584,62 @@ CommandsRegistry.registerCommand({
 	}
 });
 
+function getActiveExtensionEditor(accessor: ServicesAccessor): ExtensionEditor | undefined {
+	const editor = accessor.get(IEditorService).activeEditorPane;
+	if (editor?.getId() === ExtensionsInput.EditorID) {
+		return editor as ExtensionEditor;
+	}
+	return undefined;
+}
+
+const extensionEditorFindContext = ContextKeyExpr.and(ContextKeyExpr.equals('activeEditor', ExtensionsInput.EditorID), EditorContextKeys.focus.toNegated());
+const extensionEditorFindWidgetContext = ContextKeyExpr.and(extensionEditorFindContext, KEYBINDING_CONTEXT_WEBVIEW_FIND_WIDGET_FOCUSED);
+
+registerAction2(class ShowExtensionEditorFindAction extends Action2 {
+	constructor() {
+		super({
+			id: 'editor.action.extensioneditor.showfind',
+			title: localize('find', "Find"),
+			keybinding: { when: extensionEditorFindContext, weight: KeybindingWeight.EditorContrib, primary: KeyMod.CtrlCmd | KeyCode.KeyF }
+		});
+	}
+	run(accessor: ServicesAccessor): void {
+		getActiveExtensionEditor(accessor)?.showFind();
+	}
+});
+
+registerAction2(class StartExtensionEditorFindNextAction extends Action2 {
+	constructor() {
+		super({
+			id: 'editor.action.extensioneditor.findNext',
+			title: localize('find next', "Find Next"),
+			keybinding: { when: extensionEditorFindWidgetContext, weight: KeybindingWeight.EditorContrib, primary: KeyCode.Enter }
+		});
+	}
+	run(accessor: ServicesAccessor): void {
+		getActiveExtensionEditor(accessor)?.runFindAction(false);
+	}
+});
+
+registerAction2(class StartExtensionEditorFindPreviousAction extends Action2 {
+	constructor() {
+		super({
+			id: 'editor.action.extensioneditor.findPrevious',
+			title: localize('find previous', "Find Previous"),
+			keybinding: { when: extensionEditorFindWidgetContext, weight: KeybindingWeight.EditorContrib, primary: KeyMod.Shift | KeyCode.Enter }
+		});
+	}
+	run(accessor: ServicesAccessor): void {
+		getActiveExtensionEditor(accessor)?.runFindAction(true);
+	}
+});
+
 function overrideActionForActiveExtensionEditorWebview(command: MultiCommand | undefined, f: (webview: IWebview) => void) {
 	command?.addImplementation(105, 'extensions-editor', (accessor) => {
-		const editorService = accessor.get(IEditorService);
-		const editor = editorService.activeEditorPane;
-		if (editor instanceof ExtensionEditor) {
-			if (editor.activeWebview?.isFocused) {
-				f(editor.activeWebview);
-				return true;
-			}
+		const webview = getActiveExtensionEditor(accessor)?.activeWebview;
+		if (webview?.isFocused) {
+			f(webview);
+			return true;
 		}
 		return false;
 	});

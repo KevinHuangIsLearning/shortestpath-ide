@@ -14,7 +14,6 @@ import { Cache, CacheResult } from '../../../../base/common/cache.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
-import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { Disposable, DisposableStore, MutableDisposable, dispose, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Schemas, matchesScheme } from '../../../../base/common/network.js';
 import { isNative } from '../../../../base/common/platform.js';
@@ -22,19 +21,16 @@ import { isUndefined } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import './media/extensionEditor.css';
-import { EditorContextKeys } from '../../../../editor/common/editorContextKeys.js';
 import { TokenizationRegistry } from '../../../../editor/common/languages.js';
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
 import { generateTokensCSSForColorMap } from '../../../../editor/common/languages/supports/tokenization.js';
 import { localize } from '../../../../nls.js';
-import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { ContextKeyExpr, IContextKey, IContextKeyService, IScopedContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextKey, IContextKeyService, IScopedContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { computeSize, FilterType, IExtensionGalleryService, IGalleryExtension, ILocalExtension } from '../../../../platform/extensionManagement/common/extensionManagement.js';
 import { areSameExtensions } from '../../../../platform/extensionManagement/common/extensionManagementUtil.js';
 import { ExtensionType, IExtensionManifest } from '../../../../platform/extensions/common/extensions.js';
-import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -76,9 +72,8 @@ import { ExtensionRecommendationWidget, ExtensionStatusWidget, ExtensionWidget, 
 import { ExtensionContainers, ExtensionEditorTab, ExtensionState, IExtension, IExtensionContainer, IExtensionsWorkbenchService } from '../common/extensions.js';
 import { ExtensionsInput, IExtensionEditorOptions } from '../common/extensionsInput.js';
 import { DEFAULT_MARKDOWN_STYLES, renderMarkdownDocument } from '../../markdown/browser/markdownDocumentRenderer.js';
-import { IWebview, IWebviewService, KEYBINDING_CONTEXT_WEBVIEW_FIND_WIDGET_FOCUSED } from '../../webview/browser/webview.js';
+import { IWebview, IWebviewService } from '../../webview/browser/webview.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
-import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IExtensionRecommendationsService } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
@@ -213,8 +208,6 @@ class VersionWidget extends ExtensionWithDifferentGalleryVersionWidget {
 
 export class ExtensionEditor extends EditorPane {
 
-	static readonly ID: string = 'workbench.editor.extension';
-
 	private readonly _scopedContextKeyService = this._register(new MutableDisposable<IScopedContextKeyService>());
 	private template: IExtensionEditorTemplate | undefined;
 
@@ -254,7 +247,7 @@ export class ExtensionEditor extends EditorPane {
 		@IContextKeyService private readonly contextKeyService: IContextKeyService,
 		@IHoverService private readonly hoverService: IHoverService,
 	) {
-		super(ExtensionEditor.ID, group, telemetryService, themeService, storageService);
+		super(ExtensionsInput.EditorID, group, telemetryService, themeService, storageService);
 		this.extensionReadme = null;
 		this.extensionChangelog = null;
 		this.extensionManifest = null;
@@ -1272,65 +1265,6 @@ class AdditionalDetailsWidget extends Disposable {
 	}
 }
 
-const contextKeyExpr = ContextKeyExpr.and(ContextKeyExpr.equals('activeEditor', ExtensionEditor.ID), EditorContextKeys.focus.toNegated());
-registerAction2(class ShowExtensionEditorFindAction extends Action2 {
-	constructor() {
-		super({
-			id: 'editor.action.extensioneditor.showfind',
-			title: localize('find', "Find"),
-			keybinding: {
-				when: contextKeyExpr,
-				weight: KeybindingWeight.EditorContrib,
-				primary: KeyMod.CtrlCmd | KeyCode.KeyF,
-			}
-		});
-	}
-	run(accessor: ServicesAccessor): void {
-		const extensionEditor = getExtensionEditor(accessor);
-		extensionEditor?.showFind();
-	}
-});
-
-registerAction2(class StartExtensionEditorFindNextAction extends Action2 {
-	constructor() {
-		super({
-			id: 'editor.action.extensioneditor.findNext',
-			title: localize('find next', "Find Next"),
-			keybinding: {
-				when: ContextKeyExpr.and(
-					contextKeyExpr,
-					KEYBINDING_CONTEXT_WEBVIEW_FIND_WIDGET_FOCUSED),
-				primary: KeyCode.Enter,
-				weight: KeybindingWeight.EditorContrib
-			}
-		});
-	}
-	run(accessor: ServicesAccessor): void {
-		const extensionEditor = getExtensionEditor(accessor);
-		extensionEditor?.runFindAction(false);
-	}
-});
-
-registerAction2(class StartExtensionEditorFindPreviousAction extends Action2 {
-	constructor() {
-		super({
-			id: 'editor.action.extensioneditor.findPrevious',
-			title: localize('find previous', "Find Previous"),
-			keybinding: {
-				when: ContextKeyExpr.and(
-					contextKeyExpr,
-					KEYBINDING_CONTEXT_WEBVIEW_FIND_WIDGET_FOCUSED),
-				primary: KeyMod.Shift | KeyCode.Enter,
-				weight: KeybindingWeight.EditorContrib
-			}
-		});
-	}
-	run(accessor: ServicesAccessor): void {
-		const extensionEditor = getExtensionEditor(accessor);
-		extensionEditor?.runFindAction(true);
-	}
-});
-
 registerThemingParticipant((theme: IColorTheme, collector: ICssStyleCollector) => {
 
 	const link = theme.getColor(textLinkForeground);
@@ -1358,11 +1292,3 @@ registerThemingParticipant((theme: IColorTheme, collector: ICssStyleCollector) =
 	}
 
 });
-
-function getExtensionEditor(accessor: ServicesAccessor): ExtensionEditor | null {
-	const activeEditorPane = accessor.get(IEditorService).activeEditorPane;
-	if (activeEditorPane instanceof ExtensionEditor) {
-		return activeEditorPane;
-	}
-	return null;
-}

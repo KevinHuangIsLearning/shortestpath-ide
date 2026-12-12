@@ -16,7 +16,6 @@ type NativeSnapshot = { selectionRevision: number; contentRevision: number; sour
 
 async function createHost(write: (source: string) => Promise<void> = async () => { }, layout: (request: NativeLayout) => Promise<NativeSnapshot | undefined> = async () => undefined) {
 	const snippetsHome = path.resolve('/profile/independent-snippets');
-	const commands = new Map<string, () => Promise<void>>();
 	const messages: Array<Record<string, any>> = [];
 	const layoutRequests: NativeLayout[] = [];
 	let receive!: (message: Record<string, unknown>) => Promise<void>;
@@ -35,7 +34,7 @@ async function createHost(write: (source: string) => Promise<void> = async () =>
 			getConfiguration() { return { get: () => 4 }; },
 			fs: { async stat(uri: { fsPath: string }) { assert.equal(uri.fsPath, path.join(snippetsHome, 'cpp.json')); return {}; }, async readFile() { return Buffer.from('{"A":{"prefix":"a","body":["int main() {}"],"include":["**/*.cpp"],"exclude":["**/test.cpp"]}}'); }, async writeFile(_uri: unknown, bytes: Buffer) { await write(bytes.toString()); } }
 		},
-		commands: { registerCommand(id: string, run: () => Promise<void>) { commands.set(id, run); return { dispose() { } }; }, async executeCommand(command: string, bounds: TemplateEditorBounds, selectionRevision: number, source?: string) {
+		commands: { async executeCommand(command: string, bounds: TemplateEditorBounds, selectionRevision: number, source?: string) {
 			if (command === '_shortestpath.snippetsHome') { return snippetsHome; }
 			assert.equal(command, '_shortestpath.layoutSnippetEditor');
 			const request = { bounds, selectionRevision, source };
@@ -43,7 +42,7 @@ async function createHost(write: (source: string) => Promise<void> = async () =>
 			return layout(request);
 		} }
 	};
-	const exports: { registerSimpleSettings?: (context: unknown) => void } = {};
+	const exports: { openCppSnippets?: (context: unknown) => Promise<void> } = {};
 	vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../simpleSettings.js'), 'utf8'), {
 		exports, Buffer, console,
 		require(id: string): unknown {
@@ -52,7 +51,7 @@ async function createHost(write: (source: string) => Promise<void> = async () =>
 			if (id === './localization') { return { localize: (value: string) => value, localizeWebviewHtml: (value: string) => value, localizeFormat: (value: string, ...args: string[]) => value.replace(/\{(\d+)\}/g, (_match, index) => args[Number(index)]) }; }
 			if (id === './systemFonts') { return {}; }
 			if (id === './snippetsView') { return require('../snippetsView'); }
-			if (id === './bundledSnippets') { return require('../bundledSnippets'); }
+			if (id === './settingsPreferences') { return require('../settingsPreferences'); }
 			if (id === './fontSelection') { return require('../fontSelection'); }
 			if (id === './firstRunPreview') { return require('../firstRunPreview'); }
 			if (id === './compilerRuntime') { return require('../compilerRuntime'); }
@@ -64,8 +63,7 @@ async function createHost(write: (source: string) => Promise<void> = async () =>
 			return require(id);
 		}
 	});
-	exports.registerSimpleSettings!({ subscriptions: [], globalStorageUri: { fsPath: '/profile/globalStorage/shortestpath' } });
-	await commands.get('shortestpath.configureCppSnippets')!();
+	await exports.openCppSnippets!({ subscriptions: [], globalStorageUri: { fsPath: '/profile/globalStorage/shortestpath' } });
 	return { panel, messages, layoutRequests, receive, onDispose, disposedListeners: () => disposedListeners };
 }
 

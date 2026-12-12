@@ -7,6 +7,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { DashboardRecord } from './dashboardStats';
 import { MANIFEST_FILE, STORAGE_DIRECTORY } from './storageLayout';
+import { readDirectory } from './directoryReader';
 
 /** Reject escape paths and symlinks; all editor actions must stay in the workspace. */
 export function dashboardContains(root: string, file: string): boolean {
@@ -28,16 +29,16 @@ type Manifest = { file: string; versioned: boolean; storage: string };
  * records. A problem is discovered through its `problem.json`, so the mirrored
  * directory layout is the only thing that has to be scanned.
  */
-export async function readDashboard(roots: string[], saveLocation?: string, includeBackups = false): Promise<{ records: DashboardRecord[]; skipped: number }> {
+export async function readDashboard(roots: string[], saveLocation?: string, includeBackups = false, listDirectory = readDirectory): Promise<{ records: DashboardRecord[]; skipped: number }> {
 	const selected = new Map<string, { record: DashboardRecord; rank: number; modified: number }>();
 	const all: DashboardRecord[] = [];
 	let skipped = 0;
 	const readEntries = async (directory: string) => {
-		try { return await fs.readdir(directory, { withFileTypes: true }); }
+		try { return await listDirectory(directory); }
 		catch { skipped++; return []; }
 	};
 	const preferred = saveLocation ? path.resolve(saveLocation) : undefined;
-	const readManifest = async (root: string, manifest: Manifest, mirrors: string[]): Promise<{ record: DashboardRecord; key?: string; rank?: number; modified?: number; hasCreatedAt?: boolean } | undefined> => {
+	const readManifest = async (root: string, manifest: Manifest, findUniqueMirror: (name: string) => string | null | undefined, resolveRoot: () => Promise<string>): Promise<{ record: DashboardRecord; key?: string; rank?: number; modified?: number; hasCreatedAt?: boolean } | undefined> => {
 		try {
 			const stat = await fs.lstat(manifest.file);
 			if (!stat.isFile() || stat.isSymbolicLink()) { throw new Error('Invalid manifest'); }
@@ -60,7 +61,7 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 			let sourceMissing = false;
 			if (source && dashboardContains(root, source)) {
 				try {
-					sourceAvailable = dashboardContains(await fs.realpath(root), await fs.realpath(source)) && (await fs.stat(source)).isFile();
+					sourceAvailable = dashboardContains(await resolveRoot(), await fs.realpath(source)) && (await fs.stat(source)).isFile();
 					if (!sourceAvailable) { source = ''; }
 				} catch (error) {
 					sourceMissing = (error as NodeJS.ErrnoException).code === 'ENOENT' || (error as NodeJS.ErrnoException).code === 'ENOTDIR';
@@ -97,10 +98,9 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 			// exist. When exactly one mirrored problem carries that file name, they are
 			// the same problem and the current layout replaces the legacy metadata.
 			const named = path.basename(text('srcPath') || encoded);
-			const related = mirrors.filter(mirror => path.basename(mirror) === named);
 			return {
 				record,
-				key: source || (manifest.versioned ? mirrored : related.length === 1 ? related[0] : path.join(root, encoded)),
+				key: source || (manifest.versioned ? mirrored : findUniqueMirror(named) ?? path.join(root, encoded)),
 				rank: manifest.versioned ? canonical ? 6 : 4 : singleFile ? 1 : 2,
 				modified: stat.mtimeMs,
 				hasCreatedAt: metadata.dashboardCreatedAtUnixMs !== undefined,
@@ -108,6 +108,11 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 		} catch { skipped++; }
 	};
 	for (const root of roots) {
+		let resolvedRoot: Promise<string> | undefined;
+		const resolveRoot = () => resolvedRoot ??= fs.realpath(root).catch(error => {
+			resolvedRoot = undefined;
+			throw error;
+		});
 		const storageRoots: string[] = [];
 		const stray: Manifest[] = [];
 		const findStorage = async (directory: string): Promise<void> => {
@@ -145,10 +150,22 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 			await scan(storage);
 		}
 		const unique = [...new Map(manifests.map(manifest => [manifest.file, manifest])).values()];
-		const mirrors = unique.filter(manifest => manifest.versioned).map(manifest => path.join(root, path.relative(manifest.storage, path.dirname(manifest.file))));
+		let mirrorsByName: Map<string, string | null> | undefined;
+		const findUniqueMirror = (name: string) => {
+			if (!mirrorsByName) {
+				mirrorsByName = new Map();
+				for (const manifest of unique) {
+					if (!manifest.versioned) { continue; }
+					const mirror = path.join(root, path.relative(manifest.storage, path.dirname(manifest.file)));
+					const basename = path.basename(mirror);
+					mirrorsByName.set(basename, mirrorsByName.has(basename) ? null : mirror);
+				}
+			}
+			return mirrorsByName.get(name);
+		};
 		const batchSize = 16;
 		for (let offset = 0; offset < unique.length; offset += batchSize) {
-			const batch = await Promise.all(unique.slice(offset, offset + batchSize).map(manifest => readManifest(root, manifest, mirrors)));
+			const batch = await Promise.all(unique.slice(offset, offset + batchSize).map(manifest => readManifest(root, manifest, findUniqueMirror, resolveRoot)));
 			for (const entry of batch) {
 				if (!entry) { continue; }
 				if (entry.key === undefined) { all.push(entry.record); continue; }

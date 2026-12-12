@@ -15,7 +15,7 @@ import { KeybindingWeight } from '../../../../../../platform/keybinding/common/k
 import { INotebookCellActionContext, NotebookCellAction, findTargetCellEditor } from '../../controller/coreActions.js';
 import { CodeCellViewModel } from '../../viewModel/codeCellViewModel.js';
 import { NOTEBOOK_CELL_EDITOR_FOCUSED, NOTEBOOK_CELL_FOCUSED, NOTEBOOK_CELL_HAS_ERROR_DIAGNOSTICS } from '../../../common/notebookContextKeys.js';
-import { InlineChatController } from '../../../../inlineChat/browser/inlineChatController.js';
+import { getInlineChatController } from '../../../../inlineChat/browser/inlineChatSessionService.js';
 import { IChatWidgetService } from '../../../../chat/browser/chat.js';
 
 export const OPEN_CELL_FAILURE_ACTIONS_COMMAND_ID = 'notebook.cell.openFailureActions';
@@ -84,7 +84,7 @@ registerAction2(class extends NotebookCellAction {
 				context.notebookEditor.setCellEditorSelection(context.cell, Range.lift(location));
 				const editor = findTargetCellEditor(context, context.cell);
 				if (editor) {
-					const controller = InlineChatController.get(editor);
+					const controller = getInlineChatController(editor);
 					const message = error.name ? `${error.name}: ${error.message}` : error.message;
 					if (controller) {
 						await controller.run({ message: '/fix ' + message, initialRange: location, autoSend: true });

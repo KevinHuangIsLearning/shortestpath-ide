@@ -7,9 +7,6 @@ import { localize, localizeWebviewHtml } from './localization';
 import type { SettingsPageHost } from './settingsNavigation';
 type SubmitScript = { urlTemplate: string; script: string };
 const setting = 'customSubmitScripts';
-export function registerBrowserScriptTester(context: vscode.ExtensionContext): void {
-	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.openCustomSubmitScripts', () => openPage()));
-}
 export async function openPage(host?: SettingsPageHost): Promise<void> {
 	let defaults: Record<string, SubmitScript>;
 	try { defaults = await vscode.commands.executeCommand<Record<string, SubmitScript>>('judger.getSubmitScriptDefaults') || {}; }

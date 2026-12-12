@@ -371,7 +371,10 @@ export class ApplicationSharedStorageMain extends BaseStorageMain {
 	}
 
 	protected async doCreate(): Promise<Storage> {
-		const { storageFilePath, wasCreated } = await this.prepareStorageFolder();
+		const storageFolder = this.prepareStorageFolder();
+		this.logService.info(`[shared storage] Initializing fallback application storage (path: ${this.applicationStorage.path ?? 'in-memory'})`);
+		const applicationStorageReady = this.applicationStorage.init();
+		const { storageFilePath, wasCreated } = await storageFolder;
 
 		this.logService.info(`[shared storage] Creating shared storage database at '${storageFilePath}' (wasCreated: ${wasCreated})`);
 
@@ -379,8 +382,7 @@ export class ApplicationSharedStorageMain extends BaseStorageMain {
 			logging: this.createLoggingOptions()
 		});
 
-		this.logService.info(`[shared storage] Initializing fallback application storage (path: ${this.applicationStorage.path ?? 'in-memory'})`);
-		await this.applicationStorage.init();
+		await applicationStorageReady;
 		this.logService.info(`[shared storage] Fallback application storage initialized with ${this.applicationStorage.items.size} items`);
 
 		const migratingStorage = this._register(new MigratingStorage(database, { hint: wasCreated ? StorageHint.STORAGE_DOES_NOT_EXIST : undefined }));
@@ -399,14 +401,8 @@ export class ApplicationSharedStorageMain extends BaseStorageMain {
 
 		const storageDatabasePath = join(this.storageFolderPath, ApplicationSharedStorageMain.STORAGE_NAME);
 
-		const storageExists = await Promises.exists(this.storageFolderPath);
-		if (storageExists) {
-			return { storageFilePath: storageDatabasePath, wasCreated: false };
-		}
-
-		await fs.promises.mkdir(this.storageFolderPath, { recursive: true });
-
-		return { storageFilePath: storageDatabasePath, wasCreated: true };
+		const createdDirectory = await fs.promises.mkdir(this.storageFolderPath, { recursive: true });
+		return { storageFilePath: storageDatabasePath, wasCreated: createdDirectory !== undefined };
 	}
 }
 
@@ -452,18 +448,13 @@ export class WorkspaceStorageMain extends BaseStorageMain {
 		const workspaceStorageFolderPath = join(this.environmentService.workspaceStorageHome.with({ scheme: Schemas.file }).fsPath, this.workspace.id);
 		const workspaceStorageDatabasePath = join(workspaceStorageFolderPath, WorkspaceStorageMain.WORKSPACE_STORAGE_NAME);
 
-		const storageExists = await Promises.exists(workspaceStorageFolderPath);
-		if (storageExists) {
-			return { storageFilePath: workspaceStorageDatabasePath, wasCreated: false };
+		const createdDirectory = await fs.promises.mkdir(workspaceStorageFolderPath, { recursive: true });
+		const wasCreated = createdDirectory !== undefined;
+		if (wasCreated) {
+			// Write metadata into a newly created folder without waiting on it.
+			void this.ensureWorkspaceStorageFolderMeta(workspaceStorageFolderPath);
 		}
-
-		// Ensure storage folder exists
-		await fs.promises.mkdir(workspaceStorageFolderPath, { recursive: true });
-
-		// Write metadata into folder (but do not await)
-		this.ensureWorkspaceStorageFolderMeta(workspaceStorageFolderPath);
-
-		return { storageFilePath: workspaceStorageDatabasePath, wasCreated: true };
+		return { storageFilePath: workspaceStorageDatabasePath, wasCreated };
 	}
 
 	private async ensureWorkspaceStorageFolderMeta(workspaceStorageFolderPath: string): Promise<void> {

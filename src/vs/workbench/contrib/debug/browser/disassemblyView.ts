@@ -15,7 +15,6 @@ import { isAbsolute } from '../../../../base/common/path.js';
 import { Constants } from '../../../../base/common/uint.js';
 import { URI } from '../../../../base/common/uri.js';
 import { applyFontInfo } from '../../../../editor/browser/config/domFontInfo.js';
-import { isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { BareFontInfo } from '../../../../editor/common/config/fontInfo.js';
 import { createBareFontInfoFromRawSettings } from '../../../../editor/common/config/fontInfoFromSettings.js';
 import { IRange, Range } from '../../../../editor/common/core/range.js';
@@ -24,9 +23,9 @@ import { ITextModel } from '../../../../editor/common/model.js';
 import { ITextModelService } from '../../../../editor/common/services/resolverService.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { TextEditorSelectionRevealType } from '../../../../platform/editor/common/editor.js';
-import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchTable } from '../../../../platform/list/browser/listService.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -35,10 +34,9 @@ import { editorBackground } from '../../../../platform/theme/common/colorRegistr
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
-import { IWorkbenchContribution } from '../../../common/contributions.js';
 import { focusedStackFrameColor, topStackFrameColor } from './callStackEditorContribution.js';
 import * as icons from './debugIcons.js';
-import { CONTEXT_LANGUAGE_SUPPORTS_DISASSEMBLE_REQUEST, DISASSEMBLY_VIEW_ID, IDebugConfiguration, IDebugService, IDebugSession, IInstructionBreakpoint, State } from '../common/debug.js';
+import { DISASSEMBLY_VIEW_ID, IDebugConfiguration, IDebugService, IDebugSession, IInstructionBreakpoint, State } from '../common/debug.js';
 import { InstructionBreakpoint } from '../common/debugModel.js';
 import { getUriFromSource } from '../common/debugSource.js';
 import { isUriString, sourcesEqual } from '../common/debugUtils.js';
@@ -46,9 +44,6 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IMenu, IMenuService, MenuId } from '../../../../platform/actions/common/actions.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { COPY_ADDRESS_ID, COPY_ADDRESS_LABEL } from '../../../../workbench/contrib/debug/browser/debugCommands.js';
-import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 
 export interface IDisassembledInstructionEntry {
@@ -1015,62 +1010,3 @@ class AccessibilityProvider implements IListAccessibilityProvider<IDisassembledI
 		return label;
 	}
 }
-
-export class DisassemblyViewContribution implements IWorkbenchContribution {
-
-	private readonly _onDidActiveEditorChangeListener: IDisposable;
-	private _onDidChangeModelLanguage: IDisposable | undefined;
-	private _languageSupportsDisassembleRequest: IContextKey<boolean> | undefined;
-
-	constructor(
-		@IEditorService editorService: IEditorService,
-		@IDebugService debugService: IDebugService,
-		@IContextKeyService contextKeyService: IContextKeyService
-	) {
-		contextKeyService.bufferChangeEvents(() => {
-			this._languageSupportsDisassembleRequest = CONTEXT_LANGUAGE_SUPPORTS_DISASSEMBLE_REQUEST.bindTo(contextKeyService);
-		});
-
-		const onDidActiveEditorChangeListener = () => {
-			if (this._onDidChangeModelLanguage) {
-				this._onDidChangeModelLanguage.dispose();
-				this._onDidChangeModelLanguage = undefined;
-			}
-
-			const activeTextEditorControl = editorService.activeTextEditorControl;
-			if (isCodeEditor(activeTextEditorControl)) {
-				const language = activeTextEditorControl.getModel()?.getLanguageId();
-				// TODO: instead of using idDebuggerInterestedInLanguage, have a specific ext point for languages
-				// support disassembly
-				this._languageSupportsDisassembleRequest?.set(!!language && debugService.getAdapterManager().someDebuggerInterestedInLanguage(language));
-
-				this._onDidChangeModelLanguage = activeTextEditorControl.onDidChangeModelLanguage(e => {
-					this._languageSupportsDisassembleRequest?.set(debugService.getAdapterManager().someDebuggerInterestedInLanguage(e.newLanguage));
-				});
-			} else {
-				this._languageSupportsDisassembleRequest?.set(false);
-			}
-		};
-
-		onDidActiveEditorChangeListener();
-		this._onDidActiveEditorChangeListener = editorService.onDidActiveEditorChange(onDidActiveEditorChangeListener);
-	}
-
-	dispose(): void {
-		this._onDidActiveEditorChangeListener.dispose();
-		this._onDidChangeModelLanguage?.dispose();
-	}
-}
-
-CommandsRegistry.registerCommand({
-	metadata: {
-		description: COPY_ADDRESS_LABEL,
-	},
-	id: COPY_ADDRESS_ID,
-	handler: async (accessor: ServicesAccessor, entry?: IDisassembledInstructionEntry) => {
-		if (entry?.instruction?.address) {
-			const clipboardService = accessor.get(IClipboardService);
-			clipboardService.writeText(entry.instruction.address);
-		}
-	}
-});

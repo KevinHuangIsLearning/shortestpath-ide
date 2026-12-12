@@ -17,7 +17,7 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IResourceMergeEditorInput } from '../../../common/editor.js';
-import { MergeEditor } from '../browser/view/mergeEditor.js';
+import { isMergeEditor } from '../browser/mergeEditorInput.js';
 import { MergeEditorViewModel } from '../browser/view/viewModel.js';
 import { MergeEditorContents } from '../common/mergeEditor.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -113,7 +113,7 @@ abstract class MergeEditorAction extends Action2 {
 
 	run(accessor: ServicesAccessor): void {
 		const { activeEditorPane } = accessor.get(IEditorService);
-		if (activeEditorPane instanceof MergeEditor) {
+		if (isMergeEditor(activeEditorPane)) {
 			const vm = activeEditorPane.viewModel.get();
 			if (!vm) {
 				return;

@@ -6,7 +6,8 @@
 import { URI } from '../../../../base/common/uri.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
 import * as errors from '../../../../base/common/errors.js';
-import { Disposable, IDisposable, dispose, toDisposable, MutableDisposable, combinedDisposable, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { Disposable, IDisposable, dispose, toDisposable, MutableDisposable, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { ResourceSet } from '../../../../base/common/map.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { FileChangeType, FileChangesEvent, IFileService, whenProviderRegistered, FileOperationError, FileOperationResult, FileOperation, FileOperationEvent } from '../../../../platform/files/common/files.js';
 import { ConfigurationModel, ConfigurationModelParser, ConfigurationParseOptions, UserSettings } from '../../../../platform/configuration/common/configurationModels.js';
@@ -256,11 +257,16 @@ class FileServiceBasedConfiguration extends Disposable {
 	) {
 		super();
 		this.allResources = [this.settingsResource, ...this.standAloneConfigurationResources.map(([, resource]) => resource)];
-		this._register(combinedDisposable(...this.allResources.map(resource => combinedDisposable(
-			this.fileService.watch(uriIdentityService.extUri.dirname(resource)),
+		const watchedDirectories = new ResourceSet();
+		for (const resource of this.allResources) {
+			const directory = uriIdentityService.extUri.dirname(resource);
+			if (!watchedDirectories.has(directory)) {
+				watchedDirectories.add(directory);
+				this._register(this.fileService.watch(directory));
+			}
 			// Also listen to the resource incase the resource is a symlink - https://github.com/microsoft/vscode/issues/118134
-			this.fileService.watch(resource)
-		))));
+			this._register(this.fileService.watch(resource));
+		}
 
 		this._folderSettingsModelParser = new ConfigurationModelParser(name, logService);
 		this._folderSettingsParseOptions = configurationParseOptions;
@@ -306,12 +312,9 @@ class FileServiceBasedConfiguration extends Disposable {
 
 		// reset
 		this._standAloneConfigurations = [];
-		this._folderSettingsModelParser.parse('', this._folderSettingsParseOptions);
 
 		// parse
-		if (settingsContent !== undefined) {
-			this._folderSettingsModelParser.parse(settingsContent, this._folderSettingsParseOptions);
-		}
+		this._folderSettingsModelParser.parse(settingsContent ?? '', this._folderSettingsParseOptions);
 		for (let index = 0; index < standAloneConfigurationContents.length; index++) {
 			const contents = standAloneConfigurationContents[index][1];
 			if (contents !== undefined) {

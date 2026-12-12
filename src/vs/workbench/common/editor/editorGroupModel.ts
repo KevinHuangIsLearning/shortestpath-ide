@@ -11,7 +11,6 @@ import { IInstantiationService } from '../../../platform/instantiation/common/in
 import { IConfigurationChangeEvent, IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { dispose, Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { Registry } from '../../../platform/registry/common/platform.js';
-import { coalesce } from '../../../base/common/arrays.js';
 
 const EditorOpenPositioning = {
 	LEFT: 'left',
@@ -1230,7 +1229,8 @@ export class EditorGroupModel extends Disposable implements IEditorGroupModel {
 			this.locked = true;
 		}
 
-		this.editors = coalesce(data.editors.map((e, index) => {
+		const editors: EditorInput[] = [];
+		data.editors.forEach((e, index) => {
 			let editor: EditorInput | undefined;
 
 			const editorSerializer = registry.getEditorSerializer(e.id);
@@ -1246,10 +1246,15 @@ export class EditorGroupModel extends Disposable implements IEditorGroupModel {
 				data.sticky--; // if editor cannot be deserialized but was sticky, we need to decrease sticky index
 			}
 
-			return editor;
-		}));
+			if (editor) { editors.push(editor); }
+		});
+		this.editors = editors;
 
-		this.mru = coalesce(data.mru.map(i => this.editors[i]));
+		this.mru = [];
+		for (const index of data.mru) {
+			const editor = editors[index];
+			if (editor) { this.mru.push(editor); }
+		}
 
 		this.selection = this.mru.length > 0 ? [this.mru[0]] : [];
 

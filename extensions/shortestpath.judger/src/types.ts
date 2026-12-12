@@ -1,5 +1,5 @@
 /* eslint no-var: off */
-import TelemetryReporter from '@vscode/extension-telemetry';
+import type TelemetryReporter from '@vscode/extension-telemetry';
 import * as vscode from 'vscode';
 
 /** Valid name for a VS Code preference section for the extension */
@@ -390,12 +390,14 @@ export type WebviewToVSEvent =
 export type RunningCommand = {
     command: 'running';
     id: number;
-} & WebviewMessageCommon;
+    srcPath: string;
+};
 
 export type CheckingCommand = {
     command: 'checking';
     id: number;
-} & WebviewMessageCommon;
+    srcPath: string;
+};
 
 export type NotRunningCommand = {
     command: 'not-running';
@@ -404,6 +406,7 @@ export type NotRunningCommand = {
 export type ResultCommand = {
     command: 'run-single-result';
     result: RunResult;
+    testcase?: TestCase;
 } & WebviewMessageCommon;
 
 export type CompilingStartCommand = {
@@ -589,7 +592,7 @@ export type WebViewpersistenceState = {
 };
 
 declare global {
-    var reporter: TelemetryReporter;
+    var reporter: Pick<TelemetryReporter, 'sendTelemetryEvent'>;
     var extensionContext: vscode.ExtensionContext;
     var remoteMessage: string | undefined;
     var storedLogs: string;

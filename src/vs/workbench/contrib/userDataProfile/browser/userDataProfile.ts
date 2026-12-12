@@ -25,7 +25,7 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../browser/editor.js';
 import { EditorExtensions, IEditorFactoryRegistry } from '../../../common/editor.js';
-import { UserDataProfilesEditor, UserDataProfilesEditorInput, UserDataProfilesEditorInputSerializer } from './userDataProfilesEditor.js';
+import { UserDataProfilesEditorInput, UserDataProfilesEditorInputSerializer } from './userDataProfilesEditorInput.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -110,9 +110,9 @@ export class UserDataProfilesWorkbenchContribution extends Disposable implements
 
 	private registerEditor(): void {
 		Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-			EditorPaneDescriptor.create(
-				UserDataProfilesEditor,
-				UserDataProfilesEditor.ID,
+			EditorPaneDescriptor.createLazy(
+				async () => (await import('./userDataProfilesEditor.js')).UserDataProfilesEditor,
+				UserDataProfilesEditorInput.EditorID,
 				localize('userdataprofilesEditor', "Profiles Editor")
 			),
 			[

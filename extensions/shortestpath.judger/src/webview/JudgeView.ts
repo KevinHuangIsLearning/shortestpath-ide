@@ -61,7 +61,6 @@ import {
 	setOnlineJudgeEnv,
 	onlineJudgeEnv,
 } from '../compiler';
-import { translations } from './translations';
 import { getInitialJudgeProblem, shouldPersistLocalDraft } from './judgeLifecycle';
 import {
 	isStressTestRunning,
@@ -117,7 +116,8 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 	constructor(private readonly _extensionUri: vscode.Uri, private readonly embedded?: { sourcePath: string; postMessage(message: VSToWebViewMessage): void; onIdle(controller: JudgeViewProvider): void }) { }
 
 	/** The same controller and frontend can be hosted by a problem page. */
-	public createEmbeddedView(webview: vscode.Webview, sourcePath: string, postMessage: (message: VSToWebViewMessage) => void) {
+	public async createEmbeddedView(webview: vscode.Webview, sourcePath: string, postMessage: (message: VSToWebViewMessage) => void) {
+		const { translations } = await import('./translations');
 		// The page binding is authoritative even for older imports with an obsolete URL.
 		const problem = getProblem(sourcePath);
 		if (problem?.srcPath === sourcePath && !problem.shortestPath) { saveProblem(sourcePath, { ...problem, shortestPath: true }); }
@@ -138,7 +138,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		controller.embeddedListeners.add(listener);
 		let disposed = false;
 		return {
-			frontend: controller.getWebviewFrontend(webview),
+			frontend: controller.getWebviewFrontend(webview, translations),
 			handleMessage: async (message: WebviewToVSEvent) => {
 				if (disposed) { return; }
 				controller.pendingEmbeddedMessages++;
@@ -165,7 +165,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		if (this.problemPath !== sourcePath) { this.freopenSnapshots.delete(sourcePath); }
 	}
 
-	public resolveWebviewView(webviewView: vscode.WebviewView) {
+	public async resolveWebviewView(webviewView: vscode.WebviewView) {
 		this._view = webviewView;
 		let listener: vscode.Disposable | undefined;
 		webviewView.onDidDispose(() => {
@@ -186,9 +186,10 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 			localResourceRoots: [this._extensionUri],
 		};
 
-		webviewView.webview.html = this._getHtmlForWebview(webviewView.webview);
-
+		const { translations } = await import('./translations');
+		if (this._view !== webviewView) { return; }
 		listener = webviewView.webview.onDidReceiveMessage(message => this.handleMessage(message));
+		webviewView.webview.html = this._getHtmlForWebview(webviewView.webview, translations);
 	}
 
 	private async handleMessage(message: WebviewToVSEvent): Promise<void> {
@@ -919,7 +920,13 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 			const recent = this.recentProblems.get(message.srcPath);
 			if (recent) { this.recentProblems.set(message.srcPath, { ...recent, ...message.patch }); }
 		}
-		if (message.command === 'run-single-result') { this.recentProblems.set(message.problem.srcPath, message.problem); }
+		if (message.command === 'run-single-result') {
+			const { problem, result, testcase } = message;
+			this.recentProblems.set(problem.srcPath, problem);
+			const executed = testcase ?? problem.tests.find(test => test.id === result.id);
+			// The webview uses only the executed testcase to check for stale results.
+			message = { command: message.command, result, problem: { ...problem, tests: executed ? [executed] : [] } };
+		}
 		if (message.command === 'new-problem') {
 			if (message.onlyIfActive && message.problem?.srcPath !== this.currentProblem?.srcPath) { return; }
 			if (message.problem) { this.recentProblems.set(message.problem.srcPath, message.problem); }
@@ -954,7 +961,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		}
 	};
 
-	private getWebviewFrontend(webview: vscode.Webview) {
+	private getWebviewFrontend(webview: vscode.Webview, translations: typeof import('./translations').translations) {
 		// Cache-bust webview assets: the vscode-webview service worker keeps serving
 		// previously cached scripts after rebuilds unless the URL changes.
 		const bust = (relative: string) => {
@@ -1011,8 +1018,8 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		return { style: styleUri.toString(), codicons: codiconsUri.toString(), script: scriptUri.toString(), config: values };
 	}
 
-	private _getHtmlForWebview(webview: vscode.Webview) {
-		const { style, codicons, script, config } = this.getWebviewFrontend(webview);
+	private _getHtmlForWebview(webview: vscode.Webview, translations: typeof import('./translations').translations) {
+		const { style, codicons, script, config } = this.getWebviewFrontend(webview, translations);
 		const bootstrap = webviewBootstrap(config);
 		const html = `
             <!DOCTYPE html>

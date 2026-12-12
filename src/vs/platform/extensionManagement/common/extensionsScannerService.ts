@@ -102,6 +102,7 @@ interface TranslationBundle {
 interface LocalizedMessages {
 	values: MessageBag | undefined;
 	default: URI | null;
+	defaultContents?: string | null;
 }
 
 interface IBuiltInExtensionControl {
@@ -189,12 +190,17 @@ export abstract class AbstractExtensionsScannerService extends Disposable implem
 	) {
 		super();
 
-		this.systemExtensionsCachedScanner = this._register(this.instantiationService.createInstance(CachedExtensionsScanner, currentProfile));
-		this.userExtensionsCachedScanner = this._register(this.instantiationService.createInstance(CachedExtensionsScanner, currentProfile));
+		const whenCanValidateCache = () => this.whenCanValidateCache();
+		this.systemExtensionsCachedScanner = this._register(this.instantiationService.createInstance(CachedExtensionsScanner, currentProfile, whenCanValidateCache));
+		this.userExtensionsCachedScanner = this._register(this.instantiationService.createInstance(CachedExtensionsScanner, currentProfile, whenCanValidateCache));
 		this.extensionsScanner = this._register(this.instantiationService.createInstance(ExtensionsScanner));
 
 		this._register(this.systemExtensionsCachedScanner.onDidChangeCache(() => this._onDidChangeCache.fire(ExtensionType.System)));
 		this._register(this.userExtensionsCachedScanner.onDidChangeCache(() => this._onDidChangeCache.fire(ExtensionType.User)));
+	}
+
+	protected whenCanValidateCache(): Promise<void> {
+		return Promise.resolve();
 	}
 
 	private _targetPlatformPromise: Promise<TargetPlatform> | undefined;
@@ -358,9 +364,10 @@ export abstract class AbstractExtensionsScannerService extends Disposable implem
 		if (!scanOptions.includeInvalid) {
 			extensions = extensions.filter(extension => extension.isValid);
 		}
+		const basenames = new Map(extensions.map(extension => [extension, path.basename(extension.location.fsPath)]));
 		return extensions.sort((a, b) => {
-			const aLastSegment = path.basename(a.location.fsPath);
-			const bLastSegment = path.basename(b.location.fsPath);
+			const aLastSegment = basenames.get(a)!;
+			const bLastSegment = basenames.get(b)!;
 			if (aLastSegment < bLastSegment) {
 				return -1;
 			}
@@ -486,10 +493,12 @@ export abstract class AbstractExtensionsScannerService extends Disposable implem
 	}
 
 	private async createExtensionScannerInput(location: URI, profile: boolean, type: ExtensionType, language: string | undefined, validate: boolean, profileScanOptions: IProfileExtensionsScanOptions | undefined, productVersion: IProductVersion): Promise<ExtensionScannerInput> {
-		const translations = await this.getTranslations(language ?? platform.language);
-		const mtime = await this.getMtime(location);
 		const applicationExtensionsLocation = profile && !this.uriIdentityService.extUri.isEqual(location, this.userDataProfilesService.defaultProfile.extensionsResource) ? this.userDataProfilesService.defaultProfile.extensionsResource : undefined;
-		const applicationExtensionsLocationMtime = applicationExtensionsLocation ? await this.getMtime(applicationExtensionsLocation) : undefined;
+		const [translations, mtime, applicationExtensionsLocationMtime] = await Promise.all([
+			this.getTranslations(language ?? platform.language),
+			this.getMtime(location),
+			applicationExtensionsLocation ? this.getMtime(applicationExtensionsLocation) : undefined,
+		]);
 		return new ExtensionScannerInput(
 			location,
 			mtime,
@@ -633,13 +642,17 @@ class ExtensionsScanner extends Disposable {
 	}
 
 	private async scanExtensionsFromProfile(input: ExtensionScannerInput): Promise<IRelaxedScannedExtension[]> {
-		let profileExtensions = await this.scanExtensionsFromProfileResource(input.location, () => true, input);
-		if (input.applicationExtensionslocation && !this.uriIdentityService.extUri.isEqual(input.location, input.applicationExtensionslocation)) {
-			profileExtensions = profileExtensions.filter(e => !e.metadata?.isApplicationScoped);
-			const applicationExtensions = await this.scanExtensionsFromProfileResource(input.applicationExtensionslocation, (e) => !!e.metadata?.isBuiltin || !!e.metadata?.isApplicationScoped, input);
-			profileExtensions.push(...applicationExtensions);
+		const applicationLocation = input.applicationExtensionslocation;
+		if (!applicationLocation || this.uriIdentityService.extUri.isEqual(input.location, applicationLocation)) {
+			return this.scanExtensionsFromProfileResource(input.location, () => true, input);
 		}
-		return profileExtensions;
+		const [profile, application] = await Promise.allSettled([
+			this.scanExtensionsFromProfileResource(input.location, () => true, input),
+			this.scanExtensionsFromProfileResource(applicationLocation, e => !!e.metadata?.isBuiltin || !!e.metadata?.isApplicationScoped, input),
+		]);
+		if (profile.status === 'rejected') { throw profile.reason; }
+		if (application.status === 'rejected') { throw application.reason; }
+		return [...profile.value.filter(e => !e.metadata?.isApplicationScoped), ...application.value];
 	}
 
 	private async scanExtensionsFromProfileResource(profileResource: URI, filter: (extensionInfo: IScannedProfileExtension) => boolean, input: ExtensionScannerInput): Promise<IRelaxedScannedExtension[]> {
@@ -803,7 +816,9 @@ class ExtensionsScanner extends Disposable {
 			try {
 				const errors: ParseError[] = [];
 				// resolveOriginalMessageBundle returns null if localizedMessages.default === undefined;
-				const defaults = await this.resolveOriginalMessageBundle(localizedMessages.default, errors);
+				const defaults = localizedMessages.defaultContents === undefined
+					? await this.resolveOriginalMessageBundle(localizedMessages.default, errors)
+					: localizedMessages.defaultContents === null ? undefined : parse(localizedMessages.defaultContents, errors);
 				if (errors.length > 0) {
 					errors.forEach((error) => {
 						this.logService.error(this.formatMessage(extensionLocation, localize('jsonsParseReportErrors', "Failed to parse {0}: {1}.", localizedMessages.default?.path, getParseErrorMessage(error.error))));
@@ -856,34 +871,29 @@ class ExtensionsScanner extends Disposable {
 				return { values: undefined, default: defaultPackageNLS };
 			}
 		} else {
-			const exists = await this.fileService.exists(defaultPackageNLS);
-			if (!exists) {
-				return undefined;
-			}
 			let messageBundle;
 			try {
-				messageBundle = await this.findMessageBundles(extensionLocation, nlsConfiguration);
+				messageBundle = await this.readMessageBundles(extensionLocation, defaultPackageNLS, nlsConfiguration);
 			} catch (error) {
 				return undefined;
 			}
-			if (!messageBundle.localized) {
-				return { values: undefined, default: messageBundle.original };
+			if (!messageBundle) {
+				return undefined;
 			}
-			try {
-				const messageBundleContent = (await this.fileService.readFile(messageBundle.localized)).value.toString();
+			const { localized, contents, original, originalContents } = messageBundle;
+			const result: LocalizedMessages = { values: undefined, default: original, defaultContents: originalContents };
+			if (contents !== null) {
 				const errors: ParseError[] = [];
-				const messages: MessageBag = parse(messageBundleContent, errors);
+				const messages: MessageBag = parse(contents, errors);
 				if (errors.length > 0) {
-					reportErrors(messageBundle.localized, errors);
-					return { values: undefined, default: messageBundle.original };
+					reportErrors(localized, errors);
 				} else if (getNodeType(messages) !== 'object') {
-					reportInvalidFormat(messageBundle.localized);
-					return { values: undefined, default: messageBundle.original };
+					reportInvalidFormat(localized);
+				} else {
+					result.values = messages;
 				}
-				return { values: messages, default: messageBundle.original };
-			} catch (error) {
-				return { values: undefined, default: messageBundle.original };
 			}
+			return result;
 		}
 	}
 
@@ -903,31 +913,38 @@ class ExtensionsScanner extends Disposable {
 	}
 
 	/**
-	 * Finds localized message bundle and the original (unlocalized) one.
-	 * If the localized file is not present, returns null for the original and marks original as localized.
+	 * Reads the first available localized bundle, using the original as fallback.
 	 */
-	private findMessageBundles(extensionLocation: URI, nlsConfiguration: NlsConfiguration): Promise<{ localized: URI; original: URI | null }> {
-		return new Promise<{ localized: URI; original: URI | null }>((c, e) => {
-			const loop = (locale: string): void => {
-				const toCheck = joinPath(extensionLocation, `package.nls.${locale}.json`);
-				this.fileService.exists(toCheck).then(exists => {
-					if (exists) {
-						c({ localized: toCheck, original: joinPath(extensionLocation, 'package.nls.json') });
-					}
-					const index = locale.lastIndexOf('-');
-					if (index === -1) {
-						c({ localized: joinPath(extensionLocation, 'package.nls.json'), original: null });
-					} else {
-						locale = locale.substring(0, index);
-						loop(locale);
-					}
-				});
-			};
-			if (nlsConfiguration.devMode || nlsConfiguration.pseudo || !nlsConfiguration.language) {
-				return c({ localized: joinPath(extensionLocation, 'package.nls.json'), original: null });
+	private async readMessageBundles(extensionLocation: URI, original: URI, nlsConfiguration: NlsConfiguration): Promise<{ localized: URI; contents: string | null; original: URI | null; originalContents: string | null } | undefined> {
+		const originalContents = await this.readMessageBundle(original);
+		if (originalContents === undefined) {
+			return undefined;
+		}
+		if (!nlsConfiguration.devMode && !nlsConfiguration.pseudo) {
+			let locale = nlsConfiguration.language;
+			while (locale) {
+				const localized = joinPath(extensionLocation, `package.nls.${locale}.json`);
+				const contents = await this.readMessageBundle(localized);
+				if (contents !== undefined) {
+					return { localized, contents, original, originalContents };
+				}
+				const separator = locale.lastIndexOf('-');
+				locale = separator === -1 ? undefined : locale.substring(0, separator);
 			}
-			loop(nlsConfiguration.language);
-		});
+		}
+		return { localized: original, contents: originalContents, original: null, originalContents: null };
+	}
+
+	private async readMessageBundle(resource: URI): Promise<string | null | undefined> {
+		try {
+			return (await this.fileService.readFile(resource)).value.toString();
+		} catch (error) {
+			// Keep an unreadable existing bundle distinct from a missing locale.
+			if (toFileOperationResult(error) !== FileOperationResult.FILE_NOT_FOUND && await this.fileService.exists(resource)) {
+				return null;
+			}
+			return undefined;
+		}
 	}
 
 	private formatMessage(extensionLocation: URI, message: string): string {
@@ -951,6 +968,7 @@ class CachedExtensionsScanner extends ExtensionsScanner {
 
 	constructor(
 		private readonly currentProfile: IUserDataProfile,
+		private readonly whenCanValidateCache: () => Promise<void>,
 		@IUserDataProfilesService private readonly userDataProfilesService: IUserDataProfilesService,
 		@IExtensionsProfileScannerService extensionsProfileScannerService: IExtensionsProfileScannerService,
 		@IUriIdentityService uriIdentityService: IUriIdentityService,
@@ -970,11 +988,11 @@ class CachedExtensionsScanner extends ExtensionsScanner {
 			// Each cache file needs validating on its own, scanning one language says nothing about the others
 			this.pendingValidations.set(cacheFile, input);
 			this.cacheValidatorThrottler.trigger(() => this.validatePendingCaches());
-			return cacheContents.result.map((extension) => {
-				// revive URI object
+			// The cache was just parsed, so no other caller shares this array.
+			for (const extension of cacheContents.result) {
 				extension.location = URI.revive(extension.location);
-				return extension;
-			});
+			}
+			return cacheContents.result;
 		}
 		const result = await super.scanExtensions(input);
 		await this.writeExtensionCache(cacheFile, { input, result });
@@ -1003,6 +1021,10 @@ class CachedExtensionsScanner extends ExtensionsScanner {
 	}
 
 	private async validatePendingCaches(): Promise<void> {
+		await this.whenCanValidateCache();
+		if (this._store.isDisposed) {
+			return;
+		}
 		const pending = [...this.pendingValidations.entries()];
 		this.pendingValidations.clear();
 		await Promise.all(pending.map(([cacheFile, input]) => this.validateCache(cacheFile, input)));
@@ -1016,14 +1038,16 @@ class CachedExtensionsScanner extends ExtensionsScanner {
 		}
 
 		const actual = cacheContents.result;
-		const expected = JSON.parse(JSON.stringify(await super.scanExtensions(input)));
-		if (objects.equals(expected, actual)) {
+		const expected = await super.scanExtensions(input);
+		// Compare in the on-disk format without duplicating the entire scan in memory.
+		if (Array.isArray(actual) && expected.length === actual.length && expected.every((extension, index) =>
+			objects.equals(JSON.parse(JSON.stringify(extension)), actual[index]))) {
 			// Cache is valid and running with it is perfectly fine...
 			return;
 		}
 
 		try {
-			this.logService.info('Invalidating Cache', actual, expected);
+			this.logService.info('Invalidating Cache', actual, JSON.parse(JSON.stringify(expected)));
 			// Cache is invalid, delete it
 			await this.fileService.del(cacheFile);
 			this._onDidChangeCache.fire();

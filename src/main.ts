@@ -140,6 +140,7 @@ perf.mark('code/didRegisterListeners');
  * resolve NLS after `app.ready` event to resolve the OS locale.
  */
 let nlsConfigurationPromise: Promise<INLSConfiguration> | undefined = undefined;
+let nlsBootstrapPromise: Promise<void> | undefined;
 
 // Use the most preferred OS language as the default UI language and for language recommendation.
 // The API might return an empty array on Linux, such as when
@@ -163,6 +164,10 @@ if (userLocale) {
 		builtInExtensionsPath: path.join(import.meta.dirname, '..', 'extensions'),
 		nlsMetadataPath
 	});
+	// Read and parse the message file while Electron is still preparing the windowing runtime.
+	// Keep early failures observable by onReady without an unhandled rejection.
+	nlsBootstrapPromise = nlsConfigurationPromise.then(bootstrapWithNlsConfiguration);
+	void nlsBootstrapPromise.catch(() => { });
 }
 
 // Pass in the locale to Electron so that the
@@ -223,28 +228,27 @@ async function onReady() {
 	perf.mark('code/mainAppReady');
 
 	try {
-		const [, nlsConfig] = await Promise.all([
-			mkdirpIgnoreError(codeCachePath),
-			resolveNlsConfiguration()
-		]);
+		const nlsConfig = await resolveNlsConfiguration();
+		await (nlsBootstrapPromise ?? bootstrapWithNlsConfiguration(nlsConfig));
 
-		await startup(codeCachePath, nlsConfig);
+		await startup(codeCachePath);
 	} catch (error) {
 		console.error(error);
 	}
 }
 
-/**
- * Main startup routine
- */
-async function startup(codeCachePath: string | undefined, nlsConfig: INLSConfiguration): Promise<void> {
+async function bootstrapWithNlsConfiguration(nlsConfig: INLSConfiguration): Promise<void> {
 	process.env['VSCODE_NLS_CONFIG'] = JSON.stringify(nlsConfig);
-	process.env['VSCODE_CODE_CACHE_PATH'] = codeCachePath || '';
 
 	// Bootstrap ESM
 	perf.mark('code/willBootstrapESM');
 	await bootstrapESM();
 	perf.mark('code/didBootstrapESM');
+}
+
+/** Load the main services once Electron and NLS are ready. */
+async function startup(codeCachePath: string | undefined): Promise<void> {
+	process.env['VSCODE_CODE_CACHE_PATH'] = codeCachePath || '';
 
 	// Load Main
 	// Note: `out/main.js` is already compiled here, so this only executes the electron-main module graph.
@@ -421,14 +425,14 @@ interface IArgvConfig {
 
 function readArgvConfigSync(): IArgvConfig {
 
-	// Read or create the argv.json config file sync before app('ready')
+	// Read persisted switches before app('ready'). A missing file uses defaults.
 	const argvConfigPath = getArgvConfigPath();
 	let argvConfig: IArgvConfig | undefined = undefined;
 	try {
 		argvConfig = parse(fs.readFileSync(argvConfigPath).toString());
 	} catch (error) {
 		if (error && error.code === 'ENOENT') {
-			createDefaultArgvConfigSync(argvConfigPath);
+			void createDefaultArgvConfig(argvConfigPath);
 		} else {
 			console.warn(`Unable to read argv.json configuration file in ${argvConfigPath}, falling back to defaults (${error})`);
 		}
@@ -442,14 +446,11 @@ function readArgvConfigSync(): IArgvConfig {
 	return argvConfig;
 }
 
-function createDefaultArgvConfigSync(argvConfigPath: string): void {
+async function createDefaultArgvConfig(argvConfigPath: string): Promise<void> {
 	try {
 
 		// Ensure argv config parent exists
-		const argvConfigPathDirname = path.dirname(argvConfigPath);
-		if (!fs.existsSync(argvConfigPathDirname)) {
-			fs.mkdirSync(argvConfigPathDirname);
-		}
+		await fs.promises.mkdir(path.dirname(argvConfigPath), { recursive: true });
 
 		// Default argv content
 		const defaultArgvConfigContent = [
@@ -468,9 +469,11 @@ function createDefaultArgvConfigSync(argvConfigPath: string): void {
 		];
 
 		// Create initial argv.json with default content
-		fs.writeFileSync(argvConfigPath, defaultArgvConfigContent.join('\n'));
+		await fs.promises.writeFile(argvConfigPath, defaultArgvConfigContent.join('\n'), { flag: 'wx' });
 	} catch (error) {
-		console.error(`Unable to create argv.json configuration file in ${argvConfigPath}, falling back to defaults (${error})`);
+		if (error?.code !== 'EEXIST') {
+			console.error(`Unable to create argv.json configuration file in ${argvConfigPath}, falling back to defaults (${error})`);
+		}
 	}
 }
 
@@ -669,20 +672,6 @@ function getCodeCachePath(): string | undefined {
 	}
 
 	return path.join(userDataPath, 'CachedData', commit);
-}
-
-async function mkdirpIgnoreError(dir: string | undefined): Promise<string | undefined> {
-	if (typeof dir === 'string') {
-		try {
-			await fs.promises.mkdir(dir, { recursive: true });
-
-			return dir;
-		} catch (error) {
-			// ignore
-		}
-	}
-
-	return undefined;
 }
 
 //#region NLS Support

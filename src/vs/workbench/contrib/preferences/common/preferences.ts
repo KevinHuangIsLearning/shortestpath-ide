@@ -15,6 +15,13 @@ import { IProductService } from '../../../../platform/product/common/productServ
 import { IChatEntitlementService } from '../../../services/chat/common/chatEntitlementService.js';
 import { ISearchResult, ISettingsEditorModel } from '../../../services/preferences/common/preferences.js';
 
+export const enum SettingsFocusContext {
+	Search,
+	TableOfContents,
+	SettingTree,
+	SettingControl
+}
+
 export interface IWorkbenchSettingsConfiguration {
 	workbench: {
 		settings: {

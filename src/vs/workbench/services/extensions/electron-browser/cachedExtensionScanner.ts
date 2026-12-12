@@ -12,6 +12,7 @@ import Severity from '../../../../base/common/severity.js';
 import { localize } from '../../../../nls.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { timeout } from '../../../../base/common/async.js';
+import { Lazy } from '../../../../base/common/lazy.js';
 import { IUserDataProfileService } from '../../userDataProfile/common/userDataProfile.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { IWorkbenchExtensionManagementService } from '../../extensionManagement/common/extensionManagement.js';
@@ -36,9 +37,11 @@ function isExcludedOIDistributionExtension(extension: IScannedExtension): boolea
 
 export class CachedExtensionScanner {
 
-	public readonly scannedExtensions: Promise<IExtensionDescription[]>;
-	private _scannedExtensionsResolve!: (result: IExtensionDescription[]) => void;
-	private _scannedExtensionsReject!: (err: unknown) => void;
+	private readonly _scan = new Lazy(() => this._scanInstalledExtensions());
+
+	get scannedExtensions(): Promise<IExtensionDescription[]> {
+		return this._scan.value;
+	}
 
 	constructor(
 		@INotificationService private readonly _notificationService: INotificationService,
@@ -47,21 +50,7 @@ export class CachedExtensionScanner {
 		@IWorkbenchExtensionManagementService private readonly _extensionManagementService: IWorkbenchExtensionManagementService,
 		@IWorkbenchEnvironmentService private readonly _environmentService: IWorkbenchEnvironmentService,
 		@ILogService private readonly _logService: ILogService,
-	) {
-		this.scannedExtensions = new Promise<IExtensionDescription[]>((resolve, reject) => {
-			this._scannedExtensionsResolve = resolve;
-			this._scannedExtensionsReject = reject;
-		});
-	}
-
-	public async startScanningExtensions(): Promise<void> {
-		try {
-			const extensions = await this._scanInstalledExtensions();
-			this._scannedExtensionsResolve(extensions);
-		} catch (err) {
-			this._scannedExtensionsReject(err);
-		}
-	}
+	) { }
 
 	private async _scanInstalledExtensions(): Promise<IExtensionDescription[]> {
 		try {

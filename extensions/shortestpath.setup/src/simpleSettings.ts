@@ -7,22 +7,15 @@ import * as vscode from 'vscode';
 import { localize, localizeFormat, localizeWebviewHtml } from './localization';
 import { getSystemFonts } from './systemFonts';
 import { codeFontDetectionScript } from './fontSelection';
-import { getCppSnippetsHtml, type SnippetEntry, type SnippetsState } from './snippetsView';
+import type { SnippetEntry, SnippetsState } from './snippetsView';
 import { defaultCppTemplate, type PreviewToken } from './firstRunPreview';
-import { installBundledCppSnippets } from './bundledSnippets';
+import { findCppStandard, getSnippetsFile, getThemeOptions, initializeCppSnippets, type CppStandard, type ThemeOption } from './settingsPreferences';
 import { withBundledCodeFont } from './bundledFont';
 import { withCompilerPathFlags } from './compilerRuntime';
 import { templateEditorLayoutScript } from './templateEditor';
 import { settingsSwitchStyles } from './settingsAppearance';
-import { SettingsNavigation, type SettingsPageHost } from './settingsNavigation';
+import type { SettingsPageHost } from './settingsNavigation';
 import { ensureGlobalCppFormatConfig } from './cppFormatting';
-
-export type CppStandard = 'c++11' | 'c++14' | 'c++17' | 'c++20' | 'c++23';
-
-export type ThemeOption = {
-	id: string;
-	label: string;
-};
 
 export const defaultCompilerFlags = '-std=c++23 -O2 -g -Wall -Wextra -DDEBUG';
 const fontPreviewSource = [
@@ -107,12 +100,6 @@ async function openDocumentationPage(): Promise<void> {
 let snippetsPanel: vscode.WebviewPanel | undefined;
 let settingsPanel: vscode.WebviewPanel | undefined;
 
-export function registerSimpleSettings(context: vscode.ExtensionContext): void {
-	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.openSettings', () => openSimpleSettings(context)));
-	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.configureCppSnippets', () => openCppSnippets(context)));
-	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.configureAutoFormat', () => openAutoFormatSettings(context)));
-}
-
 function defaultLanguageSnippets(language: string): string {
 	return `{
 	// Place your snippets for ${language} here. Each snippet is defined under a snippet name and has a prefix, body and
@@ -140,23 +127,13 @@ function defaultLanguageSnippets(language: string): string {
 }`;
 }
 
-async function getSnippetsFile(language: string): Promise<vscode.Uri> {
-	const snippetsHome = await vscode.commands.executeCommand<string>('_shortestpath.snippetsHome');
-	if (!snippetsHome) { throw new Error('Current profile snippets directory is unavailable'); }
-	return vscode.Uri.joinPath(vscode.Uri.parse(snippetsHome), `${language}.json`);
-}
-
-export async function initializeCppSnippets(context: vscode.ExtensionContext): Promise<void> {
-	await installBundledCppSnippets((await getSnippetsFile('cpp')).fsPath, context.extensionPath);
-}
-
 async function ensureSnippetsFile(context: vscode.ExtensionContext, language: string): Promise<vscode.Uri> {
-	const snippetsFile = await getSnippetsFile(language);
+	const snippetsFile = await getSnippetsFile(vscode, language);
 	try {
 		await vscode.workspace.fs.stat(snippetsFile);
 	} catch {
 		if (language === 'cpp') {
-			await initializeCppSnippets(context);
+			await initializeCppSnippets(vscode, context);
 			return snippetsFile;
 		}
 		await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(snippetsFile, '..'));
@@ -243,7 +220,8 @@ async function writeSnippets(context: vscode.ExtensionContext, language: string,
 	await vscode.workspace.fs.writeFile(await ensureSnippetsFile(context, language), Buffer.from(`${JSON.stringify(snippets, undefined, '\t')}\n`, 'utf8'));
 }
 
-async function openCppSnippets(context: vscode.ExtensionContext): Promise<void> {
+export async function openCppSnippets(context: vscode.ExtensionContext): Promise<void> {
+	const { getCppSnippetsHtml } = await import('./snippetsView');
 	if (snippetsPanel) {
 		snippetsPanel.reveal();
 		return;
@@ -463,7 +441,7 @@ function updateAutoFormatContent(content: string, patch: Partial<AutoFormatState
 	return lines.join(eol);
 }
 
-async function openAutoFormatSettings(context: vscode.ExtensionContext, host?: SettingsPageHost): Promise<void> {
+export async function openAutoFormatSettings(context: vscode.ExtensionContext, host?: SettingsPageHost): Promise<void> {
 	const configFile = await ensureGlobalCppFormatConfig(context);
 	const panel = host ?? vscode.window.createWebviewPanel('shortestpath.autoFormat', localize('格式化规则'), vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
 	panel.webview.html = localizeWebviewHtml(getAutoFormatHtml(await readAutoFormatState(configFile)));
@@ -489,7 +467,8 @@ async function openAutoFormatSettings(context: vscode.ExtensionContext, host?: S
 	});
 }
 
-function openSimpleSettings(context: vscode.ExtensionContext): void {
+export async function openSimpleSettings(context: vscode.ExtensionContext): Promise<void> {
+	const { SettingsNavigation } = await import('./settingsNavigation');
 	if (settingsPanel) {
 		settingsPanel.reveal();
 		return;
@@ -732,29 +711,8 @@ function getState(): SimpleSettingsState {
 		shortestPathImportCategoryEnabled: vscode.workspace.getConfiguration('judger.general', null).get<boolean>('shortestPathImportCategoryEnabled') ?? true,
 		shortestPathCppSubmissionLanguage: vscode.workspace.getConfiguration('shortestpath.oj', null).get<string>('cppSubmissionLanguage') ?? 'cpp20',
 		defaultSubmitMethod: vscode.workspace.getConfiguration('judger.general', null).get<string>('defaultSubmitMethod') ?? 'ask',
-		themes: getThemeOptions(colorTheme)
+		themes: getThemeOptions(colorTheme, vscode.extensions.all)
 	};
-}
-
-export function getThemeOptions(currentTheme: string): ThemeOption[] {
-	const themes = new Map<string, string>([[currentTheme, currentTheme]]);
-	for (const extension of vscode.extensions.all) {
-		const contributedThemes = extension.packageJSON?.contributes?.themes;
-		if (!Array.isArray(contributedThemes)) {
-			continue;
-		}
-		for (const theme of contributedThemes) {
-			if (typeof theme?.id === 'string') {
-				themes.set(theme.id, typeof theme.label === 'string' ? theme.label : theme.id);
-			}
-		}
-	}
-	return [...themes].map(([id, label]) => ({ id, label })).sort((left, right) => left.label.localeCompare(right.label));
-}
-
-export function findCppStandard(flags: string): CppStandard {
-	const match = /-std=(?:gnu\+\+|c\+\+)(11|14|17|20|23)\b/.exec(flags);
-	return match ? `c++${match[1]}` as CppStandard : 'c++23';
 }
 
 export function applyCppStandard(flags: string, cppStandard: CppStandard): string {

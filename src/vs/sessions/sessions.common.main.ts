@@ -224,6 +224,7 @@ import '../workbench/contrib/speech/browser/speech.contribution.js';
 
 // Chat
 import '../workbench/contrib/chat/browser/chat.shared.contribution.js';
+import '../workbench/contrib/chat/browser/chat.ui.contribution.js';
 //import '../workbench/contrib/inlineChat/browser/inlineChat.contribution.js';
 import '../workbench/contrib/mcp/browser/mcp.contribution.js';
 import '../workbench/contrib/chat/browser/chatSessions/chatSessions.contribution.js';
@@ -333,6 +334,7 @@ import '../workbench/contrib/output/browser/outputView.js';
 
 // Terminal
 import '../workbench/contrib/terminal/terminal.all.js';
+import '../workbench/contrib/terminalContrib/chat/browser/terminal.chat.contribution.js';
 
 // External terminal
 import '../workbench/contrib/externalTerminal/browser/externalTerminal.contribution.js';

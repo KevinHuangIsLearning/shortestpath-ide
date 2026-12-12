@@ -198,8 +198,9 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		this.browsing = browsingContext.bindTo(contextKeys);
 		this.pageMode = pageContext.bindTo(contextKeys);
 		this.drawing = drawingContext.bindTo(contextKeys);
+		const homepageContextKeys = new Set([homepageEnabledContext.key]);
 		this._register(contextKeys.onDidChangeContext(event => {
-			if (event.affectsSome(new Set([homepageEnabledContext.key]))) {
+			if (event.affectsSome(homepageContextKeys)) {
 				const enabled = contextKeys.getContextKeyValue<boolean>(homepageEnabledContext.key) === true;
 				if (this.homeButton) { this.homeButton.hidden = !enabled; }
 				if (!enabled && this.mode === 'home') { void this.switchMode('solve').catch(onUnexpectedError); }
@@ -315,13 +316,29 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		this.restoringBrowserTabs = true;
 		try {
 			const state = parseBrowserState(this.storage.get(tabsKey, StorageScope.PROFILE));
+			if (state.urls.length === 0) { return; }
 			// Native pages survive a workbench reload. Reuse them so development reloads
 			// keep page state and do not leave duplicate views running in the background.
 			const liveViews = await this.nativeBrowsers.getBrowserViews(mainWindow.vscodeWindowId);
+			const viewsById = new Map<string, typeof liveViews[number]>();
+			const viewsByUrl = new Map<string, typeof liveViews>();
+			for (const view of liveViews) {
+				if (view.owner.type !== 'user') { continue; }
+				viewsById.set(view.id, view);
+				let matches = viewsByUrl.get(view.state.url);
+				if (!matches) {
+					matches = [];
+					viewsByUrl.set(view.state.url, matches);
+				}
+				matches.push(view);
+			}
+			const canRestore = (view: typeof liveViews[number]) =>
+				!this.tabs.has(view.id) && !this.editors.isOpened(this.browsers.getOrCreateLazy({ id: view.id, url: view.state.url }));
 			const restored: BrowserEditorInput[] = [];
 			for (const [index, url] of state.urls.entries()) {
-				const live = liveViews.find(view => view.owner.type === 'user' && view.id === state.ids?.[index] && !this.tabs.has(view.id) && !this.editors.isOpened(this.browsers.getOrCreateLazy({ id: view.id, url: view.state.url })))
-					?? liveViews.find(view => view.owner.type === 'user' && view.state.url === url && !this.tabs.has(view.id) && !this.editors.isOpened(this.browsers.getOrCreateLazy({ id: view.id, url: view.state.url })));
+				const savedId = state.ids?.[index];
+				const savedView = savedId === undefined ? undefined : viewsById.get(savedId);
+				const live = savedView && canRestore(savedView) ? savedView : viewsByUrl.get(url)?.find(canRestore);
 				const input = live ? this.browsers.getOrCreateLazy({ id: live.id, url }) : this.browsers.getOrCreateLazy({ id: generateUuid(), url }, {
 					owner: { type: 'user' }, session: { scope: BrowserViewStorageScope.Global }, initialUrl: url
 				});
@@ -929,7 +946,9 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		this.tabs.set(input.id, input);
 		const store = new DisposableStore();
 		this.tabStores.set(input.id, store);
-		store.add(input.onDidChangeLabel(() => { this.updateTabBar(); this.saveTabs(); }));
+		store.add(input.onDidChangeLabel(() => {
+			if (!this.restoringBrowserTabs) { this.updateTabBar(); this.saveTabs(); }
+		}));
 		store.add(input.onWillDispose(() => {
 			this.tabs.delete(input.id);
 			this.tabStores.deleteAndDispose(input.id);
@@ -939,7 +958,7 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 
 	protected renderTabs(): void {
 		const part = this.browserPart;
-		if (!part || this.stopped) { return; }
+		if (!part || this.stopped || this.restoringBrowserTabs) { return; }
 		for (const group of part.groups) {
 			for (const input of group.editors) {
 				if (input instanceof BrowserEditorInput) { continue; }
@@ -950,10 +969,17 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 				});
 			}
 		}
-		const inputs = part.getGroups(GroupsOrder.GRID_APPEARANCE).flatMap(group => group.editors.filter((input): input is BrowserEditorInput => input instanceof BrowserEditorInput && !input.isDisposed()));
-		inputs.forEach(input => this.adopt(input));
+		const inputs = new Set<BrowserEditorInput>();
+		for (const group of part.getGroups(GroupsOrder.GRID_APPEARANCE)) {
+			for (const input of group.editors) {
+				if (input instanceof BrowserEditorInput && !input.isDisposed()) {
+					inputs.add(input);
+					this.adopt(input);
+				}
+			}
+		}
 		for (const [id, input] of this.tabs) {
-			if (!this.openingTabs.has(id) && !inputs.includes(input)) {
+			if (!this.openingTabs.has(id) && !inputs.has(input)) {
 				this.tabs.delete(id);
 				this.tabStores.deleteAndDispose(id);
 			}
@@ -1094,7 +1120,7 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 
 	private updateTabBar(): void {
 		if (!this.groupTabBars.size) { return; }
-		const entries = this.tabEntries();
+		const entries = this.verticalTabs ? this.tabEntries() : [];
 		const item = (key: string, input: BrowserEditorInput, group: IEditorGroup): BrowserTabBarItem => ({
 			key, title: input.title || input.url || browserTabBarLabels.new, url: input.url ?? '', favicon: input.favicon,
 			active: group.activeEditor === input, loading: input.model?.loading,

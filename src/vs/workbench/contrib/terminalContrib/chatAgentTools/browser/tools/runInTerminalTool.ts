@@ -10,6 +10,7 @@ import { Codicon } from '../../../../../../base/common/codicons.js';
 import { CancellationError } from '../../../../../../base/common/errors.js';
 import { Event } from '../../../../../../base/common/event.js';
 import { appendEscapedMarkdownInlineCode, escapeMarkdownSyntaxTokens, MarkdownString, type IMarkdownString } from '../../../../../../base/common/htmlContent.js';
+import { Lazy } from '../../../../../../base/common/lazy.js';
 import { Disposable, DisposableMap, DisposableStore, IDisposable, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { ResourceMap } from '../../../../../../base/common/map.js';
 import { getMediaMime } from '../../../../../../base/common/mime.js';
@@ -45,30 +46,17 @@ import { RichExecuteStrategy } from '../executeStrategy/richExecuteStrategy.js';
 import { getOutput } from '../outputHelpers.js';
 import { LargeOutputFileWriter } from '../largeOutputFileWriter.js';
 import { buildCommandDisplayText, extractCdPrefix, isFish, isPowerShell, isWindowsPowerShell, isZsh, normalizeTerminalCommandForDisplay } from '../runInTerminalHelpers.js';
-import type { ICommandLinePresenter } from './commandLinePresenter/commandLinePresenter.js';
-import { NodeCommandLinePresenter } from './commandLinePresenter/nodeCommandLinePresenter.js';
-import { PythonCommandLinePresenter } from './commandLinePresenter/pythonCommandLinePresenter.js';
-import { RubyCommandLinePresenter } from './commandLinePresenter/rubyCommandLinePresenter.js';
-import { SandboxedCommandLinePresenter } from './commandLinePresenter/sandboxedCommandLinePresenter.js';
 import { RunInTerminalToolTelemetry } from '../runInTerminalToolTelemetry.js';
 import { ShellIntegrationQuality, ToolTerminalCreator, type IToolTerminal } from '../toolTerminalCreator.js';
-import { TreeSitterCommandParser, TreeSitterCommandParserLanguage } from '../treeSitterCommandParser.js';
-import { type ICommandLineAnalyzer, type ICommandLineAnalyzerOptions } from './commandLineAnalyzer/commandLineAnalyzer.js';
-import { CommandLineAutoApproveAnalyzer } from './commandLineAnalyzer/commandLineAutoApproveAnalyzer.js';
-import { CommandLineFileWriteAnalyzer } from './commandLineAnalyzer/commandLineFileWriteAnalyzer.js';
-import { CommandLineSandboxAnalyzer } from './commandLineAnalyzer/commandLineSandboxAnalyzer.js';
+import { TreeSitterCommandParserLanguage } from '../treeSitterCommandParser.js';
+import type { ICommandLineAnalyzerOptions } from './commandLineAnalyzer/commandLineAnalyzer.js';
+import type { TerminalCommandPreparation } from './terminalCommandPreparation.js';
 import { OutputMonitor } from './monitoring/outputMonitor.js';
 import { IPollingResult, OutputMonitorState } from './monitoring/types.js';
 import { ChatQuestionCarouselData } from '../../../../chat/common/model/chatProgressTypes/chatQuestionCarouselData.js';
 import { chatSessionResourceToId, LocalChatSessionUri } from '../../../../chat/common/model/chatUri.js';
 import { TerminalToolId } from './toolIds.js';
 import { URI } from '../../../../../../base/common/uri.js';
-import type { ICommandLineRewriter } from './commandLineRewriter/commandLineRewriter.js';
-import { CommandLineCdPrefixRewriter } from './commandLineRewriter/commandLineCdPrefixRewriter.js';
-import { CommandLinePreventHistoryRewriter } from './commandLineRewriter/commandLinePreventHistoryRewriter.js';
-import { CommandLinePwshChainOperatorRewriter } from './commandLineRewriter/commandLinePwshChainOperatorRewriter.js';
-import { CommandLineBackgroundDetachRewriter } from './commandLineRewriter/commandLineBackgroundDetachRewriter.js';
-import { CommandLineSandboxRewriter } from './commandLineRewriter/commandLineSandboxRewriter.js';
 import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import { IHistoryService } from '../../../../../services/history/common/history.js';
 import { ILifecycleService } from '../../../../../services/lifecycle/common/lifecycle.js';
@@ -86,7 +74,6 @@ import { isSessionAutoApproveLevel, isTerminalAutoApproveAllowed, isToolEligible
 import type { IJSONSchemaMap } from '../../../../../../base/common/jsonSchema.js';
 import { ChatElicitationRequestPart } from '../../../../chat/common/model/chatProgressTypes/chatElicitationRequestPart.js';
 import { getSandboxPrecheckInputsForToolInvocation } from '../../../../chat/browser/tools/toolHelpers.js';
-import { compact } from './consoleCompactor/consoleCompactor.js';
 import { IChatSessionsService } from '../../../../chat/common/chatSessionsService.js';
 
 // #region Tool data
@@ -668,15 +655,18 @@ export function buildCompletionNotificationCommand(command: string): string {
 export class RunInTerminalTool extends Disposable implements IToolImpl {
 
 	private readonly _terminalToolCreator: ToolTerminalCreator;
-	private readonly _treeSitterCommandParser: TreeSitterCommandParser;
 	private readonly _telemetry: RunInTerminalToolTelemetry;
 	private readonly _commandArtifactCollector: TerminalCommandArtifactCollector;
 	protected readonly _profileFetcher: TerminalProfileFetcher;
 	private readonly _largeOutputFileWriter: LargeOutputFileWriter;
 
-	private readonly _commandLineRewriters: ICommandLineRewriter[];
-	private readonly _commandLineAnalyzers: ICommandLineAnalyzer[];
-	private readonly _commandLinePresenters: ICommandLinePresenter[];
+	private readonly _commandPreparation = new Lazy<Promise<TerminalCommandPreparation>>(async () => {
+		const { TerminalCommandPreparation } = await import('./terminalCommandPreparation.js');
+		if (this._store.isDisposed) {
+			throw new CancellationError();
+		}
+		return this._register(this._instantiationService.createInstance(TerminalCommandPreparation, this._enableCommandLineSandboxRewriting, this._telemetry));
+	});
 	private readonly _outputAnalyzers: IOutputAnalyzer[];
 	private readonly _archivedSessionListener = this._register(new MutableDisposable());
 
@@ -841,8 +831,7 @@ export class RunInTerminalTool extends Disposable implements IToolImpl {
 
 	/**
 	 * Controls whether this tool wires up sandbox-specific command-line
-	 * behavior, including both the {@link CommandLineSandboxRewriter} and the
-	 * {@link CommandLineSandboxAnalyzer}. This is separate from
+	 * rewriting and analysis. This is separate from
 	 * ITerminalSandboxService.isEnabled(), which reports the current terminal
 	 * sandboxing enablement for the running window.
 	 */
@@ -878,39 +867,11 @@ export class RunInTerminalTool extends Disposable implements IToolImpl {
 		this._osBackend = this._remoteAgentService.getEnvironment().then(remoteEnv => remoteEnv?.os ?? OS);
 
 		this._terminalToolCreator = this._instantiationService.createInstance(ToolTerminalCreator);
-		this._treeSitterCommandParser = this._register(this._instantiationService.createInstance(TreeSitterCommandParser));
 		this._telemetry = this._instantiationService.createInstance(RunInTerminalToolTelemetry);
 		this._commandArtifactCollector = this._instantiationService.createInstance(TerminalCommandArtifactCollector);
 		this._profileFetcher = this._instantiationService.createInstance(TerminalProfileFetcher);
 		this._largeOutputFileWriter = this._register(this._instantiationService.createInstance(LargeOutputFileWriter));
 
-		this._commandLineRewriters = [
-			this._register(this._instantiationService.createInstance(CommandLineCdPrefixRewriter)),
-			this._register(this._instantiationService.createInstance(CommandLinePwshChainOperatorRewriter, this._treeSitterCommandParser)),
-		];
-		if (this._enableCommandLineSandboxRewriting) {
-			this._commandLineRewriters.push(this._register(this._instantiationService.createInstance(CommandLineSandboxRewriter, this._treeSitterCommandParser)));
-		}
-		// BackgroundDetachRewriter must come after SandboxRewriter so that nohup/Start-Process
-		// wraps the entire sandbox runtime, keeping both the sandbox and the child process alive
-		// through VS Code shutdown.
-		this._commandLineRewriters.push(this._register(this._instantiationService.createInstance(CommandLineBackgroundDetachRewriter)));
-		// PreventHistoryRewriter must be last so the leading space is applied to the final
-		// command, including any sandbox wrapping.
-		this._commandLineRewriters.push(this._register(this._instantiationService.createInstance(CommandLinePreventHistoryRewriter)));
-		this._commandLineAnalyzers = [
-			this._register(this._instantiationService.createInstance(CommandLineFileWriteAnalyzer, this._treeSitterCommandParser, (message, args) => this._logService.info(`RunInTerminalTool#CommandLineFileWriteAnalyzer: ${message}`, args))),
-			this._register(this._instantiationService.createInstance(CommandLineAutoApproveAnalyzer, this._treeSitterCommandParser, this._telemetry, (message, args) => this._logService.info(`RunInTerminalTool#CommandLineAutoApproveAnalyzer: ${message}`, args))),
-		];
-		if (this._enableCommandLineSandboxRewriting) {
-			this._commandLineAnalyzers.push(this._register(this._instantiationService.createInstance(CommandLineSandboxAnalyzer)));
-		}
-		this._commandLinePresenters = [
-			this._instantiationService.createInstance(SandboxedCommandLinePresenter),
-			new NodeCommandLinePresenter(),
-			new PythonCommandLinePresenter(),
-			new RubyCommandLinePresenter(),
-		];
 		this._outputAnalyzers = [
 			this._register(this._instantiationService.createInstance(SandboxOutputAnalyzer)),
 		];
@@ -1155,9 +1116,10 @@ export class RunInTerminalTool extends Disposable implements IToolImpl {
 		// In Autopilot/Bypass Approvals modes, do not interact with terminal auto-approve rules.
 		// Commands should flow through directly based on the chat permission level.
 		const isSessionAutoApproved = chatSessionResource && isSessionAutoApproveLevel(chatSessionResource, this._configurationService, this._chatWidgetService, this._chatService);
+		const commandPreparation = await this._commandPreparation.value;
 		const commandLineAnalyzers = isSessionAutoApproved
-			? this._commandLineAnalyzers.filter(e => !(e instanceof CommandLineAutoApproveAnalyzer))
-			: this._commandLineAnalyzers;
+			? commandPreparation.analyzers.filter(analyzer => analyzer !== commandPreparation.autoApproveAnalyzer)
+			: commandPreparation.analyzers;
 		const commandLineAnalyzerResults = await Promise.all(commandLineAnalyzers.map(e => e.analyze(commandLineAnalyzerOptions)));
 
 		const disclaimersRaw = commandLineAnalyzerResults.map(e => e.disclaimers).filter(e => !!e).flatMap(e => e);
@@ -1241,7 +1203,7 @@ export class RunInTerminalTool extends Disposable implements IToolImpl {
 		// Use the command after cd prefix extraction if available, since that's what's displayed in the editor
 		const commandForPresenter = extractedCd?.command ?? commandToDisplay;
 		let presenterInput = commandForPresenter;
-		for (const presenter of this._commandLinePresenters) {
+		for (const presenter of commandPreparation.presenters) {
 			const presenterResult = await presenter.present({ commandLine: { original: args.command, forDisplay: presenterInput }, shell, os });
 			if (presenterResult) {
 				toolSpecificData.presentationOverrides = {
@@ -1376,7 +1338,8 @@ export class RunInTerminalTool extends Disposable implements IToolImpl {
 		let requestAllowNetworkReason = options.requestAllowNetwork ? options.requestAllowNetworkReason : undefined;
 		let blockedDomains: string[] | undefined;
 
-		for (const rewriter of this._commandLineRewriters) {
+		const { rewriters } = await this._commandPreparation.value;
+		for (const rewriter of rewriters) {
 			const rewriteResult = await rewriter.rewrite({
 				commandLine: rewrittenCommand,
 				cwd: options.cwd,
@@ -2514,6 +2477,7 @@ export class RunInTerminalTool extends Disposable implements IToolImpl {
 		let outputForResult = terminalResult;
 		if (this._configurationService.getValue<boolean>(TerminalChatAgentToolsSettingId.OutputCompaction) === true) {
 			try {
+				const { compact } = await import('./consoleCompactor/consoleCompactor.js');
 				const commandForCompaction = toolSpecificData.commandLine.forDisplay ?? command;
 				const report = compact(commandForCompaction, terminalResult);
 				this._telemetry.logCompaction(report);

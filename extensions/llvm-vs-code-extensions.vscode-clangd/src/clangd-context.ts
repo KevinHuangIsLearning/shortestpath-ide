@@ -80,9 +80,18 @@ export class ClangdContext implements vscode.Disposable {
   private static async createClient(clangdPath: string,
                                     outputChannel: vscode.OutputChannel):
       Promise<ClangdLanguageClient> {
-    const useScriptAsExecutable =
-        await config.get<boolean>('useScriptAsExecutable');
-    let clangdArguments = await config.get<string[]>('arguments');
+    // clangd may report the real path even when Setup opened a temporary
+    // file through a symlink (for example, /var on macOS).
+    const tempDirectory = tmpdir();
+    const [useScriptAsExecutable, clangdArguments, traceFile, fallbackFlags,
+           restartAfterCrash, realTempDirectory] = await Promise.all([
+      config.get<boolean>('useScriptAsExecutable'),
+      config.getArguments(),
+      config.get<string>('trace'),
+      config.get<string[]>('fallbackFlags'),
+      config.get<boolean>('restartAfterCrash'),
+      realpath(tempDirectory).catch(() => tempDirectory)
+    ]);
     if (useScriptAsExecutable) {
       let quote = (str: string) => { return `"${str}"`; };
       clangdPath = quote(clangdPath)
@@ -98,17 +107,12 @@ export class ClangdContext implements vscode.Disposable {
         shell: useScriptAsExecutable
       }
     };
-    const traceFile = await config.get<string>('trace');
     if (!!traceFile) {
       const trace = {CLANGD_TRACE: traceFile};
       clangd.options = {...clangd.options, env: {...process.env, ...trace}};
     }
     const serverOptions: vscodelc.ServerOptions = clangd;
 
-    // clangd may report the real path even when Setup opened a temporary
-    // file through a symlink (for example, /var on macOS).
-    const tempDirectory = tmpdir();
-    const realTempDirectory = await realpath(tempDirectory).catch(() => tempDirectory);
     const isSetupPreview = (uri: vscode.Uri) =>
         uri.scheme === 'file' &&
         [tempDirectory, realTempDirectory].some(directory => {
@@ -138,7 +142,7 @@ export class ClangdContext implements vscode.Disposable {
       documentSelector: clangdDocumentSelector,
       initializationOptions: {
         clangdFileStatus: true,
-        fallbackFlags: await config.get<string[]>('fallbackFlags')
+        fallbackFlags
       },
       outputChannel: outputChannel,
       // Do not switch to output window when clangd returns output.
@@ -258,7 +262,7 @@ export class ClangdContext implements vscode.Disposable {
                                             serverOptions, clientOptions);
     client.clientOptions.errorHandler = client.createDefaultErrorHandler(
         // max restart count
-        await config.get<boolean>('restartAfterCrash') ? /*default*/ 4 : 0);
+        restartAfterCrash ? /*default*/ 4 : 0);
     client.registerFeature(new EnableEditsNearCursorFeature);
 
     return client;

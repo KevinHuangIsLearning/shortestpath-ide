@@ -48,7 +48,7 @@ function createHost(folder?: string) {
 					probes.push(compiler); return [`-std=${standard}`, '-isystem', `${compiler}/include`];
 				} };
 			}
-			if (id === './simpleSettings') { return { findCppStandard: (flags: string) => /-std=(c\+\+\d+)/.exec(flags)?.[1] ?? 'c++20' }; }
+			if (id === './settingsPreferences') { return { findCppStandard: (flags: string) => /-std=(c\+\+\d+)/.exec(flags)?.[1] ?? 'c++20' }; }
 			if (id.startsWith('./')) { return {}; }
 			return require(id);
 		}

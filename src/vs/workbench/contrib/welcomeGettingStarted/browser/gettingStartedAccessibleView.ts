@@ -6,12 +6,12 @@ import { AccessibleViewType, AccessibleContentProvider, ExtensionContentProvider
 import { IAccessibleViewImplementation } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { GettingStartedPage, inWelcomeContext } from './gettingStarted.js';
+import type { GettingStartedPage } from './gettingStarted.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IResolvedWalkthrough, IResolvedWalkthroughStep, IWalkthroughsService } from './gettingStartedService.js';
 import { AccessibilityVerbositySettingId } from '../../accessibility/browser/accessibilityConfiguration.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
-import { GettingStartedInput } from './gettingStartedInput.js';
+import { GettingStartedInput, inWelcomeContext, isGettingStartedPage } from './gettingStartedInput.js';
 import { localize } from '../../../../nls.js';
 import { Action, IAction } from '../../../../base/common/actions.js';
 import { ILink } from '../../../../base/common/linkedText.js';
@@ -31,7 +31,7 @@ export class GettingStartedAccessibleView implements IAccessibleViewImplementati
 	getProvider = (accessor: ServicesAccessor): AccessibleContentProvider | ExtensionContentProvider | undefined => {
 		const editorService = accessor.get(IEditorService);
 		const editorPane = editorService.activeEditorPane;
-		if (!(editorPane instanceof GettingStartedPage)) {
+		if (!isGettingStartedPage(editorPane)) {
 			return;
 		}
 		const gettingStartedInput = editorPane.input;

@@ -14,22 +14,14 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 export class TaskService extends AbstractTaskService {
 	private static readonly ProcessTaskSystemSupportMessage = nls.localize('taskService.processTaskSystem', 'Process task system is not support in the web.');
 
-	protected _getTaskSystem(): ITaskSystem {
+	protected override async _getTaskSystem(): Promise<ITaskSystem> {
 		if (this._taskSystem) {
 			return this._taskSystem;
 		}
 		if (this.executionEngine !== ExecutionEngine.Terminal) {
 			throw new Error(TaskService.ProcessTaskSystemSupportMessage);
 		}
-		this._taskSystem = this._createTerminalTaskSystem();
-		this._taskSystemListeners =
-			[
-				this._taskSystem.onDidStateChange((event) => {
-					this._taskRunningState.set(this._taskSystem!.isActiveSync());
-					this._onDidStateChange.fire(event);
-				}),
-			];
-		return this._taskSystem;
+		return super._getTaskSystem();
 	}
 
 	protected _computeLegacyConfiguration(workspaceFolder: IWorkspaceFolder): Promise<IWorkspaceFolderConfigurationResult> {

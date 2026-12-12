@@ -4,7 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 import fs from 'fs';
 import path from 'path';
-import AdmZip from 'adm-zip';
 import crypto from 'crypto';
 
 export type ImportPair = { name: string; input?: string; output?: string };
@@ -68,7 +67,8 @@ export function scanTestcases(
  * Validate before writing; never follow archive links or overwrite a folder.
  * Report only newly extracted directories so cancelled imports can roll them back without deleting cached data.
  */
-export function extractTestcaseZip(zipPath: string, destination: string, onCreated?: (directory: string) => void): string {
+export async function extractTestcaseZip(zipPath: string, destination: string, onCreated?: (directory: string) => void): Promise<string> {
+	const { default: AdmZip } = await import('adm-zip');
 	const maxBytes = 128 * 1024 * 1024;
 	if (fs.statSync(zipPath).size > maxBytes) {
 		throw new Error('ZIP exceeds 128 MiB');

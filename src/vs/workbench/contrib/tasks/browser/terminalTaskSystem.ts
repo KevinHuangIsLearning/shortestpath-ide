@@ -114,6 +114,7 @@ class VariableResolver {
 
 
 export class TerminalTaskSystem extends Disposable implements ITaskSystem {
+	readonly isTerminal = true;
 
 	public static TelemetryEventName: string = 'taskService';
 

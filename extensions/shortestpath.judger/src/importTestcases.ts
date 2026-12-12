@@ -168,7 +168,7 @@ async function importTestcasesNow(
 			}
 			extractionParent = path.dirname(directory);
 			firstCreatedParent = fs.mkdirSync(extractionParent, { recursive: true });
-			const extractedDirectory = extractTestcaseZip(filePath, directory, created => { newExtraction = created; });
+			const extractedDirectory = await extractTestcaseZip(filePath, directory, created => { newExtraction = created; });
 			pairs = scanTestcases(extractedDirectory, extensions);
 		}
 		if (!pairs.length) {

@@ -30,15 +30,14 @@ import { AICustomizationManagementSection } from '../common/aiCustomizationWorks
 import { ICustomizationHarnessService } from '../common/customizationHarnessService.js';
 import { IAICustomizationItemSource, IAICustomizationListItem } from './aiCustomization/aiCustomizationItemSource.js';
 import { IAICustomizationItemsModel } from './aiCustomization/aiCustomizationItemsModel.js';
-import { CHAT_PET_OPEN_ACHIEVEMENTS_COMMAND_ID, chatPetAchievements, ChatPetAchievementIds, isUserAuthoredChatPetCustomization } from './chatPetAchievements.js';
-import { ChatPetAchievementsContextKeys, ChatPetAchievementsEditor } from './chatPetAchievementsEditor.js';
+import { CHAT_PET_OPEN_ACHIEVEMENTS_COMMAND_ID, chatPetAchievements, ChatPetAchievementIds, ChatPetAchievementsContextKeys, isUserAuthoredChatPetCustomization } from './chatPetAchievements.js';
 import { ChatPetAchievementsEditorInput } from './chatPetAchievementsEditorInput.js';
 import { ChatPetContextKeys, IChatPetService } from './chatPetService.js';
 
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		ChatPetAchievementsEditor,
-		ChatPetAchievementsEditor.ID,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./chatPetAchievementsEditor.js')).ChatPetAchievementsEditor,
+		ChatPetAchievementsEditorInput.EditorID,
 		localize('chatPet.achievements.editor', "Achievements Editor"),
 	),
 	[new SyncDescriptor(ChatPetAchievementsEditorInput)],

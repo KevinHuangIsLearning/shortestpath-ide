@@ -10,16 +10,14 @@ import * as vscode from 'vscode';
 import { compilerFallbackFlags, runToolchainCommand, runToolchainSelfTest, stripLegacyFloat128Flags } from './toolchainSelfTest';
 import { withCompilerRuntime } from './compilerRuntime';
 import { registerCppFormatting } from './cppFormatting';
-import { findCppStandard, initializeCppSnippets, registerSimpleSettings } from './simpleSettings';
+import { findCppStandard, initializeCppSnippets } from './settingsPreferences';
 import { withPlatformSettings } from './platformSettings';
-import { registerCphSettings } from './cphSettings';
-import { registerBrowserScriptTester } from './browserScriptTester';
 import { registerGettingStarted } from './gettingStarted';
 import { registerHomepage } from './homepage';
-import { registerToolchainDiagnostics } from './toolchainDiagnostics';
 import { localize, localizeFormat } from './localization';
 import { rebaseGeneratedClangdConfig, rebaseManagedQueryDriver, rebaseManagedToolchainPath } from './portableToolchain';
-import { installPortableAssets, portableToolchain, type PortableAsset } from './portableToolchainInstaller';
+import * as portableToolchain from './portableToolchainSupport';
+import type { PortableAsset } from './portableToolchainInstaller';
 
 type PlatformPreset = {
 	pages?: PresetPage[];
@@ -104,6 +102,16 @@ function clangdArgumentsForCompiler(compiler: string): string[] {
 	return ['--background-index', '--header-insertion=never', `--query-driver=${compiler}`];
 }
 
+function usesGeneratedClangdArguments(args: string[] | undefined, compiler?: string): boolean {
+	if (args === undefined) { return true; }
+	const signature = JSON.stringify(args);
+	return signature === JSON.stringify(['--background-index', '--header-insertion=never'])
+		|| (compiler !== undefined && (
+			signature === JSON.stringify(clangdArgumentsForCompiler(compiler))
+			|| signature === JSON.stringify(['--background-index', `--query-driver=${compiler}`])
+		));
+}
+
 /** Store defaults in IDE user data; clangd applies project config after fallback flags. */
 async function ensureGlobalClangdConfiguration(context: vscode.ExtensionContext): Promise<void> {
 	const configuration = vscode.workspace.getConfiguration(undefined, null);
@@ -115,19 +123,25 @@ async function ensureGlobalClangdConfiguration(context: vscode.ExtensionContext)
 	if (!compiler) { return; }
 	const standard = findCppStandard(globalValue<string>('judger.language.cpp.Args') ?? '');
 	const signature = JSON.stringify([compiler, standard]);
-	if (context.globalState.get<string>('shortestpath.clangdDefaults.v3') === signature && globalValue<string[]>('clangd.fallbackFlags')?.length) { return; }
+	const previousSignature = context.globalState.get<string>('shortestpath.clangdDefaults.v3');
+	if (previousSignature === signature && globalValue<string[]>('clangd.fallbackFlags')?.length) { return; }
 	const flags = await compilerFallbackFlags(compiler, runToolchainCommand, standard);
 	// The compiler may have changed while probing its headers.
 	if (compiler !== globalValue<string>('judger.language.cpp.Command') || standard !== findCppStandard(globalValue<string>('judger.language.cpp.Args') ?? '')) { return; }
-	const argumentsValue = globalValue<string[]>('clangd.arguments') ?? [];
-	const args = argumentsValue.filter(argument => !argument.startsWith('--query-driver='));
-	for (const argument of clangdArgumentsForCompiler(compiler)) {
-		const option = argument.split('=')[0];
-		if (!args.some(existing => existing.split('=')[0] === option)) { args.push(argument); }
+	const settings: Record<string, string[]> = {};
+	if (JSON.stringify(flags) !== JSON.stringify(globalValue<string[]>('clangd.fallbackFlags'))) {
+		settings['clangd.fallbackFlags'] = flags;
 	}
-	await updateGlobalSettings({ 'clangd.fallbackFlags': flags, 'clangd.arguments': args });
+	const configuredArgs = configuration.inspect<string[]>('clangd.arguments')?.globalValue;
+	const previousCompiler: string | undefined = previousSignature ? JSON.parse(previousSignature)[0] : undefined;
+	const args = clangdArgumentsForCompiler(compiler);
+	if ((usesGeneratedClangdArguments(configuredArgs, compiler) || usesGeneratedClangdArguments(configuredArgs, previousCompiler))
+		&& JSON.stringify(args) !== JSON.stringify(configuredArgs)) {
+		settings['clangd.arguments'] = args;
+	}
+	await updateGlobalSettings(settings);
 	await context.globalState.update('shortestpath.clangdDefaults.v3', signature);
-	if (vscode.extensions.getExtension('llvm-vs-code-extensions.vscode-clangd')?.isActive) {
+	if (Object.keys(settings).length && vscode.extensions.getExtension('llvm-vs-code-extensions.vscode-clangd')?.isActive) {
 		await vscode.commands.executeCommand('clangd.restart');
 	}
 }
@@ -157,7 +171,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		return clangdUpdate;
 	};
 	const updateExtensionMarketplaceVisibility = () => vscode.commands.executeCommand('setContext', 'shortestpath.extensionMarketplaceEnabled', vscode.workspace.getConfiguration('shortestpath').get<boolean>('useExtensionMarketplace') === true);
-	await updateExtensionMarketplaceVisibility();
+	const marketplaceVisibility = updateExtensionMarketplaceVisibility();
+	void marketplaceVisibility.then(undefined, () => { /* observed at the end of activation */ });
+	const cppSnippets = initializeCppSnippets(vscode, context).catch(error => {
+		console.error('Failed to initialize bundled C++ snippets', error);
+	});
 	context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
 		if (event.affectsConfiguration('judger.language.cpp.Command')) { configureCompilerRuntime(context); }
 		if (event.affectsConfiguration('judger.language.cpp.Command') || event.affectsConfiguration('judger.language.cpp.Args')) { void updateClangdDefaults(); }
@@ -165,17 +183,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			void updateExtensionMarketplaceVisibility();
 		}
 	}));
-	registerSimpleSettings(context);
-	try {
-		await initializeCppSnippets(context);
-	} catch (error) {
-		console.error('Failed to initialize bundled C++ snippets', error);
-	}
+	context.subscriptions.push(
+		vscode.commands.registerCommand('shortestpath.openSettings', async () => (await import('./simpleSettings')).openSimpleSettings(context)),
+		vscode.commands.registerCommand('shortestpath.configureCppSnippets', async () => (await import('./simpleSettings')).openCppSnippets(context)),
+		vscode.commands.registerCommand('shortestpath.configureAutoFormat', async () => (await import('./simpleSettings')).openAutoFormatSettings(context)),
+	);
 	registerCppFormatting(context);
-	registerBrowserScriptTester(context);
-	registerCphSettings(context);
+	context.subscriptions.push(
+		vscode.commands.registerCommand('shortestpath.openCustomSubmitScripts', async () => (await import('./browserScriptTester')).openPage()),
+		vscode.commands.registerCommand('shortestpath.configureCph', async () => (await import('./cphSettings')).openCphSettings()),
+		vscode.commands.registerCommand('shortestpath.configureOjMappings', async () => (await import('./cphMappings')).openOjMappings()),
+		vscode.commands.registerCommand('shortestpath.configureVjudgeMappings', async () => (await import('./cphMappings')).openVjudgeMappings()),
+	);
 	registerGettingStarted(context);
-	registerToolchainDiagnostics(context);
+	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.openToolchainDiagnostics', async () => (await import('./toolchainDiagnostics')).openToolchainDiagnostics(context)));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.setupEnvironment', () => runSetup(context)));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.redetectToolchain', () => runSetup(context)));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.installToolchainStage', (options?: SetupEnvironmentOptions) => installToolchainStage(context, options)));
@@ -199,6 +220,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		await context.globalState.update(CLANGD_FLOAT128_MIGRATION, true);
 	}
 	configureCompilerRuntime(context);
+	const pendingSetup = vscode.workspace.getConfiguration('shortestpath.setup').get<unknown>('pending');
+	// An existing configuration can probe compiler headers while independent
+	// migrations run. A pending setup must select its compiler first.
+	const initialClangdUpdate = isFirstRunSelection(pendingSetup) ? undefined : updateClangdDefaults();
 	await removeLegacyWindowsCompilerLocale(context);
 	if (!context.globalState.get<boolean>(FILE_EXCLUDES_MIGRATION)) {
 		await ensureShortestPathFileExcludes();
@@ -233,7 +258,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		if (event.affectsConfiguration('shortestpath.setup.pending')) { void applyPending(); }
 	}));
 	await applyPending();
-	await updateClangdDefaults();
+	await Promise.all([initialClangdUpdate ?? updateClangdDefaults(), marketplaceVisibility, cppSnippets]);
 }
 
 async function removeLegacyWindowsCompilerLocale(context: vscode.ExtensionContext): Promise<void> {
@@ -298,9 +323,11 @@ async function runSetup(context: vscode.ExtensionContext): Promise<boolean> {
 }
 
 async function configure(context: vscode.ExtensionContext, firstRunSelection?: FirstRunSelection): Promise<boolean> {
-	const preset = loadPreset(context);
-	let compiler = await findPreferredCompiler(preset.compilerCandidates);
-	let clangd = await findFirstExecutable(preset.clangdCandidates);
+	const preset = await loadPreset(context);
+	let [compiler, clangd] = await Promise.all([
+		findPreferredCompiler(preset.compilerCandidates),
+		findFirstExecutable(preset.clangdCandidates),
+	]);
 	let installerStarted = false;
 	const configuration = vscode.workspace.getConfiguration(undefined, null);
 	const preservedCompilerFlags = firstRunSelection?.mode === 'repair'
@@ -319,9 +346,11 @@ async function configure(context: vscode.ExtensionContext, firstRunSelection?: F
 	}
 
 	if (installerStarted) {
-		const installedPreset = loadPreset(context);
-		compiler = await findPreferredCompiler(installedPreset.compilerCandidates);
-		clangd = await findFirstExecutable(installedPreset.clangdCandidates);
+		const installedPreset = await loadPreset(context);
+		[compiler, clangd] = await Promise.all([
+			findPreferredCompiler(installedPreset.compilerCandidates),
+			findFirstExecutable(installedPreset.clangdCandidates),
+		]);
 	}
 	if (compiler && await isAppleClang(compiler)) {
 		await vscode.window.showWarningMessage(
@@ -365,7 +394,9 @@ async function configure(context: vscode.ExtensionContext, firstRunSelection?: F
 			}
 		}
 		settings['clangd.fallbackFlags'] = await compilerFallbackFlags(compiler, runToolchainCommand, findCppStandard(String(settings['judger.language.cpp.Args'] ?? preservedCompilerFlags ?? '')));
-		settings['clangd.arguments'] = clangdArgumentsForCompiler(compiler);
+		if (usesGeneratedClangdArguments(configuration.inspect<string[]>('clangd.arguments')?.globalValue, configuration.inspect<string>('judger.language.cpp.Command')?.globalValue)) {
+			settings['clangd.arguments'] = clangdArgumentsForCompiler(compiler);
+		}
 	}
 	if (clangd) {
 		settings['clangd.path'] = clangd;
@@ -399,14 +430,18 @@ async function configure(context: vscode.ExtensionContext, firstRunSelection?: F
 	return compilerReady && clangdReady;
 }
 
-function configureCompilerRuntime(context: vscode.ExtensionContext, compiler = vscode.workspace.getConfiguration('judger.language.cpp', null).get<string>('Command')): void {
-	if (process.platform !== 'win32' || !compiler || !path.win32.isAbsolute(compiler)) { return; }
+function configureCompilerRuntime(context: vscode.ExtensionContext, compiler?: string): void {
+	if (process.platform !== 'win32') { return; }
+	compiler ??= vscode.workspace.getConfiguration('judger.language.cpp', null).get<string>('Command');
+	if (!compiler || !path.win32.isAbsolute(compiler)) { return; }
 	const environment = withCompilerRuntime(process.env, compiler);
 	// All bundled Node extensions share this process. Their compiler and runner
 	// children inherit the same DLL search path, including Judger and Compile Run.
-	for (const key of Object.keys(process.env).filter(key => key.toLowerCase() === 'path')) { delete process.env[key]; }
-	for (const [key, value] of Object.entries(environment)) {
-		if (key.toLowerCase() === 'path') { process.env[key] = value; }
+	const pathKeys = Object.keys(process.env).filter(key => key.toLowerCase() === 'path');
+	const pathKey = pathKeys[0] ?? 'PATH';
+	if (pathKeys.length !== 1 || process.env[pathKey] !== environment[pathKey]) {
+		for (const key of pathKeys) { delete process.env[key]; }
+		process.env[pathKey] = environment[pathKey];
 	}
 	context.environmentVariableCollection.prepend('PATH', `${path.win32.dirname(compiler)};`);
 }
@@ -416,27 +451,29 @@ async function rebasePortableToolchain(context: vscode.ExtensionContext): Promis
 		return;
 	}
 
-	const preset = loadPreset(context);
+	const toolchainRoot = getToolchainRoot(context);
+	const preset = await loadPreset(context, toolchainRoot);
 	const installedCompiler = preset.compilerCandidates[0];
 	const clangd = preset.clangdCandidates[0];
-	const compilerExists = fs.existsSync(installedCompiler);
-	const compiler = compilerExists ? getSafePortableCompilerPath(context, installedCompiler) : installedCompiler;
-	const clangdExists = fs.existsSync(clangd);
+	const exists = (file: string) => fs.promises.stat(file).then(() => true, () => false);
+	const [compilerExists, clangdExists] = await Promise.all([exists(installedCompiler), exists(clangd)]);
+	const compiler = compilerExists ? portableToolchain.getSafeCompilerPath(installedCompiler, toolchainRoot) : installedCompiler;
 	const configuration = vscode.workspace.getConfiguration(undefined, null);
 	const settings: Record<string, unknown> = {};
 
 	if (compilerExists) {
+		const fallbackFlagsByStandard = new Map<string, string[]>();
 		const globalSettings = rebasedToolchainSettings(configuration, 'globalValue', compiler, clangd);
-		await rebaseFallbackFlags(configuration, 'globalValue', globalSettings, compiler, clangd);
+		await rebaseFallbackFlags(configuration, 'globalValue', globalSettings, compiler, clangd, fallbackFlagsByStandard);
 		Object.assign(settings, globalSettings);
 		const workspaceSettings = rebasedToolchainSettings(configuration, 'workspaceValue', compiler, clangd);
-		await rebaseFallbackFlags(configuration, 'workspaceValue', workspaceSettings, compiler, clangd);
+		await rebaseFallbackFlags(configuration, 'workspaceValue', workspaceSettings, compiler, clangd, fallbackFlagsByStandard);
 		await updateScopedSettings(configuration, workspaceSettings, vscode.ConfigurationTarget.Workspace);
 		for (const folder of vscode.workspace.workspaceFolders ?? []) {
 			if (folder.uri.scheme !== 'file') { continue; }
 			const folderConfiguration = vscode.workspace.getConfiguration(undefined, folder.uri);
 			const folderSettings = rebasedToolchainSettings(folderConfiguration, 'workspaceFolderValue', compiler, clangd);
-			await rebaseFallbackFlags(folderConfiguration, 'workspaceFolderValue', folderSettings, compiler, clangd);
+			await rebaseFallbackFlags(folderConfiguration, 'workspaceFolderValue', folderSettings, compiler, clangd, fallbackFlagsByStandard);
 			await updateScopedSettings(folderConfiguration, folderSettings, vscode.ConfigurationTarget.WorkspaceFolder);
 		}
 	}
@@ -459,13 +496,19 @@ async function rebasePortableToolchain(context: vscode.ExtensionContext): Promis
 			continue;
 		}
 		const configPath = path.join(workspaceFolder.uri.fsPath, '.clangd');
-		if (!fs.existsSync(configPath)) {
-			continue;
+		let content: string;
+		try {
+			content = await fs.promises.readFile(configPath, 'utf8');
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === 'ENOENT' || code === 'ENOTDIR') {
+				continue;
+			}
+			throw error;
 		}
-		const content = fs.readFileSync(configPath, 'utf8');
 		const rebasedContent = rebaseGeneratedClangdConfig(content, compiler);
 		if (rebasedContent !== content) {
-			fs.writeFileSync(configPath, rebasedContent, 'utf8');
+			await fs.promises.writeFile(configPath, rebasedContent, 'utf8');
 		}
 	}
 }
@@ -494,7 +537,7 @@ function rebasedToolchainSettings(configuration: vscode.WorkspaceConfiguration, 
 	return settings;
 }
 
-async function rebaseFallbackFlags(configuration: vscode.WorkspaceConfiguration, valueKey: ConfigurationValueKey, settings: Record<string, string | string[]>, compiler: string, clangd: string): Promise<void> {
+async function rebaseFallbackFlags(configuration: vscode.WorkspaceConfiguration, valueKey: ConfigurationValueKey, settings: Record<string, string | string[]>, compiler: string, clangd: string, fallbackFlagsByStandard: Map<string, string[]>): Promise<void> {
 	if (!Object.keys(settings).length) { return; }
 	const selectedCompiler = valueKey === 'globalValue'
 		? configuration.inspect<string>('judger.language.cpp.Command')?.globalValue ?? configuration.inspect<string>('c-cpp-compile-run.cpp-compiler')?.globalValue
@@ -505,7 +548,13 @@ async function rebaseFallbackFlags(configuration: vscode.WorkspaceConfiguration,
 	try {
 		const flags = configuration.inspect<string>('judger.language.cpp.Args');
 		const compilerFlags = flags?.[valueKey] ?? (valueKey === 'globalValue' ? flags?.defaultValue : configuration.get<string>('judger.language.cpp.Args')) ?? '';
-		settings['clangd.fallbackFlags'] = await compilerFallbackFlags(compiler, runToolchainCommand, findCppStandard(compilerFlags));
+		const standard = findCppStandard(compilerFlags);
+		let fallbackFlags = fallbackFlagsByStandard.get(standard);
+		if (!fallbackFlags) {
+			fallbackFlags = await compilerFallbackFlags(compiler, runToolchainCommand, standard);
+			fallbackFlagsByStandard.set(standard, fallbackFlags);
+		}
+		settings['clangd.fallbackFlags'] = fallbackFlags;
 	} catch (error) {
 		void vscode.window.showWarningMessage(localizeFormat('无法更新代码提示配置：{0}', localize(error instanceof Error ? error.message : String(error))));
 	}
@@ -556,10 +605,9 @@ async function chooseHardlinkRecovery(context: vscode.ExtensionContext): Promise
 	return portableToolchain.getRelocatedRoot(path.join(context.globalStorageUri.fsPath, 'toolchains'));
 }
 
-function loadPreset(context: vscode.ExtensionContext): PlatformPreset {
+async function loadPreset(context: vscode.ExtensionContext, toolchainRoot = getToolchainRoot(context)): Promise<PlatformPreset> {
 	const name = getPlatformName() + '.json';
-	const preset = JSON.parse(fs.readFileSync(path.join(context.extensionPath, 'resources', name), 'utf8')) as PlatformPreset;
-	const toolchainRoot = getToolchainRoot(context);
+	const preset = JSON.parse(await fs.promises.readFile(path.join(context.extensionPath, 'resources', name), 'utf8')) as PlatformPreset;
 	return {
 		...preset,
 		compilerCandidates: preset.compilerCandidates.map(candidate => candidate.replaceAll('{{TOOLCHAIN_ROOT}}', toolchainRoot)),
@@ -609,9 +657,11 @@ async function prepareFirstRunStage(context: vscode.ExtensionContext, options: S
 		const brew = await findFirstExecutable(['/opt/homebrew/bin/brew', '/usr/local/bin/brew', 'brew']);
 		if (brew) { await runToolchainCommand(brew, ['--version'], report); detected = true; }
 	} else if (options.stage === 'toolchain') {
-		const preset = loadPreset(context);
-		const compiler = await findPreferredCompiler(preset.compilerCandidates);
-		const clangd = await findFirstExecutable(preset.clangdCandidates);
+		const preset = await loadPreset(context);
+		const [compiler, clangd] = await Promise.all([
+			findPreferredCompiler(preset.compilerCandidates),
+			findFirstExecutable(preset.clangdCandidates),
+		]);
 		if (compiler && clangd && !await isAppleClang(compiler)) {
 			await runToolchainCommand(compiler, ['--version'], report);
 			await runToolchainCommand(clangd, ['--version'], report);
@@ -649,7 +699,7 @@ async function selfTestEnvironment(options: SetupEnvironmentOptions = {}): Promi
 }
 
 async function installToolchainStage(context: vscode.ExtensionContext, options: SetupEnvironmentOptions = {}): Promise<ToolchainInstallResult> {
-	const preset = loadPreset(context);
+	const preset = await loadPreset(context);
 	const source = selectDownloadSource(preset, options.sourceId);
 	const stage = typeof options.stage === 'string' && options.stage ? options.stage : 'toolchain';
 	return runInstallerStage(
@@ -673,6 +723,7 @@ async function runInstallerStage(context: vscode.ExtensionContext, source: Downl
 	const installer = loadPlatformInstaller(context);
 	const assets = stage === 'toolchain' ? installer.getPortableAssets?.({ toolchainRoot, source, stage, locale: vscode.env.language }) : undefined;
 	if (assets?.length) {
+		const { installPortableAssets } = await import('./portableToolchainInstaller');
 		const options = { appRoot: vscode.env.appRoot, toolchainRoot, assets, reportProgress, onHardlinkError: process.platform === 'win32' ? () => chooseHardlinkRecovery(context) : undefined };
 		let result = await installPortableAssets(options);
 		while (result.relocateTo) {

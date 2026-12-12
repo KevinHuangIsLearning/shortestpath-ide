@@ -23,8 +23,14 @@ export class SessionLinkRelay {
 	private readonly peers = new Map<number, Peer>();
 	private readonly pending = new Map<number, PendingLink>();
 	private readonly paused = new Map<number, Set<number>>();
+	private readonly externalPeerListeners = new Set<(origin: string) => void>();
 
 	get nativeConnected(): boolean { return [...this.peers.values()].some(peer => peer.integrated); }
+
+	onExternalPeer(listener: (origin: string) => void): { dispose(): void } {
+		this.externalPeerListeners.add(listener);
+		return { dispose: () => this.externalPeerListeners.delete(listener) };
+	}
 
 	handle(id: number, origin: string, type: string, data: unknown, send: Peer['send']): boolean {
 		if (!type.startsWith('session.link.')) { return false; }
@@ -36,6 +42,9 @@ export class SessionLinkRelay {
 			if (integrated && [...this.peers.values()].some(peer => peer.integrated && peer.id !== id)) { send('session.link.error', { code: 'already_connected' }); return true; }
 			this.peers.set(id, { id, origin, integrated, userId: null, sessionRef: '', challenge: '', send });
 			send('session.link.ready', {});
+			if (!integrated) {
+				for (const listener of this.externalPeerListeners) { listener(origin); }
+			}
 			return true;
 		}
 		const peer = this.peers.get(id);

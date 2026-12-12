@@ -74,6 +74,20 @@ export async function activate(context: vscode.ExtensionContext):
   let shouldCheck = false;
 
   if (vscode.workspace.getConfiguration('clangd').get<boolean>('enable')) {
+    // A new IDE profile gets its compiler flags from Setup. Wait for those
+    // flags before opening the first language server, so Setup does not have
+    // to stop it while it is still parsing the current file.
+    if (!vscode.workspace.getConfiguration('clangd', null)
+             .inspect<string[]>('fallbackFlags')?.globalValue?.length) {
+      const setup = vscode.extensions.getExtension('shortestpath.shortestpath-setup');
+      if (setup && !setup.isActive) {
+        try {
+          await setup.activate();
+        } catch (error) {
+          outputChannel.appendLine(`Unable to initialize ShortestPath compiler defaults: ${error}`);
+        }
+      }
+    }
     clangdContext =
         await ClangdContext.create(context.globalStoragePath, outputChannel);
     if (clangdContext)

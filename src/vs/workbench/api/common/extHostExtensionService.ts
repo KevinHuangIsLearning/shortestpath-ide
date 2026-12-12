@@ -356,6 +356,18 @@ export abstract class AbstractExtHostExtensionService extends Disposable impleme
 		return this._extensionPathIndex;
 	}
 
+	private async _updateExtensionRegistries(globalRegistry: ExtensionDescriptionRegistry, myExtensions: IExtensionDescription[]): Promise<void> {
+		const searchTree = await this._createExtensionPathIndex(myExtensions);
+		if (this._extensionPathIndex) {
+			// Keep the wrapper already held by consumers.
+			(await this._extensionPathIndex).setSearchTree(searchTree);
+		} else {
+			this._extensionPathIndex = Promise.resolve(new ExtensionPaths(searchTree));
+		}
+		this._globalRegistry.set(globalRegistry.getAllExtensionDescriptions());
+		this._myRegistry.set(myExtensions);
+	}
+
 	/**
 	 * create trie to enable fast 'filename -> extension id' look up
 	 */
@@ -366,13 +378,14 @@ export abstract class AbstractExtHostExtensionService extends Disposable impleme
 			// comes in while this code runs
 			return extUriBiasedIgnorePathCase.ignorePathCasing(key);
 		});
-		// const tst = TernarySearchTree.forUris<IExtensionDescription>(key => true);
-		await Promise.all(extensions.map(async (ext) => {
-			if (this._getEntryPoint(ext)) {
-				const uri = await this._realPathExtensionUri(ext.extensionLocation);
-				tst.set(uri, ext);
-			}
-		}));
+		const entries: Promise<void>[] = [];
+		for (const extension of extensions) {
+			if (!this._getEntryPoint(extension)) { continue; }
+			entries.push(this._realPathExtensionUri(extension.extensionLocation).then(uri => {
+				tst.set(uri, extension);
+			}));
+		}
+		await Promise.all(entries);
 		return tst;
 	}
 
@@ -1008,11 +1021,7 @@ export abstract class AbstractExtHostExtensionService extends Disposable impleme
 		extensionsDelta.toAdd.forEach((extension) => (<any>extension).extensionLocation = URI.revive(extension.extensionLocation));
 
 		const { globalRegistry, myExtensions } = applyExtensionsDelta(this._activationEventsReader, this._globalRegistry, this._myRegistry, extensionsDelta);
-		const newSearchTree = await this._createExtensionPathIndex(myExtensions);
-		const extensionsPaths = await this.getExtensionPathIndex();
-		extensionsPaths.setSearchTree(newSearchTree);
-		this._globalRegistry.set(globalRegistry.getAllExtensionDescriptions());
-		this._myRegistry.set(myExtensions);
+		await this._updateExtensionRegistries(globalRegistry, myExtensions);
 
 		if (isCI) {
 			this._logService.info(`$startExtensionHost: global extensions: ${printExtIds(this._globalRegistry)}`);
@@ -1050,11 +1059,7 @@ export abstract class AbstractExtHostExtensionService extends Disposable impleme
 
 		// First build up and update the trie and only afterwards apply the delta
 		const { globalRegistry, myExtensions } = applyExtensionsDelta(this._activationEventsReader, this._globalRegistry, this._myRegistry, extensionsDelta);
-		const newSearchTree = await this._createExtensionPathIndex(myExtensions);
-		const extensionsPaths = await this.getExtensionPathIndex();
-		extensionsPaths.setSearchTree(newSearchTree);
-		this._globalRegistry.set(globalRegistry.getAllExtensionDescriptions());
-		this._myRegistry.set(myExtensions);
+		await this._updateExtensionRegistries(globalRegistry, myExtensions);
 
 		if (isCI) {
 			this._logService.info(`$deltaExtensions: global extensions: ${printExtIds(this._globalRegistry)}`);
@@ -1100,8 +1105,7 @@ export abstract class AbstractExtHostExtensionService extends Disposable impleme
 
 function applyExtensionsDelta(activationEventsReader: SyncedActivationEventsReader, oldGlobalRegistry: ExtensionDescriptionRegistry, oldMyRegistry: ExtensionDescriptionRegistry, extensionsDelta: IExtensionDescriptionDelta) {
 	activationEventsReader.addActivationEvents(extensionsDelta.addActivationEvents);
-	const globalRegistry = new ExtensionDescriptionRegistry(activationEventsReader, oldGlobalRegistry.getAllExtensionDescriptions());
-	globalRegistry.deltaExtensions(extensionsDelta.toAdd, extensionsDelta.toRemove);
+	const globalRegistry = new ExtensionDescriptionRegistry(activationEventsReader, oldGlobalRegistry.getAllExtensionDescriptions(), extensionsDelta);
 
 	const myExtensionsSet = new ExtensionIdentifierSet(oldMyRegistry.getAllExtensionDescriptions().map(extension => extension.identifier));
 	for (const extensionId of extensionsDelta.myToRemove) {

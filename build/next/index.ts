@@ -15,7 +15,7 @@ import { convertPrivateFields, adjustSourceMap, type ConvertPrivateFieldsResult 
 import { rewriteSourceMappingURL } from './source-map-url.ts';
 import { getVersion } from '../lib/getVersion.ts';
 import { getGitCommitDate } from '../lib/date.ts';
-import { getBootstrapEntryPointsForTarget, type BuildTarget } from '../lib/esbuild.ts';
+import { desktopWorkbenchChunks, getBootstrapEntryPointsForTarget, type BuildTarget } from '../lib/esbuild.ts';
 import product from '../../product.json' with { type: 'json' };
 import packageJson from '../../package.json' with { type: 'json' };
 import { isWebExtension, type IScannedBuiltinExtension } from '../lib/extensions.ts';
@@ -92,6 +92,11 @@ const workerEntryPoints = [
 	'vs/workbench/services/textMate/browser/backgroundTokenization/worker/textMateTokenizationWorker.workerMain',
 ];
 
+// Browser modules loaded by URL when a feature first needs them.
+const lazyBrowserEntryPoints = [
+	'vs/workbench/contrib/notebook/browser/view/renderers/webviewPreloads',
+];
+
 // Desktop-only workers (use electron-browser)
 const desktopWorkerEntryPoints = [
 	'vs/platform/profiling/electron-browser/profileAnalysisWorkerMain',
@@ -137,6 +142,7 @@ function getEntryPointsForTarget(target: BuildTarget): string[] {
 		case 'desktop':
 			return [
 				...workerEntryPoints,
+				...lazyBrowserEntryPoints,
 				...desktopWorkerEntryPoints,
 				...desktopEntryPoints,
 				...codeEntryPoints,
@@ -149,12 +155,14 @@ function getEntryPointsForTarget(target: BuildTarget): string[] {
 			return [
 				...serverEntryPoints,
 				...workerEntryPoints,
+				...lazyBrowserEntryPoints,
 				'vs/code/browser/workbench/workbench', // Includes workbench.web.main.internal.
 				...keyboardMapEntryPoints,
 			];
 		case 'web':
 			return [
 				...workerEntryPoints,
+				...lazyBrowserEntryPoints,
 				...webOnlyEntryPoints,
 				'vs/workbench/workbench.web.main.internal', // web workbench only (no browser shell)
 				...keyboardMapEntryPoints,
@@ -431,6 +439,62 @@ async function transpile(outDir: string, excludeTests: boolean, localized = fals
 // Bundle (Goal 2: JS → bundled JS)
 // ============================================================================
 
+const desktopWorkbenchEntryPoint = 'vs/workbench/workbench.desktop.main';
+
+function getRedundantDesktopWorkbenchStyles(outPath: string, metafile: esbuild.Metafile): Set<string> {
+	const output = path.relative(REPO_ROOT, outPath).replaceAll('\\', '/');
+	const mainStyles = metafile.outputs[output].cssBundle;
+	if (!mainStyles) {
+		return new Set();
+	}
+	const mainInputs = metafile.outputs[mainStyles].inputs;
+	const referencedFiles = new Set(Object.values(metafile.outputs).flatMap(file => file.imports.map(dependency => dependency.path)));
+	const redundant = new Set<string>();
+
+	// The desktop shell links the full workbench stylesheet. esbuild also
+	// emits CSS alongside dynamic imports, but doesn't load it with the JS.
+	// Keep separate styles if they contain inputs absent from the main sheet
+	// or if an output imports them explicitly.
+	for (const [file, metadata] of Object.entries(metafile.outputs)) {
+		if (file !== mainStyles && file.endsWith('.css') && !referencedFiles.has(file)
+			&& Object.keys(metadata.inputs).every(input => Object.hasOwn(mainInputs, input))) {
+			const absolutePath = path.resolve(REPO_ROOT, file);
+			redundant.add(absolutePath);
+			redundant.add(`${absolutePath}.map`);
+		}
+	}
+	return redundant;
+}
+
+async function writeDesktopWorkbenchPreloads(outDir: string, metafile: esbuild.Metafile): Promise<void> {
+	const htmlPath = path.join(outDir, 'vs/code/electron-browser/workbench/workbench.html');
+	const entry = path.relative(REPO_ROOT, path.join(outDir, `${desktopWorkbenchEntryPoint}.js`)).replaceAll('\\', '/');
+	const startupModules = new Set<string>();
+	const visit = (file: string): void => {
+		if (startupModules.has(file)) {
+			return;
+		}
+		startupModules.add(file);
+		for (const dependency of metafile.outputs[file].imports) {
+			if (!dependency.external && dependency.kind === 'import-statement' && dependency.path.endsWith('.js')) {
+				visit(dependency.path);
+			}
+		}
+	};
+	visit(entry);
+
+	const links = [...startupModules].map(file => {
+		const href = path.relative(path.dirname(htmlPath), path.resolve(REPO_ROOT, file)).replaceAll('\\', '/');
+		return `<link rel="modulepreload" href="${href}">`;
+	});
+	const html = await fs.promises.readFile(htmlPath, 'utf8');
+	const marker = '<!-- WORKBENCH_MODULE_PRELOADS -->';
+	if (!html.includes(marker)) {
+		throw new Error(`Missing ${marker} in ${htmlPath}`);
+	}
+	await fs.promises.writeFile(htmlPath, html.replace(marker, links.join('\n\t\t')));
+}
+
 async function bundle(outDir: string, doMinify: boolean, doNls: boolean, doManglePrivates: boolean, target: BuildTarget, sourceMapBaseUrl?: string): Promise<void> {
 	await cleanDir(outDir);
 
@@ -485,14 +549,18 @@ async function bundle(outDir: string, doMinify: boolean, doNls: boolean, doMangl
 		// For entry points that bundle CSS, we need to use outdir instead of outfile
 		// because esbuild can't produce multiple output files (JS + CSS) with outfile
 		const needsCssBundling = bundleCssEntryPoints.has(entryPoint);
+		const isDesktopWorkbench = target === 'desktop' && entryPoint === desktopWorkbenchEntryPoint;
 
 		const buildOptions: esbuild.BuildOptions = {
 			...getBundleOptions(doMinify, 'neutral'),
+			absWorkingDir: REPO_ROOT,
+			metafile: isDesktopWorkbench,
+			chunkNames: isDesktopWorkbench ? `${desktopWorkbenchChunks}/[name]-[hash]` : undefined,
 			entryPoints: needsCssBundling
 				? [{ in: entryPath, out: entryPoint }]
 				: [entryPath],
 			...(needsCssBundling
-				? { outdir: path.join(REPO_ROOT, outDir) }
+				? { outdir: path.join(REPO_ROOT, outDir), splitting: true }
 				: { outfile: outPath }),
 			loader: {
 				'.ttf': 'file',
@@ -556,12 +624,16 @@ async function bundle(outDir: string, doMinify: boolean, doNls: boolean, doMangl
 	// code-split chunks), and we need the NLS/mangle edits from the .js pass
 	// to be available when adjusting the .map.
 	const deferredMaps: { path: string; text: string; contents: Uint8Array }[] = [];
-	for (const { result } of buildResults) {
+	for (const { outPath, result } of buildResults) {
 		if (!result.outputFiles) {
 			continue;
 		}
 
+		const redundantStyles = result.metafile && getRedundantDesktopWorkbenchStyles(outPath, result.metafile);
 		for (const file of result.outputFiles) {
+			if (redundantStyles?.has(file.path)) {
+				continue;
+			}
 			await fs.promises.mkdir(path.dirname(file.path), { recursive: true });
 
 			if (file.path.endsWith('.js') || file.path.endsWith('.css')) {
@@ -666,6 +738,13 @@ async function bundle(outDir: string, doMinify: boolean, doNls: boolean, doMangl
 
 	// Copy resources (curated per-target patterns for production)
 	await copyResources(path.join(REPO_ROOT, SRC_DIR), outDirPath, target, doMinify, sourceMapBaseUrl);
+	if (target === 'desktop') {
+		const workbenchBundle = buildResults.find(({ outPath }) => outPath === path.join(outDirPath, `${desktopWorkbenchEntryPoint}.js`));
+		if (!workbenchBundle?.result.metafile) {
+			throw new Error('Missing desktop workbench build metadata');
+		}
+		await writeDesktopWorkbenchPreloads(outDirPath, workbenchBundle.result.metafile);
+	}
 
 	// Compile standalone TypeScript files (like Electron preload scripts) that cannot be bundled
 	await compileStandaloneFiles(path.join(REPO_ROOT, SRC_DIR), outDirPath, target, doMinify, sourceMapBaseUrl);

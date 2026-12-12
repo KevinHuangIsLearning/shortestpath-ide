@@ -88,13 +88,19 @@ export class WorkspacesManagementMainService extends Disposable implements IWork
 		// Resolve untitled workspaces
 		try {
 			const untitledWorkspacePaths = (await Promises.readdir(this.untitledWorkspacesHome.with({ scheme: Schemas.file }).fsPath)).map(folder => joinPath(this.untitledWorkspacesHome, folder, UNTITLED_WORKSPACE_NAME));
-			for (const untitledWorkspacePath of untitledWorkspacePaths) {
-				const workspace = getWorkspaceIdentifier(untitledWorkspacePath);
-				const resolvedWorkspace = await this.resolveLocalWorkspace(untitledWorkspacePath);
-				if (!resolvedWorkspace) {
-					await this.deleteUntitledWorkspace(workspace);
-				} else {
-					this.untitledWorkspaces.push({ workspace, remoteAuthority: resolvedWorkspace.remoteAuthority });
+			// Bound concurrent reads and keep restoration and cleanup in directory order.
+			const batchSize = 4;
+			for (let offset = 0; offset < untitledWorkspacePaths.length; offset += batchSize) {
+				const batch = untitledWorkspacePaths.slice(offset, offset + batchSize);
+				const resolvedWorkspaces = await Promise.all(batch.map(path => this.resolveLocalWorkspace(path)));
+				for (const [index, untitledWorkspacePath] of batch.entries()) {
+					const workspace = getWorkspaceIdentifier(untitledWorkspacePath);
+					const resolvedWorkspace = resolvedWorkspaces[index];
+					if (!resolvedWorkspace) {
+						await this.deleteUntitledWorkspace(workspace);
+					} else {
+						this.untitledWorkspaces.push({ workspace, remoteAuthority: resolvedWorkspace.remoteAuthority });
+					}
 				}
 			}
 		} catch (error) {

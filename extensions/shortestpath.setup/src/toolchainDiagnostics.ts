@@ -13,10 +13,6 @@ import type { SettingsPageHost } from './settingsNavigation';
 type DiagnosticStatus = 'ok' | 'warning' | 'error';
 type DiagnosticItem = { label: string; status: DiagnosticStatus; detail: string; path?: string; repairable?: boolean };
 
-export function registerToolchainDiagnostics(context: vscode.ExtensionContext): void {
-	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.openToolchainDiagnostics', () => openToolchainDiagnostics(context)));
-}
-
 export async function openToolchainDiagnostics(context: vscode.ExtensionContext, host?: SettingsPageHost): Promise<void> {
 	const sourcePath = getActiveCppSourcePath();
 	const standalone = host ? undefined : vscode.window.createWebviewPanel('shortestpath.toolchainDiagnostics', localize('编程环境检查'), { viewColumn: vscode.ViewColumn.Active, preserveFocus: true }, { enableScripts: true, modal: true, retainContextWhenHidden: true });

@@ -749,7 +749,7 @@ function Judge(props: {
 		setForceRunning(data.id);
 		updateCases((prevCases) => {
 			const idx = prevCases.findIndex((c) => c.id === data.id);
-			if (idx === -1) return prevCases;
+			if (idx === -1 || prevCases[idx].result === null) return prevCases;
 			const newCases = prevCases.slice();
 			newCases[idx] = {
 				...newCases[idx],
@@ -763,7 +763,7 @@ function Judge(props: {
 		setForceChecking(data.id);
 		updateCases((prevCases) => {
 			const idx = prevCases.findIndex((c) => c.id === data.id);
-			if (idx === -1) return prevCases;
+			if (idx === -1 || prevCases[idx].result === null) return prevCases;
 			const newCases = prevCases.slice();
 			newCases[idx] = {
 				...newCases[idx],
@@ -2066,7 +2066,7 @@ function App() {
 		}, 500);
 	};
 
-	const handleRunSingleResult = (data: ResultCommand) => {
+	const handleRunSingleResult = (data: ResultCommand, executed: TestCase | undefined) => {
 		setCases((previousCases) => {
 			const idx = previousCases.findIndex(
 				(testCase) => testCase.id === data.result.id,
@@ -2080,7 +2080,6 @@ function App() {
 				);
 				return previousCases;
 			}
-			const executed = data.problem.tests.find(test => test.id === data.result.id);
 			if (!sameTestcase(executed, previousCases[idx].testcase)) { return previousCases; }
 			const newCases = previousCases.slice();
 			newCases[idx] = {
@@ -2186,7 +2185,7 @@ function App() {
 					const testcase = data.problem.tests.find(test => test.id === data.result.id);
 					if (testcase) { cache.set(data.result.id, { testcase, result: data.result }); resultsBySource.current.set(data.problem.srcPath, cache); }
 					if (data.problem.srcPath !== sourceRef.current) { break; }
-					handleRunSingleResult(data);
+					handleRunSingleResult(data, testcase);
 					break;
 				}
 				case 'update-online-judge-env': {

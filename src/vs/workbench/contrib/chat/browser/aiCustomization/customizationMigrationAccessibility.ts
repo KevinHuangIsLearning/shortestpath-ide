@@ -10,8 +10,7 @@ import { AccessibleViewRegistry, IAccessibleViewImplementation } from '../../../
 import { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { AccessibilityVerbositySettingId } from '../../../accessibility/browser/accessibilityConfiguration.js';
-import { CONTEXT_AI_CUSTOMIZATION_MANAGEMENT_EDITOR } from './aiCustomizationManagement.js';
-import { AICustomizationManagementEditor } from './aiCustomizationManagementEditor.js';
+import { CONTEXT_AI_CUSTOMIZATION_MANAGEMENT_EDITOR, isAICustomizationManagementEditor } from './aiCustomizationManagement.js';
 
 class CustomizationMigrationAccessibleView implements IAccessibleViewImplementation {
 	readonly priority = 110;
@@ -22,7 +21,7 @@ class CustomizationMigrationAccessibleView implements IAccessibleViewImplementat
 
 	getProvider(accessor: ServicesAccessor): AccessibleContentProvider | undefined {
 		const editor = accessor.get(IEditorService).activeEditorPane;
-		if (!(editor instanceof AICustomizationManagementEditor)) {
+		if (!isAICustomizationManagementEditor(editor)) {
 			return undefined;
 		}
 		const content = editor.getMigrationAccessibilityContent();

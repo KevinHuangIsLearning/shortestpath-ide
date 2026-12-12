@@ -157,6 +157,7 @@ export class ConfigurationModel implements IConfigurationModel {
 		const contents = objects.deepClone(this.contents);
 		const overrides = objects.deepClone(this.overrides);
 		const keys = [...this.keys];
+		let knownKeys: Set<string> | undefined;
 		const raws = this._raw ? Array.isArray(this._raw) ? [...this._raw] : [this._raw] : [this];
 
 		for (const other of others) {
@@ -167,7 +168,7 @@ export class ConfigurationModel implements IConfigurationModel {
 			this.mergeContents(contents, other.contents);
 
 			for (const otherOverride of other.overrides) {
-				const [override] = overrides.filter(o => arrays.equals(o.identifiers, otherOverride.identifiers));
+				const override = overrides.find(o => arrays.equals(o.identifiers, otherOverride.identifiers));
 				if (override) {
 					this.mergeContents(override.contents, otherOverride.contents);
 					override.keys.push(...otherOverride.keys);
@@ -177,7 +178,9 @@ export class ConfigurationModel implements IConfigurationModel {
 				}
 			}
 			for (const key of other.keys) {
-				if (keys.indexOf(key) === -1) {
+				knownKeys ??= new Set(keys);
+				if (!knownKeys.has(key)) {
+					knownKeys.add(key);
 					keys.push(key);
 				}
 			}
@@ -1314,23 +1317,27 @@ function compare(from: ConfigurationModel | undefined, to: ConfigurationModel | 
 }
 
 function compareConfigurationContents(to: { keys: string[]; contents: IStringDictionary<unknown> } | undefined, from: { keys: string[]; contents: IStringDictionary<unknown> } | undefined) {
-	const added = to
-		? from ? to.keys.filter(key => from.keys.indexOf(key) === -1) : [...to.keys]
-		: [];
-	const removed = from
-		? to ? from.keys.filter(key => to.keys.indexOf(key) === -1) : [...from.keys]
-		: [];
+	if (from === to) {
+		return { added: [], removed: [], updated: [] };
+	}
+	if (!from || !to) {
+		return { added: to ? [...to.keys] : [], removed: from ? [...from.keys] : [], updated: [] };
+	}
+	const fromKeys = new Set(from.keys);
+	const toKeys = new Set(to.keys);
+	const added = to.keys.filter(key => !fromKeys.has(key));
+	const removed: string[] = [];
 	const updated: string[] = [];
 
-	if (to && from) {
-		for (const key of from.keys) {
-			if (to.keys.indexOf(key) !== -1) {
-				const value1 = getConfigurationValue(from.contents, key);
-				const value2 = getConfigurationValue(to.contents, key);
-				if (!objects.equals(value1, value2)) {
-					updated.push(key);
-				}
-			}
+	for (const key of from.keys) {
+		if (!toKeys.has(key)) {
+			removed.push(key);
+			continue;
+		}
+		const value1 = getConfigurationValue(from.contents, key);
+		const value2 = getConfigurationValue(to.contents, key);
+		if (!objects.equals(value1, value2)) {
+			updated.push(key);
 		}
 	}
 	return { added, removed, updated };

@@ -56,12 +56,12 @@ import { OpenRecentAction } from '../../../browser/actions/windowActions.js';
 import { OpenFileFolderAction, OpenFolderAction, OpenFolderViaWorkspaceAction } from '../../../browser/actions/workspaceActions.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { WorkbenchStateContext } from '../../../common/contextkeys.js';
-import { IEditorOpenContext, IEditorSerializer } from '../../../common/editor.js';
+import { IEditorOpenContext } from '../../../common/editor.js';
 import { IWebviewElement, IWebviewService } from '../../webview/browser/webview.js';
 import './gettingStartedColors.js';
 import { GettingStartedDetailsRenderer } from './gettingStartedDetailsRenderer.js';
 import { gettingStartedCheckedCodicon, gettingStartedUncheckedCodicon } from './gettingStartedIcons.js';
-import { GettingStartedEditorOptions, GettingStartedInput } from './gettingStartedInput.js';
+import { GettingStartedEditorOptions, GettingStartedInput, inWelcomeContext } from './gettingStartedInput.js';
 import { IResolvedWalkthrough, IResolvedWalkthroughStep, IWalkthroughsService, hiddenEntriesConfigurationKey, parseDescription } from './gettingStartedService.js';
 import { RestoreWalkthroughsConfigurationValue, restoreWalkthroughsConfigurationKey } from './startupPage.js';
 import { startEntries } from '../common/gettingStartedContent.js';
@@ -81,7 +81,6 @@ const SLIDE_TRANSITION_TIME_MS = 250;
 const configurationKey = 'workbench.startupEditor';
 
 export const allWalkthroughsHiddenContext = new RawContextKey<boolean>('allWalkthroughsHidden', false);
-export const inWelcomeContext = new RawContextKey<boolean>('inWelcome', false);
 
 export interface IWelcomePageStartEntry {
 	id: string;
@@ -122,7 +121,6 @@ type RecentEntry = (IRecentFolder | IRecentWorkspace) & { id: string };
 const REDUCED_MOTION_KEY = 'workbench.welcomePage.preferReducedMotion';
 export class GettingStartedPage extends EditorPane {
 
-	public static readonly ID = 'gettingStartedPage';
 
 	private inProgressScroll = Promise.resolve();
 
@@ -201,7 +199,7 @@ export class GettingStartedPage extends EditorPane {
 		@IDefaultAccountService private readonly defaultAccountService: IDefaultAccountService,
 	) {
 
-		super(GettingStartedPage.ID, group, telemetryService, themeService, storageService);
+		super(GettingStartedInput.EditorID, group, telemetryService, themeService, storageService);
 
 		this.container = $('.gettingStartedContainer',
 			{
@@ -1773,27 +1771,5 @@ export class GettingStartedPage extends EditorPane {
 			// This prevents us from stealing back focus from other focused elements such as quick pick due to delayed load.
 			this.container.focus();
 		}
-	}
-}
-
-export class GettingStartedInputSerializer implements IEditorSerializer {
-	public canSerialize(editorInput: GettingStartedInput): boolean {
-		return true;
-	}
-
-	public serialize(editorInput: GettingStartedInput): string {
-		return JSON.stringify({ selectedCategory: editorInput.selectedCategory, selectedStep: editorInput.selectedStep });
-	}
-
-	public deserialize(instantiationService: IInstantiationService, serializedEditorInput: string): GettingStartedInput {
-
-		return instantiationService.invokeFunction(accessor => {
-			try {
-				const { selectedCategory, selectedStep } = JSON.parse(serializedEditorInput);
-				return new GettingStartedInput({ selectedCategory, selectedStep });
-			} catch { }
-			return new GettingStartedInput({});
-
-		});
 	}
 }

@@ -646,10 +646,10 @@ function getMatchingDirectoriesFromFiles(resources: URI[], root: ExplorerItem, s
 	}
 
 	const matchingDirectories: URI[] = [];
+	const matchesSegment = glob.parse(segmentMatchPattern, { ignoreCase: true });
 	for (const dirResource of uniqueDirectories) {
-		const stats = dirResource.path.split('/');
-		const dirStat = stats[stats.length - 1];
-		if (!dirStat || !glob.match(segmentMatchPattern, dirStat, { ignoreCase: true })) {
+		const dirStat = dirResource.path.slice(dirResource.path.lastIndexOf('/') + 1);
+		if (!dirStat || !matchesSegment(dirStat)) {
 			continue;
 		}
 

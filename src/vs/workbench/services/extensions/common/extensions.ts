@@ -299,9 +299,10 @@ export class ExtensionHostExtensions {
 
 	private _readMyActivationEvents(): Set<string> {
 		const result = new Set<string>();
+		const myExtensions = new ExtensionIdentifierSet(this._myExtensions);
 
 		for (const extensionDescription of this._allExtensions) {
-			if (!this.containsExtension(extensionDescription.identifier)) {
+			if (!myExtensions.has(extensionDescription.identifier)) {
 				continue;
 			}
 

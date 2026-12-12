@@ -6,13 +6,11 @@
 import * as nls from '../../../../nls.js';
 import * as semver from '../../../../base/common/semver/semver.js';
 import { IWorkspaceFolder, IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { ITaskSystem } from '../common/taskSystem.js';
 import { ExecutionEngine } from '../common/tasks.js';
 import * as TaskConfig from '../common/taskConfiguration.js';
 import { AbstractTaskService } from '../browser/abstractTaskService.js';
 import { ITaskFilter, ITaskService } from '../common/taskService.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { TerminalTaskSystem } from '../browser/terminalTaskSystem.js';
 import { IConfirmationResult, IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { TerminateResponseCode } from '../../../../base/common/processes.js';
 import { IModelService } from '../../../../editor/common/services/model.js';
@@ -143,22 +141,6 @@ export class TaskService extends AbstractTaskService {
 		this._register(lifecycleService.onBeforeShutdown(event => event.veto(this.beforeShutdown(), 'veto.tasks')));
 	}
 
-	protected _getTaskSystem(): ITaskSystem {
-		if (this._taskSystem) {
-			return this._taskSystem;
-		}
-		const taskSystem = this._createTerminalTaskSystem();
-		this._taskSystem = taskSystem;
-		this._taskSystemListeners =
-			[
-				this._taskSystem.onDidStateChange((event) => {
-					this._taskRunningState.set(this._taskSystem!.isActiveSync());
-					this._onDidStateChange.fire(event);
-				})
-			];
-		return this._taskSystem;
-	}
-
 	protected _computeLegacyConfiguration(workspaceFolder: IWorkspaceFolder): Promise<IWorkspaceFolderConfigurationResult> {
 		const { config, hasParseErrors } = this._getConfiguration(workspaceFolder);
 		if (hasParseErrors) {
@@ -187,7 +169,7 @@ export class TaskService extends AbstractTaskService {
 		}
 		// The terminal service kills all terminal on shutdown. So there
 		// is nothing we can do to prevent this here.
-		if (this._taskSystem instanceof TerminalTaskSystem) {
+		if (this._taskSystem.isTerminal) {
 			return false;
 		}
 

@@ -16,11 +16,11 @@ import { ITelemetryService } from '../../../../platform/telemetry/common/telemet
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IUserDataProfile, IUserDataProfilesService, ProfileResourceType } from '../../../../platform/userDataProfile/common/userDataProfile.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
-import { EditorInputCapabilities, IEditorOpenContext, IEditorSerializer, IUntypedEditorInput } from '../../../common/editor.js';
-import { EditorInput } from '../../../common/editor/editorInput.js';
+import { IEditorOpenContext } from '../../../common/editor.js';
 import { IUserDataProfilesEditor } from '../common/userDataProfile.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
-import { defaultUserDataProfileIcon, IProfileTemplateInfo, IUserDataProfileManagementService, IUserDataProfileService, PROFILE_FILTER } from '../../../services/userDataProfile/common/userDataProfile.js';
+import { IProfileTemplateInfo, IUserDataProfileManagementService, IUserDataProfileService, PROFILE_FILTER } from '../../../services/userDataProfile/common/userDataProfile.js';
+import { UserDataProfilesEditorInput } from './userDataProfilesEditorInput.js';
 import { Orientation, Sizing, SplitView } from '../../../../base/browser/ui/splitview/splitview.js';
 import { Button, ButtonBar, ButtonWithDropdown } from '../../../../base/browser/ui/button/button.js';
 import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles, defaultSelectBoxStyles, getInputBoxStyle, getListStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -98,8 +98,6 @@ const listStyles = getListStyles({
 
 export class UserDataProfilesEditor extends EditorPane implements IUserDataProfilesEditor {
 
-	static readonly ID: string = 'workbench.editor.userDataProfiles';
-
 	private container: HTMLElement | undefined;
 	private splitView: SplitView<number> | undefined;
 	private profilesList: WorkbenchList<AbstractUserDataProfileElement> | undefined;
@@ -118,7 +116,7 @@ export class UserDataProfilesEditor extends EditorPane implements IUserDataProfi
 		@IContextMenuService private readonly contextMenuService: IContextMenuService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 	) {
-		super(UserDataProfilesEditor.ID, group, telemetryService, themeService, storageService);
+		super(UserDataProfilesEditorInput.EditorID, group, telemetryService, themeService, storageService);
 	}
 
 	layout(dimension: Dimension, position?: IDomPosition | undefined): void {
@@ -2234,71 +2232,4 @@ class WorkspaceUriActionsColumnRenderer implements ITableRenderer<WorkspaceTable
 
 function getHostLabel(labelService: ILabelService, workspaceUri: URI): string {
 	return workspaceUri.authority ? labelService.getHostLabel(workspaceUri.scheme, workspaceUri.authority) : localize('localAuthority', "Local");
-}
-
-export class UserDataProfilesEditorInput extends EditorInput {
-	static readonly ID: string = 'workbench.input.userDataProfiles';
-	readonly resource = undefined;
-
-	private readonly model: UserDataProfilesEditorModel;
-
-	private _dirty: boolean = false;
-	get dirty(): boolean { return this._dirty; }
-	set dirty(dirty: boolean) {
-		if (this._dirty !== dirty) {
-			this._dirty = dirty;
-			this._onDidChangeDirty.fire();
-		}
-	}
-
-	override get capabilities(): EditorInputCapabilities {
-		return EditorInputCapabilities.RequiresModal;
-	}
-
-	constructor(
-		@IInstantiationService private readonly instantiationService: IInstantiationService,
-	) {
-		super();
-		this.model = UserDataProfilesEditorModel.getInstance(this.instantiationService);
-		this._register(this.model.onDidChange(e => this.dirty = this.model.profiles.some(profile => profile instanceof NewProfileElement)));
-	}
-
-	override get typeId(): string { return UserDataProfilesEditorInput.ID; }
-	override getName(): string { return localize('userDataProfiles', "Profiles"); }
-	override getIcon(): ThemeIcon | undefined { return defaultUserDataProfileIcon; }
-
-	override async resolve(): Promise<UserDataProfilesEditorModel> {
-		await this.model.resolve();
-		return this.model;
-	}
-
-	override isDirty(): boolean {
-		return this.dirty;
-	}
-
-	override async save(): Promise<EditorInput> {
-		await this.model.saveNewProfile();
-		return this;
-	}
-
-	override async revert(): Promise<void> {
-		this.model.revert();
-	}
-
-	override matches(otherInput: EditorInput | IUntypedEditorInput): boolean { return otherInput instanceof UserDataProfilesEditorInput; }
-
-	override dispose(): void {
-		for (const profile of this.model.profiles) {
-			if (profile instanceof UserDataProfileElement) {
-				profile.reset();
-			}
-		}
-		super.dispose();
-	}
-}
-
-export class UserDataProfilesEditorInputSerializer implements IEditorSerializer {
-	canSerialize(editorInput: EditorInput): boolean { return true; }
-	serialize(editorInput: EditorInput): string { return ''; }
-	deserialize(instantiationService: IInstantiationService): EditorInput { return instantiationService.createInstance(UserDataProfilesEditorInput); }
 }

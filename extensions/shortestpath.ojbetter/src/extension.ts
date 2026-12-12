@@ -5,8 +5,8 @@
 
 import * as vscode from 'vscode';
 import { join } from 'path';
-import { Assets } from './assets';
-import { connect, Integration } from './integration';
+import type { Assets } from './assets';
+import type { Integration } from './integration';
 import { platformForUrl, Platform } from './sites';
 import { Preferences } from './storage';
 
@@ -37,6 +37,10 @@ export function activate(context: vscode.ExtensionContext): void {
 		starting.add(tab.id);
 		const startedGeneration = generation;
 		try {
+			const [{ Assets }, { connect }] = await Promise.all([import('./assets'), import('./integration')]);
+			if (stopped || startedGeneration !== generation || !vscode.window.browserTabs.some(candidate => candidate.id === tab.id)) {
+				return;
+			}
 			const activeAssets = assets ??= new Assets(join(context.extensionPath, 'resources'));
 			const integration = await connect(tab, activeAssets, {
 				storage,

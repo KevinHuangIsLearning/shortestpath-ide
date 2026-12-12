@@ -5,7 +5,7 @@
 
 import { joinPath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
-import { coalesce } from '../../../../base/common/arrays.js';
+import { coalesceInPlace } from '../../../../base/common/arrays.js';
 import { equals, deepClone } from '../../../../base/common/objects.js';
 import { Promises, ResourceQueue } from '../../../../base/common/async.js';
 import { IResolvedWorkingCopyBackup, IWorkingCopyBackupService } from './workingCopyBackup.js';
@@ -37,14 +37,22 @@ export class WorkingCopyBackupsModel {
 
 	private async resolve(): Promise<void> {
 		try {
-			const backupRootStat = await this.fileService.resolve(this.backupRoot);
+			// Resolve known backup directories in the same traversal. The root
+			// listing already tells the file service these entries are directories.
+			const backupRootStat = await this.fileService.resolve(this.backupRoot, {
+				resolveTo: [
+					joinPath(this.backupRoot, Schemas.file),
+					joinPath(this.backupRoot, Schemas.untitled),
+					joinPath(this.backupRoot, Schemas.vscodeRemote),
+				]
+			});
 			if (backupRootStat.children) {
 				await Promises.settled(backupRootStat.children
 					.filter(child => child.isDirectory)
 					.map(async backupSchemaFolder => {
 
-						// Read backup directory for backups
-						const backupSchemaFolderStat = await this.fileService.resolve(backupSchemaFolder.resource);
+						// Other working-copy providers can use their own URI schemes.
+						const backups = backupSchemaFolder.children ?? (await this.fileService.resolve(backupSchemaFolder.resource)).children;
 
 						// Remember known backups in our caches
 						//
@@ -54,11 +62,9 @@ export class WorkingCopyBackupsModel {
 						// preamble. Instead, when backups are actually
 						// resolved, the meta data will be added via
 						// additional `update` calls.
-						if (backupSchemaFolderStat.children) {
-							for (const backupForSchema of backupSchemaFolderStat.children) {
-								if (!backupForSchema.isDirectory) {
-									this.add(backupForSchema.resource);
-								}
+						for (const backupForSchema of backups ?? []) {
+							if (!backupForSchema.isDirectory) {
+								this.add(backupForSchema.resource);
 							}
 						}
 					}));
@@ -367,7 +373,8 @@ class WorkingCopyBackupServiceImpl extends Disposable implements IWorkingCopyBac
 
 		const backups = await Promise.all(model.get().map(backupResource => this.resolveIdentifier(backupResource, model)));
 
-		return coalesce(backups);
+		coalesceInPlace(backups);
+		return backups;
 	}
 
 	private async resolveIdentifier(backupResource: URI, model: WorkingCopyBackupsModel): Promise<IWorkingCopyIdentifier | undefined> {
@@ -378,13 +385,14 @@ class WorkingCopyBackupServiceImpl extends Disposable implements IWorkingCopyBac
 				return; // require backup to be present
 			}
 
-			// Read the entire backup preamble by reading up to
-			// `PREAMBLE_MAX_LENGTH` in the backup file until
-			// the `PREAMBLE_END_MARKER` is found
-			const backupPreamble = await this.readToMatchingString(backupResource, WorkingCopyBackupServiceImpl.PREAMBLE_END_MARKER, WorkingCopyBackupServiceImpl.PREAMBLE_MAX_LENGTH);
-			if (!backupPreamble) {
+			// Locate the preamble in bytes so the backup body never needs decoding here.
+			const { value } = await this.fileService.readFile(backupResource, { length: WorkingCopyBackupServiceImpl.PREAMBLE_MAX_LENGTH });
+			const preambleEnd = value.buffer.indexOf(WorkingCopyBackupServiceImpl.PREAMBLE_END_MARKER_CHARCODE);
+			if (preambleEnd <= 0) {
 				return;
 			}
+			const backupPreamble = value.slice(0, preambleEnd).toString();
+			if (!backupPreamble) { return; }
 
 			// Figure out the offset in the preamble where meta
 			// information possibly starts. This can be `-1` for
@@ -416,18 +424,6 @@ class WorkingCopyBackupServiceImpl extends Disposable implements IWorkingCopyBac
 		});
 
 		return res;
-	}
-
-	private async readToMatchingString(backupResource: URI, matchingString: string, maximumBytesToRead: number): Promise<string | undefined> {
-		const contents = (await this.fileService.readFile(backupResource, { length: maximumBytesToRead })).value.toString();
-
-		const matchingStringIndex = contents.indexOf(matchingString);
-		if (matchingStringIndex >= 0) {
-			return contents.substr(0, matchingStringIndex);
-		}
-
-		// Unable to find matching string in file
-		return undefined;
 	}
 
 	async resolve<T extends IWorkingCopyBackupMeta>(identifier: IWorkingCopyIdentifier): Promise<IResolvedWorkingCopyBackup<T> | undefined> {

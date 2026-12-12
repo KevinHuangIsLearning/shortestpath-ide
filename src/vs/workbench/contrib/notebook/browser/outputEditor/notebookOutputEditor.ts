@@ -6,6 +6,7 @@
 import * as DOM from '../../../../../base/browser/dom.js';
 import * as nls from '../../../../../nls.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
+import { onUnexpectedError } from '../../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../../base/common/network.js';
@@ -140,10 +141,10 @@ export class NotebookOutputEditor extends EditorPane implements INotebookDelegat
 		// attach the webview container to the DOM tree first
 		DOM.append(this._rootElement, this._outputWebview.element);
 
-		this._outputWebview.createWebview(this.window);
 		this._outputWebview.element.style.width = `calc(100% - 16px)`;
 		this._outputWebview.element.style.left = `16px`;
-
+		const mounted = await this._outputWebview.mountWebview(this.window);
+		mounted?.whenReady.catch(onUnexpectedError);
 	}
 
 	private _generateFontFamily(): string {
@@ -169,6 +170,9 @@ export class NotebookOutputEditor extends EditorPane implements INotebookDelegat
 		const resolvedNotebookEditorModel = model.resolvedNotebookEditorModel;
 
 		await this._createOriginalWebview(generateUuid(), resolvedNotebookEditorModel.viewType, URI.from({ scheme: Schemas.vscodeNotebookCellOutput, path: '', query: 'openIn=notebookOutputEditor' }));
+		if (token.isCancellationRequested || this.input !== input) {
+			return;
+		}
 
 		const notebookTextModel = resolvedNotebookEditorModel.notebook;
 		const eventDispatcher = this._register(new NotebookEventDispatcher());

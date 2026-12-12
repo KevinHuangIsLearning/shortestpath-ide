@@ -54,7 +54,6 @@ import { ITaskExecuteResult, ITaskResolver, ITaskSummary, ITaskSystem, ITaskSyst
 import { getTemplates as getTaskTemplates } from '../common/taskTemplates.js';
 
 import * as TaskConfig from '../common/taskConfiguration.js';
-import { TerminalTaskSystem } from './terminalTaskSystem.js';
 
 import { IQuickInputService, IQuickPickItem, IQuickPickSeparator, QuickPickInput } from '../../../../platform/quickinput/common/quickInput.js';
 
@@ -327,7 +326,7 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 				return;
 			}
 
-			if (!this._taskSystem || this._taskSystem instanceof TerminalTaskSystem) {
+			if (!this._taskSystem || this._taskSystem.isTerminal) {
 				this._outputChannel.clear();
 			}
 
@@ -2087,7 +2086,8 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 				? await this.getTask(taskFolder, taskIdentifier, false, taskType) : task) ?? task;
 		}
 		await ProblemMatcherRegistry.onReady();
-		const executeResult = runSource === TaskRunSource.Reconnect ? this._getTaskSystem().reconnect(taskToRun, resolver) : this._getTaskSystem().run(taskToRun, resolver);
+		const taskSystem = await this._getTaskSystem();
+		const executeResult = runSource === TaskRunSource.Reconnect ? taskSystem.reconnect(taskToRun, resolver) : taskSystem.run(taskToRun, resolver);
 		if (executeResult) {
 			return this._handleExecuteResult(executeResult, runSource);
 		}
@@ -2125,10 +2125,10 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 		}
 		switch (policy) {
 			case InstancePolicy.terminateNewest:
-				this._restart(this._getTaskSystem().getLastInstance(task) ?? task);
+				this._restart(this._taskSystem?.getLastInstance(task) ?? task);
 				break;
 			case InstancePolicy.terminateOldest:
-				this._restart(this._getTaskSystem().getFirstInstance(task) ?? task);
+				this._restart(this._taskSystem?.getFirstInstance(task) ?? task);
 				break;
 			case InstancePolicy.silent:
 				break;
@@ -2257,8 +2257,16 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 		return this._taskSystem.terminateAll();
 	}
 
-	protected _createTerminalTaskSystem(): ITaskSystem {
-		return new TerminalTaskSystem(
+	protected async _getTaskSystem(): Promise<ITaskSystem> {
+		if (this._taskSystem) {
+			return this._taskSystem;
+		}
+		const { TerminalTaskSystem } = await import('./terminalTaskSystem.js');
+		// Another task may have initialized the system while loading its module.
+		if (this._taskSystem) {
+			return this._taskSystem;
+		}
+		const taskSystem = new TerminalTaskSystem(
 			this._terminalService, this._terminalGroupService, this._outputService, this._paneCompositeService, this._viewsService, this._markerService,
 			this._modelService, this._configurationResolverService,
 			this._contextService, this._environmentService,
@@ -2291,9 +2299,15 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 				return undefined;
 			}
 		);
+		this._taskSystem = taskSystem;
+		this._taskSystemListeners = [
+			taskSystem.onDidStateChange(event => {
+				this._taskRunningState.set(taskSystem.isActiveSync());
+				this._onDidStateChange.fire(event);
+			})
+		];
+		return taskSystem;
 	}
-
-	protected abstract _getTaskSystem(): ITaskSystem;
 
 	private _isTaskProviderEnabled(type: string) {
 		const definition = TaskDefinitionRegistry.get(type);
@@ -2867,7 +2881,7 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 
 	public inTerminal(): boolean {
 		if (this._taskSystem) {
-			return this._taskSystem instanceof TerminalTaskSystem;
+			return this._taskSystem.isTerminal === true;
 		}
 		return this._executionEngine === ExecutionEngine.Terminal;
 	}
@@ -3239,8 +3253,9 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 	private _reRunTaskCommand(onlyRerun?: boolean): void {
 
 		ProblemMatcherRegistry.onReady().then(() => {
-			return this._editorService.saveAll({ reason: SaveReason.EXPLICIT }).then(() => { // make sure all dirty editors are saved
-				const executeResult = this._getTaskSystem().rerun();
+			return this._editorService.saveAll({ reason: SaveReason.EXPLICIT }).then(async () => { // make sure all dirty editors are saved
+				const taskSystem = await this._getTaskSystem();
+				const executeResult = taskSystem.rerun();
 				if (executeResult) {
 					return this._handleExecuteResult(executeResult);
 				} else {

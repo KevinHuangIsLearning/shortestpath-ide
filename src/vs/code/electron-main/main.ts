@@ -89,6 +89,7 @@ import { LINUX_SYSTEM_POLICY_FILE_PATH } from '../../base/common/policy.js';
  * are running at the same time.
  */
 class CodeMain {
+	private windowsUpdateMutexModule: Promise<typeof import('@vscode/windows-mutex')> | undefined;
 
 	main(): void {
 		try {
@@ -109,6 +110,13 @@ class CodeMain {
 		mark('code/willCreateMainServices');
 		const [instantiationService, instanceEnvironment, environmentMainService, configurationService, stateMainService, bufferLogger, productService, userDataProfilesMainService] = this.createServices();
 		mark('code/didCreateMainServices');
+
+		if (isWindows && productService.win32MutexName && productService.win32VersionedUpdate && isInnoSetupInstall(productService.target)) {
+			// Load the native module alongside service initialization. The update
+			// check still runs only after this process acquires the IPC server.
+			this.windowsUpdateMutexModule = import('@vscode/windows-mutex');
+			void this.windowsUpdateMutexModule.catch(() => { /* handled by checkInnoSetupMutex */ });
+		}
 
 		try {
 
@@ -554,13 +562,13 @@ class CodeMain {
 	}
 
 	private async checkInnoSetupMutex(productService: IProductService, logService: ILogService, onActive: () => void): Promise<boolean> {
-		if (!(isWindows && productService.win32MutexName && productService.win32VersionedUpdate && isInnoSetupInstall(productService.target))) {
+		if (!this.windowsUpdateMutexModule) {
 			return false;
 		}
 
 		try {
 			const updatingMutexName = `${productService.win32MutexName}-updating`;
-			const mutex = await import('@vscode/windows-mutex');
+			const mutex = await this.windowsUpdateMutexModule;
 
 			if (!mutex.isActive(updatingMutexName)) {
 				return false;

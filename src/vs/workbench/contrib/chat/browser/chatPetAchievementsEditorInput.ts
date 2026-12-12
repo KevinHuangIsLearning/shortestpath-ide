@@ -13,6 +13,7 @@ import { EditorInput } from '../../../common/editor/editorInput.js';
 export class ChatPetAchievementsEditorInput extends EditorInput implements IModalEditorOptionsProvider {
 
 	static readonly ID = 'workbench.editors.chatPetAchievements';
+	static readonly EditorID = 'workbench.editor.chatPetAchievements';
 	private static instance: ChatPetAchievementsEditorInput | undefined;
 
 	readonly resource = undefined;

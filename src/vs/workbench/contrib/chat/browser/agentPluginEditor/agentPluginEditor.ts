@@ -70,8 +70,6 @@ const enum WebviewIndex {
 
 export class AgentPluginEditor extends EditorPane {
 
-	static readonly ID: string = 'workbench.editor.agentPlugin';
-
 	private template: IAgentPluginEditorTemplate | undefined;
 
 	private pluginReadme: Cache<string> | null = null;
@@ -103,7 +101,7 @@ export class AgentPluginEditor extends EditorPane {
 		@ILabelService private readonly labelService: ILabelService,
 		@IContextMenuService private readonly contextMenuService: IContextMenuService,
 	) {
-		super(AgentPluginEditor.ID, group, telemetryService, themeService, storageService);
+		super(AgentPluginEditorInput.EditorID, group, telemetryService, themeService, storageService);
 	}
 
 	protected createEditor(parent: HTMLElement): void {

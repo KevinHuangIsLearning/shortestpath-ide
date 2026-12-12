@@ -343,6 +343,7 @@ export default defineConfig(
 	{
 		files: [
 			'src/vs/workbench/contrib/shortestpath/**/shortestPathNewTabInput*.ts',
+			'src/vs/workbench/contrib/terminalContrib/chatAgentTools/browser/tools/terminalCommandPreparation.ts',
 		],
 		rules: {
 			'header/header': [
@@ -2154,6 +2155,7 @@ export default defineConfig(
 						'vs/workbench/contrib/*/~',
 						'vs/sessions/~',
 						'vs/workbench/contrib/terminal/terminalContribChatExports*',
+						'vs/workbench/contrib/terminalContrib/chatAgentTools/browser/terminal.chatAgentTools.contribution.js',
 						'vs/workbench/contrib/terminal/terminalContribExports*',
 						'vscode-notebook-renderer', // Type only import
 						'@vscode/tree-sitter-wasm', // type import
@@ -2257,7 +2259,8 @@ export default defineConfig(
 					'target': 'src/vs/workbench/contrib/terminal/terminal.all.ts',
 					'layer': 'browser',
 					'restrictions': [
-						'vs/workbench/contrib/**'
+						'vs/workbench/contrib/**',
+						'vs/platform/instantiation/common/extensions.js'
 					]
 				},
 				{
@@ -2420,6 +2423,7 @@ export default defineConfig(
 						'vs/workbench/services/*/~',
 						'vs/workbench/contrib/*/~',
 						'vs/workbench/contrib/terminal/terminal.all.js',
+						'vs/workbench/contrib/terminalContrib/chat/browser/terminal.chat.contribution.js',
 					]
 				},
 				{

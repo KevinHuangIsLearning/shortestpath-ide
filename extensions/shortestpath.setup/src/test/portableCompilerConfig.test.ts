@@ -34,15 +34,31 @@ function createHost(settings: Map<string, string | string[] | boolean>, workspac
 				};
 			}
 			if (id === 'fs') {
-				return { existsSync: (filename: string) => filename === compiler || filename === alias || filename === clangd, readFileSync: () => JSON.stringify({ compilerCandidates: [compiler], clangdCandidates: [clangd], portableToolchain: true }) };
+				const exists = (filename: string) => filename === compiler || filename === alias || filename === clangd;
+				return {
+					existsSync: exists,
+					readFileSync: () => JSON.stringify({ compilerCandidates: [compiler], clangdCandidates: [clangd], portableToolchain: true }),
+					promises: {
+						async stat(filename: string) {
+							if (!exists(filename)) { throw Object.assign(new Error('File not found'), { code: 'ENOENT' }); }
+							return {};
+						},
+						async readFile(filename: string) {
+							if (path.win32.basename(filename) === 'windows.json') {
+								return JSON.stringify({ compilerCandidates: [compiler], clangdCandidates: [clangd], portableToolchain: true });
+							}
+							throw Object.assign(new Error('No workspace .clangd file'), { code: 'ENOENT' });
+						}
+					}
+				};
 			}
 			if (id === 'path') { return path.win32; }
 			if (id === 'child_process') { return { execFile: (_file: string, _args: string[], _options: object, callback: (error: null, stdout: string, stderr: string) => void) => callback(null, 'g++ 15.2.0', '') }; }
 			if (id === './compilerRuntime') { return require('../compilerRuntime'); }
-			if (id === './portableToolchainInstaller') { return { portableToolchain: { ...portableToolchain, getSafeCompilerPath: () => alias, getRoot: () => 'C:\\IDE\\toolchains' } }; }
+			if (id === './portableToolchainSupport') { return { ...portableToolchain, getSafeCompilerPath: () => alias, getRoot: () => 'C:\\IDE\\toolchains' }; }
 			if (id === './portableToolchain') { return require('../portableToolchain'); }
 			if (id === './toolchainSelfTest') { return { compilerFallbackFlags: async (executable: string, _run: object, standard: string) => { refreshed.push(executable); return [`-std=${standard}`, '-isystem', 'C:/short/include']; } }; }
-			if (id === './simpleSettings') { return { findCppStandard: (flags: string) => flags.includes('c++23') ? 'c++23' : 'c++20' }; }
+			if (id === './settingsPreferences') { return { findCppStandard: (flags: string) => flags.includes('c++23') ? 'c++23' : 'c++20' }; }
 			if (id.startsWith('./')) { return {}; }
 			return require(id);
 		}

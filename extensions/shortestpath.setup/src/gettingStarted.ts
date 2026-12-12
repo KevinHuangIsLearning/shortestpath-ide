@@ -9,12 +9,11 @@ import * as os from 'node:os';
 import * as vscode from 'vscode';
 import { localize, localizeFormat, localizeToolchainProgress, localizeWebviewHtml } from './localization';
 import { FirstRunEditorSession } from './firstRunEditorSession';
-import { EnvironmentSetupRunner } from './environmentSetup';
-import { environmentDiagnosticLog } from './environmentDiagnostics';
-import { firstRunView, type FirstRunEditorState } from './firstRunView';
+import type { EnvironmentSetupRunner } from './environmentSetup';
+import type { FirstRunEditorState } from './firstRunView';
 import { defaultCppTemplate } from './firstRunPreview';
 import { EditorPreview } from './editorPreview';
-import { findCppStandard, getThemeOptions } from './simpleSettings';
+import { findCppStandard, getThemeOptions } from './settingsPreferences';
 import { isSettingSupportedOnPlatform } from './platformSettings';
 import { withBundledCodeFont } from './bundledFont';
 import { getSystemFonts } from './systemFonts';
@@ -270,6 +269,7 @@ function openGettingStarted(context: vscode.ExtensionContext): void {
 }
 
 function createEnvironmentRunner(info: FirstRunSetupInfo): EnvironmentSetupRunner {
+	const { EnvironmentSetupRunner } = require('./environmentSetup') as typeof import('./environmentSetup');
 	// Reopening setup checks the toolchain without replacing existing preferences.
 	const completed = vscode.workspace.getConfiguration('shortestpath.setup').get<boolean>('completed');
 	const mode = completed ? 'repair' : 'recommended';
@@ -412,7 +412,7 @@ function getFirstRunEditorState(): FirstRunEditorState {
 		fontLigatures: editor.get<boolean | string>('fontLigatures') === true || editor.get<boolean | string>('fontLigatures') === 'true',
 		tabSize: editor.get<number>('tabSize') ?? 2,
 		cppTemplate: vscode.workspace.getConfiguration('judger.language.cpp', null).get<string>('Template') ?? defaultCppTemplate,
-		colorTheme, themes: getThemeOptions(colorTheme),
+		colorTheme, themes: getThemeOptions(colorTheme, vscode.extensions.all),
 		autoDetectColorScheme: vscode.workspace.getConfiguration('window', null).get<boolean>('autoDetectColorScheme') ?? false,
 		autoSave: vscode.workspace.getConfiguration('files', null).get<string>('autoSave') ?? 'off',
 		autoFormat: editor.get<boolean>('formatOnSave') === true && editor.get<boolean>('formatOnPaste') === true,
@@ -424,6 +424,7 @@ async function exportEnvironmentLogs(context: vscode.ExtensionContext): Promise<
 	const attempts = environmentRunner?.attempts;
 	if (!attempts?.length) { return; }
 	const configuration = vscode.workspace.getConfiguration(undefined, null);
+	const { environmentDiagnosticLog } = require('./environmentDiagnostics') as typeof import('./environmentDiagnostics');
 	const log = environmentDiagnosticLog(attempts, {
 		createdAt: new Date().toISOString(), appName: vscode.env.appName, appVersion: vscode.version,
 		setupVersion: currentExtensionVersion(), judgerVersion: vscode.extensions.getExtension('shortestpath.judger')?.packageJSON?.version,
@@ -446,6 +447,7 @@ async function exportEnvironmentLogs(context: vscode.ExtensionContext): Promise<
 }
 
 function getFirstRunHtml(): string {
+	const { firstRunView } = require('./firstRunView') as typeof import('./firstRunView');
 	return firstRunView(environmentRunner!.snapshot, {
 		title: localize('编译配置'), intro: localize('检查编译器、运行样例，并验证代码提示。'), setupSteps: localize('初始设置步骤'),
 		start: localize('开始配置'), retry: localize('重试'), next: localize('下一步'), finish: localize('完成'), back: localize('上一步'),

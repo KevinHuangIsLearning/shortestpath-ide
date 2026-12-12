@@ -37,7 +37,7 @@ import { promisify } from 'util';
 import globCallback from 'glob';
 import rceditCallback from 'rcedit';
 import { spawnTsgo } from './lib/tsgo.ts';
-import { runEsbuildTranspile, runEsbuildBundle, getBootstrapEntryPointsForTarget } from './lib/esbuild.ts';
+import { desktopWorkbenchChunks, runEsbuildTranspile, runEsbuildBundle, getBootstrapEntryPointsForTarget } from './lib/esbuild.ts';
 
 
 const glob = promisify(globCallback);
@@ -143,7 +143,9 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 			'vs/code/electron-browser/workbench/workbench.js'
 		]);
 
-		const src = gulp.src(out + '/**', { base: '.' })
+		const workbenchChunksPath = `${out}/${desktopWorkbenchChunks}`;
+		const hasWorkbenchChunks = fs.existsSync(workbenchChunksPath);
+		const src = gulp.src(hasWorkbenchChunks ? [`${out}/**`, `!${workbenchChunksPath}`, `!${workbenchChunksPath}/**`] : `${out}/**`, { base: '.' })
 			.pipe(rename(function (path) { path.dirname = path.dirname!.replace(new RegExp('^' + out), 'out'); }))
 			.pipe(util.setExecutableBit(['**/*.sh']));
 
@@ -165,7 +167,14 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 		const sourceFilterPattern = stripSourceMapsInPackagingTasks
 			? ['**', '!**/*.map']
 			: ['**'];
-		const sources = es.merge(src, extensions, shortestPathOnboarding)
+		const sourceStreams = [src, extensions, shortestPathOnboarding];
+		if (hasWorkbenchChunks) {
+			// Electron serves archive members at the same paths used by the unpacked build.
+			sourceStreams.push(gulp.src(`${workbenchChunksPath}/**`, { base: '.' })
+				.pipe(filter(sourceFilterPattern, { dot: true }))
+				.pipe(createAsar(path.resolve(workbenchChunksPath), [], [], [], `out/${desktopWorkbenchChunks}`)));
+		}
+		const sources = es.merge(...sourceStreams)
 			.pipe(filter(sourceFilterPattern, { dot: true }));
 
 		let version = packageJson.version;

@@ -5,12 +5,13 @@
 import * as vscode from 'vscode';
 import fs from 'fs';
 import { readDashboard, dashboardContains } from './dashboardRepository';
+import type { readDirectory } from './directoryReader';
 import { getProblemDirectory, migrateProblemRecord } from './parser';
 import { getSaveLocationPref } from './preferences';
 import { reconcileSourceRecords, SourceRename } from './sourceLifecycle';
 
 /** Coalesce watcher deletes with Explorer renames before pruning any metadata. */
-export function registerSourceLifecycle(context: vscode.ExtensionContext, changed: (result: { deleted: string[]; renamed: SourceRename[] }) => Promise<void>, prepare?: () => Promise<void>): void {
+export function registerSourceLifecycle(context: vscode.ExtensionContext, changed: (result: { deleted: string[]; renamed: SourceRename[] }) => Promise<void>, prepare?: () => Promise<void>, initialDirectoryReader?: typeof readDirectory): void {
 	let disposed = false, timeout: ReturnType<typeof setTimeout> | undefined;
 	let tail = Promise.resolve();
 	const renames: SourceRename[] = [];
@@ -19,10 +20,10 @@ export function registerSourceLifecycle(context: vscode.ExtensionContext, change
 	const remember = (source: string) => {
 		try { const stat = fs.statSync(source); if (stat.isFile()) { identities.set(`${stat.dev}:${stat.ino}`, source); } } catch { /* Deleted sources retain their last identity until reconciliation. */ }
 	};
-	const run = async () => {
+	const run = async (listDirectory?: typeof readDirectory) => {
 		if (disposed) { return; }
 		const folders = roots(), saveLocation = getSaveLocationPref() || undefined;
-		const { records } = await readDashboard(folders, saveLocation, true);
+		const { records } = await readDashboard(folders, saveLocation, true, listDirectory);
 		if (disposed) { return; }
 		if (records.some(record => record.sourceMissing) || renames.length) { await prepare?.(); }
 		const result = reconcileSourceRecords(records, folders, [...renames], getProblemDirectory, saveLocation, migrateProblemRecord);
@@ -35,7 +36,7 @@ export function registerSourceLifecycle(context: vscode.ExtensionContext, change
 	const schedule = () => {
 		if (disposed) { return; }
 		if (timeout) { clearTimeout(timeout); }
-		timeout = setTimeout(() => { timeout = undefined; tail = tail.then(run).catch(error => { globalThis.logger.log('Unable to reconcile source records', String(error)); if ((error as NodeJS.ErrnoException).code === 'SOURCE_RECORD_CHANGED') { schedule(); } }); }, 150);
+		timeout = setTimeout(() => { timeout = undefined; tail = tail.then(() => run()).catch(error => { globalThis.logger.log('Unable to reconcile source records', String(error)); if ((error as NodeJS.ErrnoException).code === 'SOURCE_RECORD_CHANGED') { schedule(); } }); }, 150);
 	};
 	const sourceFile = (file: string) => /\.(cpp|cc|cxx|c|py|java|rs|go|js|hs|rb|cs|cj)$/i.test(file);
 	const watcher = vscode.workspace.createFileSystemWatcher('**/*');
@@ -51,5 +52,5 @@ export function registerSourceLifecycle(context: vscode.ExtensionContext, change
 		schedule();
 	}), vscode.workspace.onDidChangeWorkspaceFolders(() => schedule()), { dispose: () => { disposed = true; if (timeout) { clearTimeout(timeout); } } });
 	// Existing records seed inode identities; an offline deletion is then pruned as well.
-	tail = tail.then(run).catch(error => { globalThis.logger.log('Unable to reconcile source records', String(error)); if ((error as NodeJS.ErrnoException).code === 'SOURCE_RECORD_CHANGED') { schedule(); } });
+	tail = tail.then(() => run(initialDirectoryReader)).catch(error => { globalThis.logger.log('Unable to reconcile source records', String(error)); if ((error as NodeJS.ErrnoException).code === 'SOURCE_RECORD_CHANGED') { schedule(); } });
 }

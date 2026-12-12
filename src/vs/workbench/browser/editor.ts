@@ -23,7 +23,11 @@ import { Emitter } from '../../base/common/event.js';
 
 //#region Editor Pane Registry
 
-export interface IEditorPaneDescriptor extends ICommonEditorDescriptor<EditorPane> { }
+export interface IEditorPaneDescriptor extends ICommonEditorDescriptor<EditorPane> {
+	load?(): Promise<void> | undefined;
+}
+
+type EditorPaneConstructor = IConstructorSignature<EditorPane, [IEditorGroup]>;
 
 export interface IEditorPaneRegistry {
 
@@ -66,13 +70,32 @@ export class EditorPaneDescriptor implements IEditorPaneDescriptor {
 		return new EditorPaneDescriptor(ctor as IConstructorSignature<EditorPane, [IEditorGroup]>, typeId, name);
 	}
 
+	static createLazy<Services extends BrandedService[]>(
+		load: () => Promise<{ new(group: IEditorGroup, ...services: Services): EditorPane }>,
+		typeId: string,
+		name: string
+	): EditorPaneDescriptor {
+		return new EditorPaneDescriptor(undefined, typeId, name, load as () => Promise<EditorPaneConstructor>);
+	}
+
 	private constructor(
-		private readonly ctor: IConstructorSignature<EditorPane, [IEditorGroup]>,
+		private ctor: EditorPaneConstructor | undefined,
 		readonly typeId: string,
-		readonly name: string
+		readonly name: string,
+		private readonly loadConstructor?: () => Promise<EditorPaneConstructor>
 	) { }
 
+	load(): Promise<void> | undefined {
+		if (!this.ctor && this.loadConstructor) {
+			return this.loadConstructor().then(ctor => { this.ctor = ctor; });
+		}
+		return undefined;
+	}
+
 	instantiate(instantiationService: IInstantiationService, group: IEditorGroup): EditorPane {
+		if (!this.ctor) {
+			throw new Error(`Editor pane '${this.typeId}' must be loaded before instantiation`);
+		}
 		EditorPaneDescriptor._onWillInstantiateEditorPane.fire({ typeId: this.typeId });
 
 		const pane = instantiationService.createInstance(this.ctor, group);

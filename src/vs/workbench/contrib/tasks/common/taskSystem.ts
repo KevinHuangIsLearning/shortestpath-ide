@@ -137,6 +137,7 @@ export interface ITaskSystemInfoResolver {
 }
 
 export interface ITaskSystem {
+	readonly isTerminal?: true;
 	readonly onDidStateChange: Event<ITaskEvent>;
 	reconnect(task: Task, resolver: ITaskResolver): ITaskExecuteResult;
 	run(task: Task, resolver: ITaskResolver): ITaskExecuteResult;

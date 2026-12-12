@@ -61,9 +61,9 @@ import {
 	AICustomizationManagementSyntheticItemMenuId,
 	AICustomizationManagementSection,
 	AICustomizationSource,
+	isAICustomizationManagementEditor,
 	resolveAICustomizationManagementOpenEditorTarget,
 } from './aiCustomizationManagement.js';
-import { AICustomizationManagementEditor } from './aiCustomizationManagementEditor.js';
 import { AICustomizationManagementEditorInput } from './aiCustomizationManagementEditorInput.js';
 import './customizationMigrationAccessibility.js';
 
@@ -86,8 +86,8 @@ type CustomizationEditorDeleteItemClassification = {
 //#region Editor Registration
 
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		AICustomizationManagementEditor,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./aiCustomizationManagementEditor.js')).AICustomizationManagementEditor,
 		AI_CUSTOMIZATION_MANAGEMENT_EDITOR_ID,
 		localize('aiCustomizationManagementEditor', "Agent Customizations Editor")
 	),
@@ -412,7 +412,7 @@ registerAction2(class extends Action2 {
 			// Refresh the list to remove the deleted item immediately
 			// (provider's onDidChange may not fire if it doesn't watch the filesystem)
 			const activeEditor = editorService.activeEditorPane;
-			if (activeEditor instanceof AICustomizationManagementEditor) {
+			if (isAICustomizationManagementEditor(activeEditor)) {
 				activeEditor.refreshList();
 			}
 		}
@@ -618,7 +618,7 @@ registerAction2(class extends Action2 {
 		// Try to show within the active AI Customization editor (with back navigation)
 		const input = AICustomizationManagementEditorInput.getOrCreate();
 		const pane = await editorService.openEditor(input, { pinned: true });
-		if (pane instanceof AICustomizationManagementEditor) {
+		if (isAICustomizationManagementEditor(pane)) {
 			await pane.showPluginDetail(item);
 		}
 	}
@@ -829,9 +829,9 @@ class AICustomizationManagementActionsContribution extends Disposable implements
 					accessor.get(IAICustomizationWorkspaceService).activeProjectLabel.get(),
 				);
 				const pane = await editorService.openEditor(input, { pinned: true });
-				if (migration && pane instanceof AICustomizationManagementEditor) {
+				if (migration && isAICustomizationManagementEditor(pane)) {
 					await pane.showCustomizationMigrationPage(migrationCategory);
-				} else if (section && pane instanceof AICustomizationManagementEditor) {
+				} else if (section && isAICustomizationManagementEditor(pane)) {
 					pane.selectSectionById(section);
 					if (revealUri) {
 						await pane.revealCustomizationByUri(revealUri);
@@ -855,7 +855,7 @@ class AICustomizationManagementActionsContribution extends Disposable implements
 				const editorService = accessor.get(IEditorService);
 				const input = AICustomizationManagementEditorInput.getOrCreate();
 				const pane = await editorService.openEditor(input, { pinned: true });
-				if (pane instanceof AICustomizationManagementEditor) {
+				if (isAICustomizationManagementEditor(pane)) {
 					const targetSection = section ?? AICustomizationManagementSection.McpServers;
 					pane.selectSectionById(targetSection, { showMarketplace: true });
 				}
@@ -879,7 +879,7 @@ class AICustomizationManagementActionsContribution extends Disposable implements
 				// Open the customizations editor if not already open
 				const input = AICustomizationManagementEditorInput.getOrCreate();
 				const pane = await editorService.openEditor(input, { pinned: true });
-				if (!(pane instanceof AICustomizationManagementEditor)) {
+				if (!isAICustomizationManagementEditor(pane)) {
 					return;
 				}
 				const report = await pane.generateDebugReport();

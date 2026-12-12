@@ -82,7 +82,8 @@
 		// `shellEnv` from the main side
 		const [userEnv, shellEnv] = await Promise.all([
 			(async () => (await resolveConfiguration).userEnv)(),
-			ipcRenderer.invoke('vscode:fetchShellEnv')
+			// The main process returns an empty shell environment on Windows.
+			process.platform === 'win32' ? {} : ipcRenderer.invoke('vscode:fetchShellEnv')
 		]);
 
 		return { ...process.env, ...shellEnv, ...userEnv };

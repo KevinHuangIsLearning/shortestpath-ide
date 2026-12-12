@@ -204,6 +204,10 @@ export interface IQuickChatOpenOptions {
 	selection?: Selection;
 }
 
+export function isQuickChat(widget: IChatWidget): boolean {
+	return isIChatResourceViewContext(widget.viewContext) && Boolean(widget.viewContext.isQuickChat);
+}
+
 export const IChatAccessibilityService = createDecorator<IChatAccessibilityService>('chatAccessibilityService');
 export interface IChatAccessibilityService {
 	readonly _serviceBrand: undefined;

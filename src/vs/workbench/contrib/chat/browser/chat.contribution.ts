@@ -3,13 +3,25 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Event } from '../../../../base/common/event.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { ExportAgentHostDebugLogsAction } from './actions/exportAgentHostDebugLogsAction.js';
-import { ForkConversationAction } from './actions/chatForkActions.js';
+import { IQuickChatService } from './chat.js';
 import { IChatResponseFileChangesService } from './chatResponseFileChangesService.js';
 import { EditorChatResponseFileChangesService } from './editorChatResponseFileChangesService.js';
 
-registerAction2(ForkConversationAction);
-registerAction2(ExportAgentHostDebugLogsAction);
 registerSingleton(IChatResponseFileChangesService, EditorChatResponseFileChangesService, InstantiationType.Delayed);
+
+// Some editor contributions query Quick Chat even when its UI is disabled.
+class DisabledQuickChatService implements IQuickChatService {
+	declare readonly _serviceBrand: undefined;
+	readonly onDidClose = Event.None;
+	readonly enabled = false;
+	readonly focused = false;
+	toggle(): void { }
+	focus(): void { }
+	open(): void { }
+	close(): void { }
+	openInChatView(): void { }
+}
+
+registerSingleton(IQuickChatService, DisabledQuickChatService, InstantiationType.Delayed);

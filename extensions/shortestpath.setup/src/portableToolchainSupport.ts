@@ -20,7 +20,6 @@ type ExtractionOptions = {
 	readonly onHardlinkError?: (error: Error) => Promise<string | undefined>;
 };
 type CompilerPathFileSystem = {
-	existsSync(filename: string): boolean;
 	realpathSync(filename: string): string;
 	symlinkSync(source: string, target: string, type: 'junction'): void;
 };
@@ -42,9 +41,10 @@ function hasCode(error: unknown, ...codes: string[]): error is NodeJS.ErrnoExcep
 const completionFile = '.shortestpath-complete';
 
 export function getRoot(defaultRoot: string, platform: NodeJS.Platform = process.platform): string {
+	if (platform !== 'win32') { return defaultRoot; }
 	try {
 		const root = JSON.parse(fs.readFileSync(path.join(defaultRoot, 'location.json'), 'utf8')).root;
-		return platform === 'win32' && typeof root === 'string' && path.win32.isAbsolute(root) && /\\ShortestPath-Toolchains\\[a-f0-9]{12}\\User\\globalStorage\\shortestpath\.shortestpath-setup\\toolchains$/i.test(root) ? root : defaultRoot;
+		return typeof root === 'string' && path.win32.isAbsolute(root) && /\\ShortestPath-Toolchains\\[a-f0-9]{12}\\User\\globalStorage\\shortestpath\.shortestpath-setup\\toolchains$/i.test(root) ? root : defaultRoot;
 	} catch {
 		return defaultRoot;
 	}
@@ -248,11 +248,14 @@ export function getSafeCompilerPath(compiler: string, toolchainRoot: string, fil
 	const hash = createHash('sha256').update(managedRoot.toLowerCase()).digest('hex').slice(0, 12);
 	const alias = path.win32.join(path.win32.parse(managedRoot).root, `.shortestpath-toolchain-${hash}`);
 	try {
-		if (fileSystem.existsSync(alias)) {
-			if (String(fileSystem.realpathSync(alias)).replaceAll('\\', '/').toLowerCase() !== managedRoot.replaceAll('\\', '/').toLowerCase()) {
+		try {
+			if (fileSystem.realpathSync(alias).replaceAll('\\', '/').toLowerCase() !== managedRoot.replaceAll('\\', '/').toLowerCase()) {
 				return compiler;
 			}
-		} else {
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+				return compiler;
+			}
 			fileSystem.symlinkSync(managedRoot, alias, 'junction');
 		}
 		return path.win32.join(alias, relative);

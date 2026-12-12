@@ -17,6 +17,12 @@ import { IChatModel, IChatModelInputState, IChatRequestModel } from '../../chat/
 import { IChatService } from '../../chat/common/chatService/chatService.js';
 import { ChatAgentLocation, ChatModeKind } from '../../chat/common/constants.js';
 import { ResolvedChatSessionsExtensionPoint } from '../../chat/common/chatSessionsService.js';
+import { INLINE_CHAT_ID } from '../common/inlineChat.js';
+import type { InlineChatController } from './inlineChatController.js';
+
+export function getInlineChatController(editor: ICodeEditor): InlineChatController | undefined {
+	return editor.getContribution<InlineChatController>(INLINE_CHAT_ID) ?? undefined;
+}
 
 
 export const IInlineChatSessionService = createDecorator<IInlineChatSessionService>('IInlineChatSessionService');

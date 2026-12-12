@@ -51,6 +51,7 @@ import { renderAsPlaintext } from '../../../../base/browser/markdownRenderer.js'
 import { fixSettingLinks } from '../../preferences/common/preferencesModels.js';
 import { IExperimentalSettingsService } from '../common/experimentalSettings.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
+import { Schemas } from '../../../../base/common/network.js';
 
 function getLocalUserConfigurationScopes(userDataProfile: IUserDataProfile, hasRemote: boolean): ConfigurationScope[] | undefined {
 	const isDefaultProfile = userDataProfile.isDefault || userDataProfile.useDefaultFlags?.settings;
@@ -63,6 +64,8 @@ function getLocalUserConfigurationScopes(userDataProfile: IUserDataProfile, hasR
 class Workspace extends BaseWorkspace {
 	initialized: boolean = false;
 }
+
+type UserConfigurationModels = [application: ConfigurationModel, local: ConfigurationModel, remote: ConfigurationModel];
 
 export class WorkspaceService extends Disposable implements IWorkbenchConfigurationService, IWorkspaceContextService {
 
@@ -375,7 +378,7 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 			const application = await this.reloadApplicationConfiguration(true);
 			const { local, remote } = await this.reloadUserConfiguration();
 			await this.reloadWorkspaceConfiguration();
-			await this.loadConfiguration(application, local, remote, true);
+			await this.loadConfiguration([application, local, remote], true);
 			return;
 		}
 
@@ -391,7 +394,7 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 
 			case ConfigurationTarget.USER: {
 				const { local, remote } = await this.reloadUserConfiguration();
-				await this.loadConfiguration(this._configuration.applicationConfiguration, local, remote, true);
+				await this.loadConfiguration([this._configuration.applicationConfiguration, local, remote], true);
 				return;
 			}
 			case ConfigurationTarget.USER_LOCAL:
@@ -449,8 +452,16 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 
 		const trigger = this.initialized;
 		this.initialized = false;
+		// A local multi-root workspace can read its workspace file and user
+		// settings independently. Preserve the existing order on workspace changes.
+		let localUserSettings: Promise<ConfigurationModel> | undefined;
+		if (!trigger && !this.remoteUserConfiguration && isWorkspaceIdentifier(arg)) {
+			mark('code/willInitUserConfiguration');
+			localUserSettings = this.localUserConfiguration.initialize();
+			void localUserSettings.catch(() => { /* observed by initializeConfiguration */ });
+		}
 		const workspace = await this.createWorkspace(arg);
-		await this.updateWorkspaceAndInitializeConfiguration(workspace, trigger);
+		await this.updateWorkspaceAndInitializeConfiguration(workspace, trigger, localUserSettings);
 		this.checkAndMarkWorkspaceComplete(false);
 
 		mark('code/didInitWorkspaceService');
@@ -551,7 +562,7 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 		}
 	}
 
-	private async updateWorkspaceAndInitializeConfiguration(workspace: Workspace, trigger: boolean): Promise<void> {
+	private async updateWorkspaceAndInitializeConfiguration(workspace: Workspace, trigger: boolean, localUserSettings: Promise<ConfigurationModel> | undefined): Promise<void> {
 		const hasWorkspaceBefore = !!this.workspace;
 		let previousState: WorkbenchState | undefined;
 		let previousWorkspacePath: string | undefined;
@@ -566,7 +577,7 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 			this.workspace = workspace;
 		}
 
-		await this.initializeConfiguration(trigger);
+		await this.initializeConfiguration(trigger, localUserSettings);
 
 		// Trigger changes after configuration initialization so that configuration is up to date.
 		if (hasWorkspaceBefore) {
@@ -595,12 +606,17 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 
 	private compareFolders(currentFolders: IWorkspaceFolder[], newFolders: IWorkspaceFolder[]): IWorkspaceFoldersChangeEvent {
 		const result: IWorkspaceFoldersChangeEvent = { added: [], removed: [], changed: [] };
-		result.added = newFolders.filter(newFolder => !currentFolders.some(currentFolder => newFolder.uri.toString() === currentFolder.uri.toString()));
+		const currentUris = new Set(currentFolders.map(folder => folder.uri.toString()));
+		const newIndices = new Map<string, number>();
+		for (const [index, folder] of newFolders.entries()) {
+			const uri = folder.uri.toString();
+			if (!newIndices.has(uri)) { newIndices.set(uri, index); }
+			if (!currentUris.has(uri)) { result.added.push(folder); }
+		}
 		for (let currentIndex = 0; currentIndex < currentFolders.length; currentIndex++) {
 			const currentFolder = currentFolders[currentIndex];
-			let newIndex = 0;
-			for (newIndex = 0; newIndex < newFolders.length && currentFolder.uri.toString() !== newFolders[newIndex].uri.toString(); newIndex++) { }
-			if (newIndex < newFolders.length) {
+			const newIndex = newIndices.get(currentFolder.uri.toString());
+			if (newIndex !== undefined) {
 				if (currentIndex !== newIndex || currentFolder.name !== newFolders[newIndex].name) {
 					result.changed.push(currentFolder);
 				}
@@ -611,14 +627,15 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 		return result;
 	}
 
-	private async initializeConfiguration(trigger: boolean): Promise<void> {
-		await this.defaultConfiguration.initialize();
-
-		const initPolicyConfigurationPromise = this.policyConfiguration.initialize();
+	private async initializeConfiguration(trigger: boolean, localUserSettings: Promise<ConfigurationModel> | undefined): Promise<void> {
+		// Policy definitions depend on defaults, while user files can be read in parallel.
+		const initPolicyConfigurationPromise = this.defaultConfiguration.initialize().then(() => this.policyConfiguration.initialize());
 		const initApplicationConfigurationPromise = this.applicationConfiguration ? this.applicationConfiguration.initialize() : Promise.resolve(ConfigurationModel.createEmptyModel(this.logService));
 		const initUserConfiguration = async () => {
-			mark('code/willInitUserConfiguration');
-			const result = await Promise.all([this.localUserConfiguration.initialize(), this.remoteUserConfiguration ? this.remoteUserConfiguration.initialize() : Promise.resolve(ConfigurationModel.createEmptyModel(this.logService))]);
+			if (!localUserSettings) {
+				mark('code/willInitUserConfiguration');
+			}
+			const result = await Promise.all([localUserSettings ?? this.localUserConfiguration.initialize(), this.remoteUserConfiguration ? this.remoteUserConfiguration.initialize() : Promise.resolve(ConfigurationModel.createEmptyModel(this.logService))]);
 			if (this.applicationConfiguration) {
 				const applicationConfigurationModel = await initApplicationConfigurationPromise;
 				result[0] = this.localUserConfiguration.reparse({ exclude: applicationConfigurationModel.getValue(APPLY_ALL_PROFILES_SETTING) });
@@ -627,14 +644,18 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 			return result;
 		};
 
-		const [, application, [local, remote]] = await Promise.all([
+		const userConfigurations = Promise.all([
 			initPolicyConfigurationPromise,
 			initApplicationConfigurationPromise,
 			initUserConfiguration()
-		]);
+		]).then(([, application, [local, remote]]): UserConfigurationModels => [application, local, remote]);
 
+		// A local folder's settings can be loaded alongside user settings at startup.
+		// For a remote or multi-folder workspace, its folder set can still change.
+		const loadInParallel = !trigger && !this.remoteUserConfiguration && this.getWorkbenchState() === WorkbenchState.FOLDER && this.workspace.folders[0].uri.scheme === Schemas.file;
+		const models = loadInParallel ? userConfigurations : await userConfigurations;
 		mark('code/willInitWorkspaceConfiguration');
-		await this.loadConfiguration(application, local, remote, trigger);
+		await this.loadConfiguration(models, trigger);
 		mark('code/didInitWorkspaceConfiguration');
 	}
 
@@ -691,12 +712,15 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 		return this.onWorkspaceFolderConfigurationChanged(folder);
 	}
 
-	private async loadConfiguration(applicationConfigurationModel: ConfigurationModel, userConfigurationModel: ConfigurationModel, remoteUserConfigurationModel: ConfigurationModel, trigger: boolean): Promise<void> {
+	private async loadConfiguration(userConfigurations: UserConfigurationModels | Promise<UserConfigurationModels>, trigger: boolean): Promise<void> {
 		// reset caches
 		this.cachedFolderConfigs.clearAndDisposeAll();
 
 		const folders = this.workspace.folders;
-		const folderConfigurations = await this.loadFolderConfigurations(folders);
+		const [[applicationConfigurationModel, userConfigurationModel, remoteUserConfigurationModel], folderConfigurations] = await Promise.all([
+			userConfigurations,
+			this.loadFolderConfigurations(folders),
+		]);
 
 		const workspaceConfiguration = this.getWorkspaceConfigurationModel(folderConfigurations);
 		const folderConfigurationModels = new ResourceMap<ConfigurationModel>();
@@ -742,7 +766,7 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 			if (this.applicationConfiguration) {
 				localUser = this.localUserConfiguration.reparse({ exclude: application.getValue(APPLY_ALL_PROFILES_SETTING) });
 			}
-			await this.loadConfiguration(application, localUser, this._configuration.remoteUserConfiguration, true);
+			await this.loadConfiguration([application, localUser, this._configuration.remoteUserConfiguration], true);
 		})());
 	}
 
@@ -760,8 +784,9 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 			if (this.getWorkbenchState() === WorkbenchState.FOLDER) {
 				const folderConfiguration = this.cachedFolderConfigs.get(this.workspace.folders[0].uri);
 				if (folderConfiguration) {
-					this._configuration.updateWorkspaceConfiguration(folderConfiguration.reparse());
-					this._configuration.updateFolderConfiguration(this.workspace.folders[0].uri, folderConfiguration.reparse());
+					const model = folderConfiguration.reparse();
+					this._configuration.updateWorkspaceConfiguration(model);
+					this._configuration.updateFolderConfiguration(this.workspace.folders[0].uri, model);
 				}
 			} else {
 				this._configuration.updateWorkspaceConfiguration(this.workspaceConfiguration.reparseWorkspaceSettings());
@@ -945,10 +970,11 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 
 	private async onFoldersChanged(): Promise<IConfigurationChange> {
 		const changes: IConfigurationChange[] = [];
+		const folderUris = new Set(this.workspace.folders.map(folder => folder.uri.toString()));
 
 		// Remove the configurations of deleted folders
 		for (const key of this.cachedFolderConfigs.keys()) {
-			if (!this.workspace.folders.filter(folder => folder.uri.toString() === key.toString())[0]) {
+			if (!folderUris.has(key.toString())) {
 				this.cachedFolderConfigs.deleteAndDispose(key);
 				changes.push(this._configuration.compareAndDeleteFolderConfiguration(key));
 			}
@@ -988,16 +1014,19 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 	// Workspace folders those cannot be resolved are not filtered because they are handled by the Explorer.
 	private async toValidWorkspaceFolders(workspaceFolders: WorkspaceFolder[]): Promise<WorkspaceFolder[]> {
 		const validWorkspaceFolders: WorkspaceFolder[] = [];
-		for (const workspaceFolder of workspaceFolders) {
-			try {
-				const result = await this.fileService.stat(workspaceFolder.uri);
-				if (!result.isDirectory) {
+		const batchSize = 4;
+		for (let offset = 0; offset < workspaceFolders.length; offset += batchSize) {
+			const batch = workspaceFolders.slice(offset, offset + batchSize);
+			const stats = await Promise.allSettled(batch.map(folder => this.fileService.stat(folder.uri)));
+			for (const [index, workspaceFolder] of batch.entries()) {
+				const stat = stats[index];
+				if (stat.status === 'rejected') {
+					this.logService.warn(`Ignoring the error while validating workspace folder ${workspaceFolder.uri.toString()} - ${toErrorMessage(stat.reason)}`);
+				} else if (!stat.value.isDirectory) {
 					continue;
 				}
-			} catch (e) {
-				this.logService.warn(`Ignoring the error while validating workspace folder ${workspaceFolder.uri.toString()} - ${toErrorMessage(e)}`);
+				validWorkspaceFolders.push(workspaceFolder);
 			}
-			validWorkspaceFolders.push(workspaceFolder);
 		}
 		return validWorkspaceFolders;
 	}

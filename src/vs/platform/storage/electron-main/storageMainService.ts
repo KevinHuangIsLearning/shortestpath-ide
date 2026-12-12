@@ -122,6 +122,10 @@ export class StorageMainService extends Disposable implements IStorageMainServic
 
 		this._register(this.lifecycleMainService.onWillLoadWindow(e => {
 
+			// Start opening shared storage while the renderer loads. The
+			// AfterWindowOpen warmup still covers startup without a window load.
+			this.applicationSharedStorage.init();
+
 			// Profile Storage: Warmup when related window with profile loads
 			if (e.window.profile) {
 				this.profileStorage(e.window.profile).init();

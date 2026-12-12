@@ -4,9 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../../nls.js';
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { AICustomizationSource } from '../common/aiCustomizationWorkspaceService.js';
 
 export const CHAT_PET_OPEN_ACHIEVEMENTS_COMMAND_ID = 'chat.pet.openAchievements';
+
+export const ChatPetAchievementsContextKeys = {
+	focused: new RawContextKey<boolean>('chatPetAchievementsFocused', false, localize('chatPet.achievements.context.focused', "Whether the chat pet Achievements modal is focused")),
+};
 
 export const ChatPetAchievementIds = {
 	RequestRevision: 'requestRevision',

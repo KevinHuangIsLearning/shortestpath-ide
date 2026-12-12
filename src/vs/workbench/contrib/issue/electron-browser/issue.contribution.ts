@@ -34,7 +34,6 @@ import { IRecordingService } from '../browser/recordingService.js';
 import { NativeRecordingService } from './nativeRecordingService.js';
 import { IGitHubUploadService } from '../browser/githubUploadService.js';
 import { NativeGitHubUploadService } from './nativeGitHubUploadService.js';
-import { IssueReporterEditorPane } from './issueReporterEditorPane.js';
 import { IssueReporterEditorInput } from '../browser/issueReporterEditorInput.js';
 
 //#region Issue Contribution
@@ -67,9 +66,9 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 
 // Editor pane for tab display mode
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		IssueReporterEditorPane,
-		IssueReporterEditorPane.ID,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./issueReporterEditorPane.js')).IssueReporterEditorPane,
+		IssueReporterEditorInput.EditorID,
 		localize('issueReporterEditorPaneTitle', "Issue Reporter")
 	),
 	[new SyncDescriptor(IssueReporterEditorInput)]

@@ -1,7 +1,7 @@
 import { retainExecutable } from '../executableCleanup';
 import { AuxiliaryPrograms } from '../auxiliaryPrograms';
 import { problemLanguage, effectiveTimeLimit } from '../problemOptions';
-import { Problem, RunResult } from '../types';
+import { Problem, RunResult, TestCase } from '../types';
 import { getLanguage } from '../utils';
 import { getBinSaveLocation, compileFile } from '../compiler';
 import { getProblemDirectory } from '../parser';
@@ -16,7 +16,6 @@ import { getIgnoreSTDERRORPref, getTimeOutPref } from '../preferences';
 import telmetry from '../telmetry';
 import * as fs from 'fs';
 import localize from '../i18n';
-import { largeOutputDiff } from '../largeOutputDiff';
 
 export const runSingleAndSave = async (
 	problem: Problem,
@@ -24,6 +23,7 @@ export const runSingleAndSave = async (
 	skipCompile = false,
 	skipTelemetry = false,
 	artifacts?: AuxiliaryPrograms,
+	resolvedTestCase?: TestCase,
 ): Promise<RunResult | undefined> => {
 	if (!skipTelemetry) {
 		globalThis.reporter.sendTelemetryEvent(telmetry.RUN_TESTCASE);
@@ -36,8 +36,7 @@ export const runSingleAndSave = async (
 	const srcPath = problem.srcPath;
 	const language = problemLanguage(getLanguage(srcPath), problem);
 	const binPath = getBinSaveLocation(srcPath, language);
-	const idx = problem.tests.findIndex((value) => value.id === id);
-	const testCase = problem.tests[idx];
+	const testCase = resolvedTestCase?.id === id ? resolvedTestCase : problem.tests.find(value => value.id === id);
 
 	if (!skipCompile) {
 		const textEditor = await vscode.workspace.openTextDocument(srcPath);
@@ -88,7 +87,7 @@ export const runSingleAndSave = async (
 		const expectedOutput = testCase.outputPath ? await fs.promises.readFile(testCase.outputPath, 'utf8') : testCase.output;
 		const fileBacked = !!(testCase.inputPath || testCase.outputPath);
 		checkCancelled();
-		getJudgeViewProvider().extensionToJudgeViewMessage({ command: 'running', id, problem });
+		getJudgeViewProvider().extensionToJudgeViewMessage({ command: 'running', id, srcPath });
 		const result = await executeAndJudgeTestCase(language, binPath, {
 			checkCancelled,
 			artifacts,
@@ -108,7 +107,7 @@ export const runSingleAndSave = async (
 				getJudgeViewProvider().extensionToJudgeViewMessage({
 					command: 'checking',
 					id,
-					problem,
+					srcPath,
 				}),
 		});
 
@@ -118,6 +117,7 @@ export const runSingleAndSave = async (
 
 		if (fileResult) {
 			if (result.verdict === 'WA' && !result.checkerRun) {
+				const { largeOutputDiff } = await import('../largeOutputDiff');
 				result.diff = await largeOutputDiff(expectedOutput, result.stdout);
 			}
 			const directory = path.join(getProblemDirectory(srcPath), TEMP_DIRECTORY, 'outputs');
@@ -142,12 +142,13 @@ export const runSingleAndSave = async (
 			command: 'run-single-result',
 			result,
 			problem,
+			testcase: testCase,
 		});
 		return result;
 	} catch (error) {
 		if (!wasKillRequested() && !cancellation.stopped()) { throw error; }
 		const stopped: RunResult = { id, verdict: 'STOP', pass: false, stdout: '', stderr: '', code: null, signal: 'SIGTERM', time: 0, timeOut: false };
-		getJudgeViewProvider().extensionToJudgeViewMessage({ command: 'run-single-result', problem, result: stopped });
+		getJudgeViewProvider().extensionToJudgeViewMessage({ command: 'run-single-result', problem, result: stopped, testcase: testCase });
 		return stopped;
 	} finally { cancellation.dispose(); executable?.dispose(); }
 };

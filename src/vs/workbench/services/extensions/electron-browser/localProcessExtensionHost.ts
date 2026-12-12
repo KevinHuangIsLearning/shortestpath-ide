@@ -372,11 +372,18 @@ export class NativeLocalProcessExtensionHost extends Disposable implements IExte
 			}, 10000);
 		}
 
-		// Initialize extension host process with hand shakes
-		const protocol = await this._establishProtocol(this._extensionHostProcess, opts);
-		await this._performHandshake(protocol);
-		clearTimeout(startupTimeoutHandle);
-		return protocol;
+		// Prepare the initialization payload while the local process starts.
+		// The handshake still waits for the process to signal that it is ready.
+		try {
+			const protocolPromise = this._establishProtocol(this._extensionHostProcess, opts);
+			const initMessage = this._createExtHostInitData().then(data => VSBuffer.fromString(JSON.stringify(data)));
+			void initMessage.catch(() => { /* handled by the handshake */ });
+			const protocol = await protocolPromise;
+			await this._performHandshake(protocol, initMessage);
+			return protocol;
+		} finally {
+			clearTimeout(startupTimeoutHandle);
+		}
 	}
 
 	/**
@@ -462,7 +469,7 @@ export class NativeLocalProcessExtensionHost extends Disposable implements IExte
 		});
 	}
 
-	private _performHandshake(protocol: IMessagePassingProtocol): Promise<void> {
+	private _performHandshake(protocol: IMessagePassingProtocol, initMessage: Promise<VSBuffer>): Promise<void> {
 		// 1) wait for the incoming `ready` event and send the initialization data.
 		// 2) wait for the incoming `initialized` event.
 		return new Promise<void>((resolve, reject) => {
@@ -487,12 +494,16 @@ export class NativeLocalProcessExtensionHost extends Disposable implements IExte
 					// 1) Extension Host is ready to receive messages, initialize it
 					uninstallTimeoutCheck();
 
-					this._createExtHostInitData().then(data => {
+					initMessage.then(message => {
 
 						// Wait 60s for the initialized message
 						installTimeoutCheck();
 
-						protocol.send(VSBuffer.fromString(JSON.stringify(data)));
+						protocol.send(message);
+					}).catch(error => {
+						uninstallTimeoutCheck();
+						disposable.dispose();
+						reject(error);
 					});
 					return;
 				}

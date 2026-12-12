@@ -26,7 +26,8 @@ export function withCompilerRuntime(environment: NodeJS.ProcessEnv, compiler: st
 	const key = keys[0] ?? 'PATH';
 	const entries = keys.flatMap(name => (result[name] ?? '').split(';')).filter(Boolean);
 	const normalize = (value: string) => path.win32.normalize(value.replace(/^"|"$/g, '')).replace(/[\\/]+$/, '').toLowerCase();
-	const filtered = entries.filter(value => normalize(value) !== normalize(directory));
+	const normalizedDirectory = normalize(directory);
+	const filtered = entries.filter(value => normalize(value) !== normalizedDirectory);
 	for (const name of keys) { delete result[name]; }
 	result[key] = [directory, ...filtered].join(';');
 	return result;

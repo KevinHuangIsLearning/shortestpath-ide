@@ -60,7 +60,8 @@ export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPa
 	}
 
 	try {
-		let languagePacks = await getLanguagePackConfigurations(userDataPath, nlsMetadataPath) ?? {};
+		const bundledTranslations = new Map<string, Buffer>();
+		let languagePacks = await getLanguagePackConfigurations(userDataPath, nlsMetadataPath, userLocale, bundledTranslations);
 		if (builtInExtensionsPath && !resolveLanguagePackLanguage(languagePacks, userLocale)) {
 			languagePacks = { ...await getBuiltInLanguagePackConfigurations(builtInExtensionsPath), ...languagePacks };
 		}
@@ -77,21 +78,32 @@ export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPa
 			typeof languagePack.hash !== 'string' ||
 			!languagePack.translations ||
 			typeof mainLanguagePackPath !== 'string' ||
-			!(await Promises.exists(mainLanguagePackPath))
+			(!bundledTranslations.has(mainLanguagePackPath) && !(await Promises.exists(mainLanguagePackPath)))
 		) {
 			return defaultNLSConfiguration(userLocale, osLocale, nlsMetadataPath);
 		}
 
 		const languagePackId = `${languagePack.hash}.${resolvedLanguage}`;
+		const keysPath = join(nlsMetadataPath, 'nls.keys.json');
+		const messagesPath = join(nlsMetadataPath, 'nls.messages.json');
+		let cacheIdentity = nlsMetadataHash ?? commit;
+		let metadata: [Buffer, Buffer] | undefined;
 		// Development indices change between builds without a product commit.
-		const languagePackCommit = commit ?? `dev-${createHash('sha256').update(await promises.readFile(join(nlsMetadataPath, 'nls.keys.json'))).update(await promises.readFile(join(nlsMetadataPath, 'nls.messages.json'))).digest('hex')}`;
+		if (cacheIdentity === undefined) {
+			metadata = await Promise.all([promises.readFile(keysPath), promises.readFile(messagesPath)]);
+			cacheIdentity = `dev-${createHash('sha256').update(metadata[0]).update(metadata[1]).digest('hex')}`;
+		}
 		const globalLanguagePackCachePath = join(userDataPath, 'clp', languagePackId);
-		const commitLanguagePackCachePath = join(globalLanguagePackCachePath, nlsMetadataHash ?? languagePackCommit);
+		const commitLanguagePackCachePath = join(globalLanguagePackCachePath, cacheIdentity);
 		const languagePackMessagesFile = join(commitLanguagePackCachePath, 'nls.messages.json');
 		const translationsConfigFile = join(globalLanguagePackCachePath, 'tcf.json');
 		const languagePackCorruptMarkerFile = join(globalLanguagePackCachePath, 'corrupted.info');
 
-		if (await Promises.exists(languagePackCorruptMarkerFile)) {
+		const [cacheCorrupted, cachedMessagesExist] = await Promise.all([
+			Promises.exists(languagePackCorruptMarkerFile),
+			Promises.exists(languagePackMessagesFile),
+		]);
+		if (cacheCorrupted) {
 			await promises.rm(globalLanguagePackCachePath, { recursive: true, force: true, maxRetries: 3 }); // delete corrupted cache folder
 		}
 
@@ -117,7 +129,7 @@ export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPa
 			_corruptedFile: languagePackCorruptMarkerFile
 		};
 
-		if (await Promises.exists(languagePackMessagesFile)) {
+		if (cacheCorrupted ? await Promises.exists(languagePackMessagesFile) : cachedMessagesExist) {
 			touch(commitLanguagePackCachePath).catch(() => { }); // We don't wait for this. No big harm if we can't touch
 			mark('code/didGenerateNls');
 			return result;
@@ -131,9 +143,9 @@ export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPa
 			[Array<[string, string[]]>, string[], { contents: Record<string, Record<string, string>> }]
 			//      ^moduleId ^nlsKeys                               ^moduleId      ^nlsKey ^nlsValue
 			= await Promise.all([
-				promises.readFile(join(nlsMetadataPath, 'nls.keys.json'), 'utf-8').then(content => JSON.parse(content)),
-				promises.readFile(join(nlsMetadataPath, 'nls.messages.json'), 'utf-8').then(content => JSON.parse(content)),
-				promises.readFile(mainLanguagePackPath, 'utf-8').then(content => JSON.parse(content)),
+				Promise.resolve(metadata?.[0] ?? promises.readFile(keysPath)).then(content => JSON.parse(content.toString('utf8'))),
+				Promise.resolve(metadata?.[1] ?? promises.readFile(messagesPath)).then(content => JSON.parse(content.toString('utf8'))),
+				Promise.resolve(bundledTranslations.get(mainLanguagePackPath) ?? promises.readFile(mainLanguagePackPath)).then(content => JSON.parse(content.toString('utf8'))),
 			]);
 
 		const nlsResult: string[] = [];
@@ -218,17 +230,19 @@ async function getBuiltInLanguagePackConfigurations(extensionsPath: string): Pro
  *
  * The file is updated whenever a new language pack is installed or removed.
  */
-async function getLanguagePackConfigurations(userDataPath: string, nlsMetadataPath: string): Promise<ILanguagePacks | undefined> {
+async function getLanguagePackConfigurations(userDataPath: string, nlsMetadataPath: string, userLocale: string, bundledTranslations: Map<string, Buffer>): Promise<ILanguagePacks> {
 	const configFile = join(userDataPath, 'languagepacks.json');
-	let languagePacks: ILanguagePacks = {};
-	try {
-		const storedLanguagePacks: unknown = JSON.parse(await promises.readFile(configFile, 'utf-8'));
+	const storedLanguagePacks = promises.readFile(configFile, 'utf-8').then(content => {
+		const storedLanguagePacks: unknown = JSON.parse(content);
 		if (storedLanguagePacks && typeof storedLanguagePacks === 'object' && !Array.isArray(storedLanguagePacks)) {
-			languagePacks = storedLanguagePacks as ILanguagePacks;
+			return storedLanguagePacks as ILanguagePacks;
 		}
-	} catch {
+		return {};
+	}).catch((): ILanguagePacks => {
 		// A fresh profile does not have languagepacks.json yet.
-	}
+		return {};
+	});
+	const bundledLanguagePacks: ILanguagePacks = {};
 
 	// `nls.ts` is bundled into out/main.js for packaged builds, so paths based
 	// on import.meta.dirname point at a different directory in development and
@@ -238,9 +252,11 @@ async function getLanguagePackConfigurations(userDataPath: string, nlsMetadataPa
 		{ extensionFolder: 'MS-CEINTL.vscode-language-pack-zh-hans', extensionId: 'ms-ceintl.vscode-language-pack-zh-hans', languageId: 'zh-cn' },
 	];
 	for (const builtInLanguagePack of builtInLanguagePacks) {
+		if (userLocale !== builtInLanguagePack.languageId && !userLocale.startsWith(`${builtInLanguagePack.languageId}-`)) {
+			continue;
+		}
 		const extensionRoot = join(nlsMetadataPath, '..', 'extensions', builtInLanguagePack.extensionFolder);
 		const manifestPath = join(extensionRoot, 'package.json');
-		if (!await Promises.exists(manifestPath)) { continue; }
 		try {
 			const manifest = JSON.parse(await promises.readFile(manifestPath, 'utf-8')) as {
 				version?: string;
@@ -254,9 +270,11 @@ async function getLanguagePackConfigurations(userDataPath: string, nlsMetadataPa
 						translations[translation.id] = join(extensionRoot, translation.path);
 					}
 				}
-				if (translations['vscode'] && await Promises.exists(translations['vscode'])) {
+				if (translations['vscode']) {
 					const version = manifest.version ?? 'builtin';
-					const translationHash = createHash('sha256').update(await promises.readFile(translations['vscode'])).digest('hex');
+					const content = await promises.readFile(translations['vscode']);
+					const translationHash = createHash('sha256').update(content).digest('hex');
+					bundledTranslations.set(translations['vscode'], content);
 					const builtInPack: ILanguagePack = {
 						hash: `builtin-${builtInLanguagePack.languageId}-${version}-${translationHash}`,
 						label: localization.localizedLanguageName ?? builtInLanguagePack.languageId,
@@ -265,15 +283,16 @@ async function getLanguagePackConfigurations(userDataPath: string, nlsMetadataPa
 					};
 					// Always prefer the bundled pack. Existing profiles can contain an
 					// empty or stale entry whose absolute path belongs to another build.
-					languagePacks[builtInLanguagePack.languageId] = builtInPack;
+					bundledLanguagePacks[builtInLanguagePack.languageId] = builtInPack;
 				}
 			}
 		} catch (error) {
+			if (error.code === 'ENOENT' || error.code === 'ENOTDIR') { continue; }
 			console.error(`Loading the bundled ${builtInLanguagePack.languageId} language pack failed.`, error);
 		}
 	}
 
-	return languagePacks;
+	return Object.assign(await storedLanguagePacks, bundledLanguagePacks);
 }
 
 function resolveLanguagePackLanguage(languagePacks: ILanguagePacks, locale: string | undefined): string | undefined {

@@ -11,13 +11,15 @@ import * as config from './config';
 export async function activate(disposables: vscode.Disposable[],
                                globalStoragePath: string):
     Promise<string|null> {
-  const ui = await UI.create(disposables, globalStoragePath);
+  const [ui, checkUpdates] = await Promise.all([
+    UI.create(disposables, globalStoragePath),
+    config.get<boolean>('checkUpdates')
+  ]);
   disposables.push(vscode.commands.registerCommand(
       'clangd.install', async () => common.installLatest(ui)));
   disposables.push(vscode.commands.registerCommand(
       'clangd.update', async () => common.checkUpdates(true, ui)));
-  const status =
-      await common.prepare(ui, await config.get<boolean>('checkUpdates'));
+  const status = await common.prepare(ui, checkUpdates);
   return status.clangdPath;
 }
 

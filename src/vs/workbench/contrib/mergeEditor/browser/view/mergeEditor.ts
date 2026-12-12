@@ -10,9 +10,9 @@ import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Color } from '../../../../../base/common/color.js';
 import { BugIndicatingError, onUnexpectedError } from '../../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
-import { Disposable, DisposableStore, IDisposable, MutableDisposable, thenIfNotDisposed, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { DisposableStore, IDisposable, MutableDisposable, thenIfNotDisposed, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { autorun, autorunWithStore, IObservable, IReader, observableValue, transaction } from '../../../../../base/common/observable.js';
-import { basename, isEqual } from '../../../../../base/common/resources.js';
+import { isEqual } from '../../../../../base/common/resources.js';
 import { isDefined } from '../../../../../base/common/types.js';
 import { URI } from '../../../../../base/common/uri.js';
 import './media/mergeEditor.css';
@@ -24,14 +24,14 @@ import { ITextModel } from '../../../../../editor/common/model.js';
 import { ITextResourceConfigurationService } from '../../../../../editor/common/services/textResourceConfiguration.js';
 import { localize } from '../../../../../nls.js';
 import { IContextKey, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
-import { IEditorOptions, ITextEditorOptions, ITextResourceEditorInput } from '../../../../../platform/editor/common/editor.js';
+import { IEditorOptions, ITextEditorOptions } from '../../../../../platform/editor/common/editor.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
 import { AbstractTextEditor } from '../../../../browser/parts/editor/textEditor.js';
-import { DEFAULT_EDITOR_ASSOCIATION, EditorInputWithOptions, IEditorOpenContext, IResourceMergeEditorInput } from '../../../../common/editor.js';
+import { IEditorOpenContext } from '../../../../common/editor.js';
 import { EditorInput } from '../../../../common/editor/editorInput.js';
 import { applyTextEditorOptions } from '../../../../common/editor/editorOptions.js';
 import { readTransientState, writeTransientState } from '../../../codeEditor/browser/toggleWordWrap.js';
@@ -46,15 +46,12 @@ import { ViewZoneComputer } from './viewZones.js';
 import { ctxIsMergeEditor, ctxMergeBaseUri, ctxMergeEditorLayout, ctxMergeEditorShowBase, ctxMergeEditorShowBaseAtTop, ctxMergeEditorShowNonConflictingChanges, ctxMergeResultUri, MergeEditorLayoutKind } from '../../common/mergeEditor.js';
 import { settingsSashBorder } from '../../../preferences/common/settingsEditorColorRegistry.js';
 import { IEditorGroup, IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
-import { IEditorResolverService, MergeEditorInputFactoryFunction, RegisteredEditorPriority } from '../../../../services/editor/common/editorResolverService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import './colors.js';
 import { InputCodeEditorView } from './editors/inputCodeEditorView.js';
 import { ResultCodeEditorView } from './editors/resultCodeEditorView.js';
 
 export class MergeEditor extends AbstractTextEditor<IMergeEditorViewState> {
-
-	static readonly ID = 'mergeEditor';
 
 	private readonly _sessionDisposables;
 	private readonly _viewModel;
@@ -105,7 +102,7 @@ export class MergeEditor extends AbstractTextEditor<IMergeEditorViewState> {
 		@IFileService fileService: IFileService,
 		@ICodeEditorService private readonly _codeEditorService: ICodeEditorService
 	) {
-		super(MergeEditor.ID, group, telemetryService, instantiation, storageService, textResourceConfigurationService, themeService, editorService, editorGroupService, fileService);
+		super(MergeEditorInput.EditorID, group, telemetryService, instantiation, storageService, textResourceConfigurationService, themeService, editorService, editorGroupService, fileService);
 		this._sessionDisposables = new DisposableStore();
 		this._viewModel = observableValue<MergeEditorViewModel | undefined>(this, undefined);
 		this._grid = this._register(new MutableDisposable<Grid<IView>>());
@@ -748,85 +745,6 @@ class MergeEditorLayoutStore {
 			this._value = value;
 			this._storageService.store(MergeEditorLayoutStore._key, JSON.stringify(this._value), StorageScope.PROFILE, StorageTarget.USER);
 		}
-	}
-}
-
-export class MergeEditorOpenHandlerContribution extends Disposable {
-
-	constructor(
-		@IEditorService private readonly _editorService: IEditorService,
-		@ICodeEditorService codeEditorService: ICodeEditorService,
-	) {
-		super();
-		this._store.add(codeEditorService.registerCodeEditorOpenHandler(this.openCodeEditorFromMergeEditor.bind(this)));
-	}
-
-	private async openCodeEditorFromMergeEditor(input: ITextResourceEditorInput, _source: ICodeEditor | null, sideBySide?: boolean | undefined): Promise<ICodeEditor | null> {
-		const activePane = this._editorService.activeEditorPane;
-		if (!sideBySide
-			&& input.options
-			&& activePane instanceof MergeEditor
-			&& activePane.getControl()
-			&& activePane.input instanceof MergeEditorInput
-			&& isEqual(input.resource, activePane.input.result)
-		) {
-			// Special: stay inside the merge editor when it is active and when the input
-			// targets the result editor of the merge editor.
-			const targetEditor = <ICodeEditor>activePane.getControl()!;
-			applyTextEditorOptions(input.options, targetEditor, ScrollType.Smooth);
-			return targetEditor;
-		}
-
-		// cannot handle this
-		return null;
-	}
-}
-
-export class MergeEditorResolverContribution extends Disposable {
-
-	static readonly ID = 'workbench.contrib.mergeEditorResolver';
-
-	constructor(
-		@IEditorResolverService editorResolverService: IEditorResolverService,
-		@IInstantiationService instantiationService: IInstantiationService,
-	) {
-		super();
-
-		const mergeEditorInputFactory: MergeEditorInputFactoryFunction = (mergeEditor: IResourceMergeEditorInput): EditorInputWithOptions => {
-			return {
-				editor: instantiationService.createInstance(
-					MergeEditorInput,
-					mergeEditor.base.resource,
-					{
-						uri: mergeEditor.input1.resource,
-						title: mergeEditor.input1.label ?? basename(mergeEditor.input1.resource),
-						description: mergeEditor.input1.description ?? '',
-						detail: mergeEditor.input1.detail
-					},
-					{
-						uri: mergeEditor.input2.resource,
-						title: mergeEditor.input2.label ?? basename(mergeEditor.input2.resource),
-						description: mergeEditor.input2.description ?? '',
-						detail: mergeEditor.input2.detail
-					},
-					mergeEditor.result.resource
-				)
-			};
-		};
-
-		this._register(editorResolverService.registerEditor(
-			`*`,
-			{
-				id: DEFAULT_EDITOR_ASSOCIATION.id,
-				label: DEFAULT_EDITOR_ASSOCIATION.displayName,
-				detail: DEFAULT_EDITOR_ASSOCIATION.providerDisplayName,
-				priority: RegisteredEditorPriority.builtin
-			},
-			{},
-			{
-				createMergeEditorInput: mergeEditorInputFactory
-			}
-		));
 	}
 }
 

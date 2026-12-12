@@ -16,9 +16,8 @@ import { ServicesAccessor } from '../../../../../platform/instantiation/common/i
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { IEditorIdentifier, IResourceMergeEditorInput } from '../../../../common/editor.js';
-import { MergeEditorInput, MergeEditorInputData } from '../mergeEditorInput.js';
+import { isMergeEditor, MergeEditorInput, MergeEditorInputData } from '../mergeEditorInput.js';
 import { IMergeEditorInputModel } from '../mergeEditorInputModel.js';
-import { MergeEditor } from '../view/mergeEditor.js';
 import { MergeEditorViewModel } from '../view/viewModel.js';
 import { ctxIsMergeEditor, ctxMergeEditorLayout, ctxMergeEditorShowBase, ctxMergeEditorShowBaseAtTop, ctxMergeEditorShowNonConflictingChanges, StorageCloseWithConflicts } from '../../common/mergeEditor.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
@@ -34,7 +33,7 @@ abstract class MergeEditorAction extends Action2 {
 
 	run(accessor: ServicesAccessor): void {
 		const { activeEditorPane } = accessor.get(IEditorService);
-		if (activeEditorPane instanceof MergeEditor) {
+		if (isMergeEditor(activeEditorPane)) {
 			const vm = activeEditorPane.viewModel.get();
 			if (!vm) {
 				return;
@@ -60,7 +59,7 @@ abstract class MergeEditorAction2 extends Action2 {
 
 	override run(accessor: ServicesAccessor, ...args: unknown[]): void {
 		const { activeEditorPane } = accessor.get(IEditorService);
-		if (activeEditorPane instanceof MergeEditor) {
+		if (isMergeEditor(activeEditorPane)) {
 			const vm = activeEditorPane.viewModel.get();
 			if (!vm) {
 				return;
@@ -193,7 +192,7 @@ export class SetMixedLayout extends Action2 {
 
 	run(accessor: ServicesAccessor): void {
 		const { activeEditorPane } = accessor.get(IEditorService);
-		if (activeEditorPane instanceof MergeEditor) {
+		if (isMergeEditor(activeEditorPane)) {
 			activeEditorPane.setLayoutKind('mixed');
 		}
 	}
@@ -217,7 +216,7 @@ export class SetColumnLayout extends Action2 {
 
 	run(accessor: ServicesAccessor): void {
 		const { activeEditorPane } = accessor.get(IEditorService);
-		if (activeEditorPane instanceof MergeEditor) {
+		if (isMergeEditor(activeEditorPane)) {
 			activeEditorPane.setLayoutKind('columns');
 		}
 	}
@@ -243,7 +242,7 @@ export class ShowNonConflictingChanges extends Action2 {
 
 	run(accessor: ServicesAccessor): void {
 		const { activeEditorPane } = accessor.get(IEditorService);
-		if (activeEditorPane instanceof MergeEditor) {
+		if (isMergeEditor(activeEditorPane)) {
 			activeEditorPane.toggleShowNonConflictingChanges();
 		}
 	}
@@ -268,7 +267,7 @@ export class ShowHideBase extends Action2 {
 
 	run(accessor: ServicesAccessor): void {
 		const { activeEditorPane } = accessor.get(IEditorService);
-		if (activeEditorPane instanceof MergeEditor) {
+		if (isMergeEditor(activeEditorPane)) {
 			activeEditorPane.toggleBase();
 		}
 	}
@@ -293,7 +292,7 @@ export class ShowHideTopBase extends Action2 {
 
 	run(accessor: ServicesAccessor): void {
 		const { activeEditorPane } = accessor.get(IEditorService);
-		if (activeEditorPane instanceof MergeEditor) {
+		if (isMergeEditor(activeEditorPane)) {
 			activeEditorPane.toggleShowBaseTop();
 		}
 	}
@@ -318,7 +317,7 @@ export class ShowHideCenterBase extends Action2 {
 
 	run(accessor: ServicesAccessor): void {
 		const { activeEditorPane } = accessor.get(IEditorService);
-		if (activeEditorPane instanceof MergeEditor) {
+		if (isMergeEditor(activeEditorPane)) {
 			activeEditorPane.toggleShowBaseCenter();
 		}
 	}

@@ -19,8 +19,8 @@ import { isChatViewTitleActionContext } from '../../common/actions/chatActions.j
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { ChatAgentLocation } from '../../common/constants.js';
 import { ChatViewId, IChatWidgetService } from '../chat.js';
-import { ChatEditor, IChatEditorOptions } from '../widgetHosts/editor/chatEditor.js';
-import { ChatEditorInput } from '../widgetHosts/editor/chatEditorInput.js';
+import type { IChatEditorOptions } from '../widgetHosts/editor/chatEditor.js';
+import { ChatEditorInput, isChatEditor } from '../widgetHosts/editor/chatEditorInput.js';
 import { ChatViewPane } from '../widgetHosts/viewPane/chatViewPane.js';
 import { CHAT_CATEGORY } from './chatActions.js';
 
@@ -149,7 +149,7 @@ async function moveToSidebar(accessor: ServicesAccessor): Promise<void> {
 	const chatEditor = editorService.activeEditorPane;
 	const chatEditorInput = chatEditor?.input;
 	let view: ChatViewPane;
-	if (chatEditor instanceof ChatEditor && chatEditorInput instanceof ChatEditorInput && chatEditorInput.sessionResource) {
+	if (isChatEditor(chatEditor) && chatEditorInput instanceof ChatEditorInput && chatEditorInput.sessionResource) {
 		const previousInputState = chatEditor.widget.getInputState();
 		await editorService.closeEditor({ editor: chatEditor.input, groupId: editorGroupService.activeGroup.id });
 		view = await viewsService.openView(ChatViewId) as ChatViewPane;

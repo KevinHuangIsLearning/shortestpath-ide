@@ -14,7 +14,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
-import { DEFAULT_EDITOR_ASSOCIATION, EditorInputCapabilities, IResourceMergeEditorInput, IRevertOptions, isResourceMergeEditorInput, IUntypedEditorInput } from '../../../common/editor.js';
+import { DEFAULT_EDITOR_ASSOCIATION, EditorInputCapabilities, IEditorPane, IResourceMergeEditorInput, IRevertOptions, isResourceMergeEditorInput, IUntypedEditorInput } from '../../../common/editor.js';
 import { EditorInput, IEditorCloseHandler } from '../../../common/editor/editorInput.js';
 import { ICustomEditorLabelService } from '../../../services/editor/common/customEditorLabelService.js';
 import { AbstractTextResourceEditorInput } from '../../../common/editor/textResourceEditorInput.js';
@@ -22,6 +22,7 @@ import { IMergeEditorInputModel, TempFileMergeEditorModeFactory, WorkspaceMergeE
 import { MergeEditorTelemetry } from './telemetry.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IFilesConfigurationService } from '../../../services/filesConfiguration/common/filesConfigurationService.js';
+import type { MergeEditor } from './view/mergeEditor.js';
 import { ILanguageSupport, ITextFileSaveOptions, ITextFileService } from '../../../services/textfile/common/textfiles.js';
 import { alert } from '../../../../base/browser/ui/aria/aria.js';
 import { MergeEditorType } from './view/viewModel.js';
@@ -36,8 +37,13 @@ export class MergeEditorInputData {
 	) { }
 }
 
+export function isMergeEditor(pane: IEditorPane | undefined): pane is IEditorPane & MergeEditor {
+	return pane?.getId() === MergeEditorInput.EditorID;
+}
+
 export class MergeEditorInput extends AbstractTextResourceEditorInput implements ILanguageSupport {
 	static readonly ID = 'mergeEditor.Input';
+	static readonly EditorID = 'mergeEditor';
 
 	private _inputModel?: IMergeEditorInputModel;
 

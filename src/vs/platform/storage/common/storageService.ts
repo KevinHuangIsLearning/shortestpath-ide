@@ -116,14 +116,17 @@ export class RemoteStorageService extends AbstractStorageService {
 	}
 
 	protected async doInitialize(): Promise<void> {
-
-		// Init all storage locations
-		await Promises.settled([
+		const initializers = [
 			this.applicationStorage.init(),
-			this.applicationSharedStorage.init(),
-			this.profileStorage.init(),
-			this.workspaceStorage?.init() ?? Promise.resolve()
-		]);
+			this.applicationSharedStorage.init()
+		];
+		if (this.profileStorage !== this.applicationStorage) {
+			initializers.push(this.profileStorage.init());
+		}
+		if (this.workspaceStorage) {
+			initializers.push(this.workspaceStorage.init());
+		}
+		await Promises.settled(initializers);
 	}
 
 	protected getStorage(scope: StorageScope): IStorage | undefined {

@@ -20,14 +20,6 @@ const defaultFileNameTemplateOverrides: Record<string, string> = {
 	'牛客': 'NowCoder/{problemId}.{ext}'
 };
 
-export function registerCphSettings(context: vscode.ExtensionContext): void {
-	context.subscriptions.push(
-		vscode.commands.registerCommand('shortestpath.configureCph', () => openCphSettings()),
-		vscode.commands.registerCommand('shortestpath.configureOjMappings', () => openOjMappings()),
-		vscode.commands.registerCommand('shortestpath.configureVjudgeMappings', () => openVjudgeMappings())
-	);
-}
-
 function getState(): State {
 	const c = vscode.workspace.getConfiguration('judger.general');
 	const ojMapping = c.get<Record<string, { oj?: unknown }>>('ojMapping') ?? {};
