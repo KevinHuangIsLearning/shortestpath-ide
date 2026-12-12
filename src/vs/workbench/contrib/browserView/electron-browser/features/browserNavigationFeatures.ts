@@ -46,7 +46,7 @@ import {
 	IBrowserEditorWidget,
 	IBrowserUrlSuggestionAction,
 } from '../browserEditor.js';
-import { BrowserUrlBarWidget, IBrowserUrlBarHost, IUrlPickerItem } from '../widgets/browserUrlBarWidget.js';
+import { BrowserInlineAddressContext, BrowserUrlBarWidget, IBrowserUrlBarHost, IUrlPickerItem } from '../widgets/browserUrlBarWidget.js';
 
 const CONTEXT_BROWSER_CAN_GO_BACK = new RawContextKey<boolean>('browserCanGoBack', false, localize('browser.canGoBack', "Whether the browser can go back"));
 const CONTEXT_BROWSER_CAN_GO_FORWARD = new RawContextKey<boolean>('browserCanGoForward', false, localize('browser.canGoForward', "Whether the browser can go forward"));
@@ -117,6 +117,7 @@ class BrowserNavigationBar extends Disposable {
 		const urlBarHost: IBrowserUrlBarHost = {
 			get input() { return editor.input instanceof BrowserEditorInput ? editor.input : undefined; },
 			get isReadonly() { return editor.input instanceof BrowserEditorInput && editor.input.associatedResource !== undefined && !(findBrowserEditorOwner(editorService, editor.input)?.editor instanceof BrowserSourceEditorInput); },
+			get editInline() { return BrowserInlineAddressContext.getValue(editor.group.scopedContextKeyService); },
 			ensureBrowserFocus: () => editor.ensureBrowserFocus(),
 			getPrimaryActions: (text) => this._resolvePrimaryActions(text),
 			getPlaceholder: () => this._searchEngine

@@ -5,6 +5,8 @@
 
 # Verifying
 
+- [x] 2026-12-12 · 题目速记小窗内可打开网页，并可设置默认网址（例如 `docs.new`）。[交付报告](reports/problem-notes-2026-12-12.md)
+- [x] 2026-12-12 · 题目速记小窗可拖动位置并调整大小。[交付报告](reports/problem-notes-2026-12-12.md)
 
 # Solved
 

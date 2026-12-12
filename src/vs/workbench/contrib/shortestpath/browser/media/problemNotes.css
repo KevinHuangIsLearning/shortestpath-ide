@@ -10,8 +10,18 @@
 .shortestpath-notes-entry:hover { background: var(--vscode-toolbar-hoverBackground); }
 .shortestpath-notes-frame { position: absolute; right: 12px; bottom: 48px; max-width: calc(100% - 24px); max-height: calc(100% - 60px); box-sizing: border-box; display: flex; flex-direction: column; background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-widget-border, transparent); border-radius: 8px; box-shadow: 0 8px 28px var(--vscode-widget-shadow); }
 .shortestpath-notes-frame.maximized { inset: 0; max-width: none; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
+.shortestpath-notes-frame.positioned { right: auto; bottom: auto; }
 .shortestpath-notes-frame.maximized .shortestpath-notes-resize { display: none; }
-.shortestpath-notes-webview { flex: 1; min-height: 0; }
+.shortestpath-notes-toolbar { display: flex; align-items: center; flex-shrink: 0; min-height: 29px; padding: 0 4px 0 8px; border-bottom: 1px solid var(--vscode-panel-border); cursor: grab; touch-action: none; }
+.shortestpath-notes-toolbar:active { cursor: grabbing; }
+.shortestpath-notes-frame.maximized .shortestpath-notes-toolbar { cursor: default; }
+.shortestpath-notes-drag { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; user-select: none; }
+.shortestpath-notes-toolbar button { width: 24px; height: 24px; border: 0; padding: 0; border-radius: 4px; color: var(--vscode-foreground); background: transparent; cursor: pointer; }
+.shortestpath-notes-toolbar button.shortestpath-notes-content { width: auto; padding: 0 6px; white-space: nowrap; font: inherit; }
+.shortestpath-notes-toolbar button:hover, .shortestpath-notes-toolbar button[aria-pressed="true"] { background: var(--vscode-toolbar-hoverBackground); }
+.shortestpath-notes-toolbar button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.shortestpath-notes-webview, .shortestpath-notes-browser { flex: 1; min-height: 0; }
+.shortestpath-notes-frame [hidden] { display: none !important; }
 .shortestpath-notes-resize { position: absolute; touch-action: none; z-index: 1; }
 .shortestpath-notes-resize.top { top: -5px; left: 10px; right: 0; height: 5px; cursor: ns-resize; }
 .shortestpath-notes-resize.left { left: -5px; top: 10px; bottom: 0; width: 5px; cursor: ew-resize; }

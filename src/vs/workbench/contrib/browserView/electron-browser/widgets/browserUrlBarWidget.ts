@@ -12,6 +12,7 @@ import { Codicon } from '../../../../../base/common/codicons.js';
 import { KeyCode } from '../../../../../base/common/keyCodes.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
+import { RawContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hover.js';
 import { IQuickInputService, IQuickPick, IQuickPickItem, IQuickPickSeparator, QuickInputHideReason } from '../../../../../platform/quickinput/common/quickInput.js';
 import { BrowserEditorInput } from '../../common/browserEditorInput.js';
@@ -26,6 +27,8 @@ import {
 	IBrowserUrlSuggestionAction,
 	IBrowserUrlSuggestionProvider,
 } from '../browserEditor.js';
+
+export const BrowserInlineAddressContext = new RawContextKey<boolean>('browserInlineAddress', false);
 
 /**
  * Quick-pick item used by the URL picker. The built-in "Go to" fallback entry
@@ -45,6 +48,7 @@ export type IUrlPickerItem = IQuickPickItem & {
 export interface IBrowserUrlBarHost {
 	readonly input: BrowserEditorInput | undefined;
 	readonly isReadonly?: boolean;
+	readonly editInline?: boolean;
 	ensureBrowserFocus(): void;
 	/**
 	 * Resolve the built-in primary picker item(s) for the given (trimmed,
@@ -181,7 +185,7 @@ export class BrowserUrlBarWidget extends Disposable {
 	 * edit the URL (e.g. the "Focus URL Input" command / Ctrl+L).
 	 */
 	openUrlPicker(): void {
-		if (this._host.isReadonly) {
+		if (this._host.isReadonly || this._host.editInline) {
 			this.focusUrlInput();
 			return;
 		}
@@ -260,6 +264,10 @@ export class BrowserUrlBarWidget extends Disposable {
 			if (pendingMouseFocus) {
 				return;
 			}
+			if (this._host.editInline) {
+				this._selectAll();
+				return;
+			}
 			this._openPicker();
 		}));
 		this._register(addDisposableListener(this._urlDisplay, EventType.BLUR, () => {
@@ -301,7 +309,7 @@ export class BrowserUrlBarWidget extends Disposable {
 			if (selection && !selection.isCollapsed && selection.anchorNode && this._urlDisplay.contains(selection.anchorNode)) {
 				return;
 			}
-			if (this._host.isReadonly) {
+			if (this._host.isReadonly || this._host.editInline) {
 				this._selectAll();
 				return;
 			}
@@ -313,6 +321,9 @@ export class BrowserUrlBarWidget extends Disposable {
 		}));
 
 		this._register(addDisposableListener(this._urlDisplay, EventType.KEY_DOWN, (e: KeyboardEvent) => {
+			if (this._host.editInline && e.isComposing) {
+				return;
+			}
 			const event = new StandardKeyboardEvent(e);
 			if (event.keyCode === KeyCode.Enter) {
 				// Prevent contenteditable from inserting a newline.
@@ -349,7 +360,7 @@ export class BrowserUrlBarWidget extends Disposable {
 
 		// Any direct edit promotes to the picker, carrying the value and caret.
 		this._register(addDisposableListener(this._urlDisplay, 'input', () => {
-			if (this._picker.value) {
+			if (this._picker.value || this._host.editInline) {
 				return;
 			}
 			const value = this._urlDisplay.textContent ?? '';
