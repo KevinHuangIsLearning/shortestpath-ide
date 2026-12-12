@@ -234,6 +234,8 @@ import './contrib/speech/browser/speech.contribution.js';
 // Their UI entry points (chat view, agent host, inline chat, voice, MCP view, agent plugins)
 // are deliberately NOT registered here — no Copilot or chat extension is shipped.
 import './contrib/chat/browser/chat.shared.contribution.js';
+import './contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js';
+import './contrib/sessions/providers/agentsView/browser/agentsViewProviders.contribution.js';
 import './contrib/chat/browser/chat.contribution.js';
 import './contrib/chat/browser/chatSessions/chatSessions.contribution.js';
 import './contrib/chat/browser/agentSessions/agentHost/agentHost.shared.contribution.js';
