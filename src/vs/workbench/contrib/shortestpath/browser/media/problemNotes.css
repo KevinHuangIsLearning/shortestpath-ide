@@ -23,6 +23,12 @@
 .shortestpath-notes-webview, .shortestpath-notes-browser { flex: 1; min-height: 0; }
 .shortestpath-notes-frame [hidden] { display: none !important; }
 .shortestpath-notes-resize { position: absolute; touch-action: none; z-index: 1; }
-.shortestpath-notes-resize.top { top: -5px; left: 10px; right: 0; height: 5px; cursor: ns-resize; }
-.shortestpath-notes-resize.left { left: -5px; top: 10px; bottom: 0; width: 5px; cursor: ew-resize; }
-.shortestpath-notes-resize.corner { top: -6px; left: -6px; width: 12px; height: 12px; cursor: nwse-resize; }
+.shortestpath-notes-resize:is(.top, .bottom) { left: 6px; right: 6px; height: 6px; cursor: ns-resize; }
+.shortestpath-notes-resize:is(.left, .right) { top: 6px; bottom: 6px; width: 6px; cursor: ew-resize; }
+.shortestpath-notes-resize:is(.top, .top-left, .top-right) { top: -6px; }
+.shortestpath-notes-resize:is(.bottom, .bottom-left, .bottom-right) { bottom: -6px; }
+.shortestpath-notes-resize:is(.left, .top-left, .bottom-left) { left: -6px; }
+.shortestpath-notes-resize:is(.right, .top-right, .bottom-right) { right: -6px; }
+.shortestpath-notes-resize:is(.top-left, .top-right, .bottom-left, .bottom-right) { width: 12px; height: 12px; }
+.shortestpath-notes-resize:is(.top-left, .bottom-right) { cursor: nwse-resize; }
+.shortestpath-notes-resize:is(.top-right, .bottom-left) { cursor: nesw-resize; }

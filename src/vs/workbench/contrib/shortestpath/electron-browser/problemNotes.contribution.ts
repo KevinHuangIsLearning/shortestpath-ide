@@ -35,6 +35,7 @@ import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
 import { IWebviewWorkbenchService } from '../../webviewPanel/browser/webviewWorkbenchService.js';
 
 const websiteSetting = 'shortestpath.problemNotes.defaultWebsite';
+const resizeHandleInset = 6;
 const chinese = getNLSLanguage()?.startsWith('zh');
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	id: 'shortestpath',
@@ -378,8 +379,8 @@ class ProblemNotesContribution extends Disposable {
 				frame.style.width = entry.maximized ? '100%' : `${entry.width}px`;
 				frame.style.height = entry.maximized ? '100%' : `${entry.height}px`;
 				const position = !entry.maximized ? entry.position : undefined;
-				frame.style.left = position ? `${Math.max(0, Math.min(position.left, root.clientWidth - frame.offsetWidth))}px` : '';
-				frame.style.top = position ? `${Math.max(0, Math.min(position.top, root.clientHeight - frame.offsetHeight))}px` : '';
+				frame.style.left = position ? `${Math.max(resizeHandleInset, Math.min(position.left, root.clientWidth - frame.offsetWidth - resizeHandleInset))}px` : '';
+				frame.style.top = position ? `${Math.max(resizeHandleInset, Math.min(position.top, root.clientHeight - frame.offsetHeight - resizeHandleInset))}px` : '';
 				frame.classList.toggle('positioned', !!position);
 				updateContentLayout();
 			};
@@ -450,20 +451,29 @@ class ProblemNotesContribution extends Disposable {
 					layoutPanel();
 				});
 			}));
-			for (const direction of ['top', 'left', 'corner']) {
+			for (const [direction, horizontal, vertical] of [
+				['top', 0, -1], ['right', 1, 0], ['bottom', 0, 1], ['left', -1, 0],
+				['top-left', -1, -1], ['top-right', 1, -1], ['bottom-left', -1, 1], ['bottom-right', 1, 1],
+			] as const) {
 				const handle = append(frame, $(`.shortestpath-notes-resize.${direction}`));
 				this.surface.add(addDisposableListener(handle, 'pointerdown', (event: PointerEvent) => {
 					if (event.button !== 0 || entry.maximized) { return; }
 					const start = { left: frame.offsetLeft, top: frame.offsetTop, width: frame.offsetWidth, height: frame.offsetHeight };
 					this.trackFrameDrag(handle, event, (dx, dy) => {
-						if (direction !== 'top') {
-							entry.width = Math.min(Math.max(240, start.width - dx), entry.position ? start.left + start.width : Math.max(0, root.clientWidth - 24));
-							if (entry.position) { entry.position.left = start.left + start.width - entry.width; }
+						const position = { left: start.left, top: start.top };
+						if (horizontal) {
+							const availableWidth = horizontal < 0 ? start.left + start.width : root.clientWidth - start.left;
+							const maxWidth = Math.max(0, Math.min(root.clientWidth - 24, availableWidth - resizeHandleInset));
+							entry.width = Math.min(Math.max(Math.min(240, start.width), start.width + horizontal * dx), maxWidth);
+							if (horizontal < 0) { position.left += start.width - entry.width; }
 						}
-						if (direction !== 'left') {
-							entry.height = Math.min(Math.max(180, start.height - dy), entry.position ? start.top + start.height : Math.max(0, root.clientHeight - 60));
-							if (entry.position) { entry.position.top = start.top + start.height - entry.height; }
+						if (vertical) {
+							const availableHeight = vertical < 0 ? start.top + start.height : root.clientHeight - start.top;
+							const maxHeight = Math.max(0, Math.min(root.clientHeight - 60, availableHeight - resizeHandleInset));
+							entry.height = Math.min(Math.max(Math.min(180, start.height), start.height + vertical * dy), maxHeight);
+							if (vertical < 0) { position.top += start.height - entry.height; }
 						}
+						entry.position = position;
 						layoutPanel();
 					});
 				}));
