@@ -77,6 +77,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: pnpm-lock.yaml
       - name: Locate Visual Studio C++ toolchain
         shell: pwsh
         run: |
@@ -106,14 +107,9 @@ jobs:
         run: |
           . build/azure-pipelines/win32/exec.ps1
           $ErrorActionPreference = 'Stop'
-          $npmrc = Get-Content .npmrc -Raw
-          try {
-            $npmrc -replace '(?m)^build_from_source=.*\r?\n?', '' | Set-Content .npmrc -NoNewline
-            exec { npm ci }
-          } finally {
-            [System.IO.File]::WriteAllText((Resolve-Path .npmrc), $npmrc)
-          }
-          exec { npm rebuild '@vscode/policy-watcher' '@vscode/spdlog' '@vscode/sqlite3' 'native-keymap' --build-from-source --foreground-scripts }
+          exec { npm install -g pnpm@12.16.0 }
+          exec { pnpm install --frozen-lockfile }
+          exec { npm run install-oi-extensions }
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Build bundled OI extensions
@@ -260,15 +256,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: pnpm-lock.yaml
       - name: Install dependencies
         run: |
-          npmrc=$(cat .npmrc)
-          trap 'printf "%s" "$npmrc" > .npmrc' EXIT
-          sed -i '' '/^build_from_source=/d' .npmrc
-          npm ci
-          printf "%s" "$npmrc" > .npmrc
-          trap - EXIT
-          npm rebuild @vscode/policy-watcher @vscode/spdlog @vscode/sqlite3 native-keymap --build-from-source --foreground-scripts
+          npm install -g pnpm@12.16.0
+          pnpm install --frozen-lockfile
+          npm run install-oi-extensions
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Build bundled OI extensions
@@ -328,6 +321,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: pnpm-lock.yaml
       - name: Build Linux packages for the Ubuntu 20.04 ABI baseline
         run: ./scripts/build-linux-focal.sh
         env:

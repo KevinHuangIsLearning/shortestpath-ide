@@ -29,6 +29,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Locate Visual Studio C++ toolchain
         shell: pwsh
@@ -62,16 +63,9 @@ jobs:
         run: |
           . build/azure-pipelines/win32/exec.ps1
           $ErrorActionPreference = 'Stop'
-          exec { npm ci }
-          $nativeBindings = @(
-            'node_modules\@vscode\policy-watcher\build\Release\vscode-policy-watcher.node',
-            'node_modules\@vscode\spdlog\build\Release\spdlog.node',
-            'node_modules\@vscode\sqlite3\build\Release\vscode-sqlite3.node',
-            'node_modules\native-keymap\build\Release\keymapping.node'
-          )
-          if ($nativeBindings.Where({ -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count -gt 0) {
-            exec { npm rebuild '@vscode/policy-watcher' '@vscode/spdlog' '@vscode/sqlite3' 'native-keymap' --foreground-scripts }
-          }
+          exec { npm install -g pnpm@12.16.0 }
+          exec { pnpm install --frozen-lockfile }
+          exec { npm run install-oi-extensions }
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

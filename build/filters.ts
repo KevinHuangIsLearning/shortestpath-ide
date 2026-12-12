@@ -60,6 +60,7 @@ export const all = Object.freeze<string[]>([
 	'!extensions/**/out*/**',
 	'!extensions/**/*-out/**',
 	'!test/**/out/**',
+	'!build/ripple/target/**',
 	'!**/node_modules/**',
 	'!**/*.js.map',
 	'!**/*.tsbuildinfo',
@@ -75,7 +76,7 @@ export const unicodeFilter = Object.freeze<string[]>([
 	'!LICENSES.chromium.html',
 	'!**/LICENSE',
 
-	'!**/*.{dll,exe,png,bmp,jpg,gif,scpt,cur,ttf,woff,eot,template,ico,icns,opus,wasm}',
+	'!**/*.{dll,exe,png,bmp,jpg,gif,webp,scpt,cur,ttf,woff,eot,template,ico,icns,opus,wasm}',
 	'!**/test/**',
 	'!**/*.test.ts',
 	'!**/*.{d.ts,json,md}',
@@ -88,7 +89,7 @@ export const unicodeFilter = Object.freeze<string[]>([
 	'!extensions/markdown-language-features/notebook-out/*.js',
 	'!extensions/markdown-language-features/markdown-editor-out/*.js',
 	'!extensions/markdown-math/notebook-out/**',
-	'!extensions/mermaid-markdown-features/chat-webview-out/**',
+	'!extensions/mermaid-markdown-features/webview-out/**',
 	'!extensions/ipynb/notebook-out/**',
 	'!extensions/notebook-renderers/renderer-out/**',
 	'!extensions/php-language-features/src/features/phpGlobalFunctions.ts',
@@ -179,6 +180,8 @@ export const indentationFilter = Object.freeze<string[]>([
 	'!build/darwin/patch-dmg.py',
 	'!scripts/delete_legacy_release_binaries.py',
 	'!build/npm/gyp/patches/gyp_spectre_mitigation_support.patch',
+	'!build/npm/patches/*.patch',
+	'!scripts/agent-host-protocol.patch',
 	'!product.overrides.json',
 	'!src/vs/platform/endpoint/common/licenseAgreement.ts',
 
@@ -204,6 +207,7 @@ export const indentationFilter = Object.freeze<string[]>([
 	// except multiple specific files
 	'!**/package.json',
 	'!**/package-lock.json',
+	'!**/Cargo.lock',
 
 	// except multiple specific folders
 	'!**/codicon/**',
@@ -223,12 +227,12 @@ export const indentationFilter = Object.freeze<string[]>([
 	'!src/vs/*/**/*.d.ts',
 	'!src/typings/**/*.d.ts',
 	'!extensions/**/*.d.ts',
-	'!**/*.{svg,exe,png,bmp,jpg,gif,scpt,bat,cmd,cur,ttf,woff,woff2,eot,md,ps1,psm1,template,yaml,yml,d.ts.recipe,ico,icns,plist,opus,admx,adml,wasm}',
+	'!**/*.{svg,exe,png,bmp,jpg,gif,webp,scpt,bat,cmd,cur,ttf,woff,eot,md,ps1,psm1,template,yaml,yml,d.ts.recipe,ico,icns,plist,opus,admx,adml,wasm}',
 	'!build/{lib,download,linux,darwin}/**/*.js',
 	'!build/**/*.sh',
 	'!build/azure-pipelines/**/*.js',
 	'!build/azure-pipelines/**/*.config',
-	'!build/npm/gyp/custom-headers/**',
+	'!build/npm/headers/**',
 	'!**/Dockerfile',
 	'!**/Dockerfile.*',
 	'!**/*.Dockerfile',
@@ -236,9 +240,7 @@ export const indentationFilter = Object.freeze<string[]>([
 	'!**/*.tiff',
 
 	// except for built files
-	'!extensions/mermaid-markdown-features/chat-webview-out/*.js',
-	'!extensions/mermaid-markdown-features/markdown-preview-out/*.js',
-	'!extensions/mermaid-markdown-features/notebook-out/*.js',
+	'!extensions/mermaid-markdown-features/webview-out/*.js',
 	'!extensions/markdown-language-features/media/*.js',
 	'!extensions/markdown-language-features/markdown-editor-out/*.js',
 	'!extensions/markdown-language-features/notebook-out/*.js',
@@ -276,6 +278,7 @@ export const copyrightFilter = Object.freeze<string[]>([
 	// Binary files have no source header, including when indentation checks are skipped.
 	'!**/*.{dll,exe,bmp,jpg,scpt,cur,ttf,woff,eot}',
 	'!**/*.gif',
+	'!**/*.webp',
 	'!**/*.opus',
 	'!**/*.mp3',
 	'!**/*.icns',
@@ -294,6 +297,8 @@ export const copyrightFilter = Object.freeze<string[]>([
 	'!**/*.provisionprofile',
 
 	// Assets, fixtures and generated output carry no source header.
+	'!**/Cargo.lock',
+	'!build/npm/patches/*.patch',
 	'!**/*.{svg,ps1,psm1,woff,woff2,ttf,tst,scm,jxs,yaml,yml,isl,toml,zip,plist,adml,admx,code-snippets,d.ts}',
 	'!**/dist/**',
 	'!**/fixtures/**',
@@ -313,7 +318,7 @@ export const copyrightFilter = Object.freeze<string[]>([
 	'!build/darwin/patch-dmg.py',
 	'!scripts/delete_legacy_release_binaries.py',
 	'!build/linux/libcxx-fetcher.*',
-	'!build/npm/gyp/custom-headers/**',
+	'!build/npm/headers/**',
 	'!resources/linux/snap/snapcraft.yaml',
 	'!resources/win32/bin/code.js',
 	'!resources/completions/**',
@@ -328,9 +333,7 @@ export const copyrightFilter = Object.freeze<string[]>([
 	'!extensions/*/server/bin/*',
 	'!src/vs/platform/agentHost/node/codex/protocol/generated/**',
 	'!src/vs/workbench/contrib/terminal/common/scripts/psreadline/**',
-	'!extensions/mermaid-markdown-features/chat-webview-out/**',
-	'!extensions/mermaid-markdown-features/markdown-preview-out/**',
-	'!extensions/mermaid-markdown-features/notebook-out/**',
+	'!extensions/mermaid-markdown-features/webview-out/**',
 
 	// vendored third-party libraries
 	'!src/vs/base/common/lit-html/**',
@@ -375,7 +378,7 @@ export const tsFormattingFilter = Object.freeze<string[]>([
 	'!extensions/copilot/**',
 ]);
 
-export const eslintFilter = Object.freeze<string[]>([
+export const lintFilter = Object.freeze<string[]>([
 	'**/*.{js,cjs,mjs}',
 	'**/*.{ts,tsx,mts,cts}',
 	'.eslint-plugin-local/**/*.ts',

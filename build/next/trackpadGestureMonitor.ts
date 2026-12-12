@@ -13,7 +13,7 @@ export async function buildTrackpadGestureMonitor(root: string, outDir: string):
 	if (process.platform !== 'darwin') {
 		return;
 	}
-	const version = /^target="([^"]+)"/m.exec(await fs.readFile(path.join(root, '.npmrc'), 'utf8'))?.[1];
+	const version: string = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).nativeBuild.target;
 	if (!version) {
 		throw new Error('Missing Electron header version');
 	}

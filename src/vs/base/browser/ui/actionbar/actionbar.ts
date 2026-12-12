@@ -211,7 +211,8 @@ export class ActionBar extends Disposable implements IActionRunner {
 
 		this.focusTracker = this._register(DOM.trackFocus(this.domNode));
 		this._register(this.focusTracker.onDidBlur(() => {
-			if (DOM.getActiveElement() === this.domNode || !DOM.isAncestor(DOM.getActiveElement(), this.domNode)) {
+			const activeElement = DOM.getActiveElement(this.domNode.ownerDocument);
+			if (activeElement === this.domNode || !DOM.isAncestor(activeElement, this.domNode)) {
 				this._onDidBlur.fire();
 				this.previouslyFocusedItem = this.focusedItem;
 				this.focusedItem = undefined;
@@ -273,9 +274,11 @@ export class ActionBar extends Disposable implements IActionRunner {
 	}
 
 	private isTriggerKeyEvent(event: StandardKeyboardEvent): boolean {
+		const item = this.focusedItem !== undefined ? this.viewItems[this.focusedItem] : undefined;
+		const hasAlternative = item instanceof BaseActionViewItem && item.getActionToRun(event) !== item._action;
 		let ret = false;
 		this._triggerKeys.keys.forEach(keyCode => {
-			ret = ret || event.equals(keyCode);
+			ret = ret || event.equals(keyCode) || (hasAlternative && event.equals(keyCode | (event.altKey ? KeyMod.Alt : 0) | (event.shiftKey ? KeyMod.Shift : 0)));
 		});
 
 		return ret;
@@ -618,7 +621,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		const actionViewItem = this.viewItems[this.focusedItem];
 		if (actionViewItem instanceof BaseActionViewItem) {
 			const context = (actionViewItem._context === null || actionViewItem._context === undefined) ? event : actionViewItem._context;
-			this.run(actionViewItem._action, context);
+			this.run(actionViewItem.getActionToRun(event), context);
 		}
 	}
 

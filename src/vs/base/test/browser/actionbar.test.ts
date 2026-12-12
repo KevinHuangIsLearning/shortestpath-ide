@@ -6,9 +6,10 @@
 import assert from 'assert';
 import { ActionBar, prepareActions } from '../../browser/ui/actionbar/actionbar.js';
 import { ActionViewItem } from '../../browser/ui/actionbar/actionViewItems.js';
+import { $, append } from '../../browser/dom.js';
+import { toDisposable } from '../../common/lifecycle.js';
 import { createToggleActionViewItemProvider, ToggleActionViewItem, unthemedToggleStyles } from '../../browser/ui/toggle/toggle.js';
 import { Action, Separator } from '../../common/actions.js';
-import { toDisposable } from '../../common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 
 suite('Actionbar', () => {
@@ -103,6 +104,29 @@ suite('Actionbar', () => {
 			assert.strictEqual(document.activeElement, editor);
 		});
 	});
+	for (const focusElsewhere of [false, true]) {
+		test(`clear preserves focus only while the action bar owns it (focus elsewhere: ${focusElsewhere})`, () => {
+			const container = append(document.body, $('div'));
+			store.add(toDisposable(() => container.remove()));
+			const button = append(container, $('button'));
+			const actionbar = store.add(new ActionBar(container));
+			const action = store.add(new Action('action', 'Action'));
+			actionbar.push(action);
+			actionbar.focus(0);
+			assert.strictEqual(actionbar.isFocused(0), true);
+
+			if (focusElsewhere) {
+				button.focus();
+			}
+			actionbar.clear();
+			actionbar.push(action);
+
+			assert.deepStrictEqual({
+				actionFocused: actionbar.isFocused(0),
+				buttonFocused: document.activeElement === button,
+			}, { actionFocused: !focusElsewhere, buttonFocused: focusElsewhere });
+		});
+	}
 
 	suite('ToggleActionViewItemProvider', () => {
 

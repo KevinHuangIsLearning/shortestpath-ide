@@ -5,11 +5,11 @@
 
 import { joinPath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
-import { coalesceInPlace } from '../../../../base/common/arrays.js';
+import { coalesce } from '../../../../base/common/arrays.js';
 import { equals, deepClone } from '../../../../base/common/objects.js';
-import { Promises, ResourceQueue } from '../../../../base/common/async.js';
+import { DeferredPromise, Promises, ResourceQueue } from '../../../../base/common/async.js';
 import { IResolvedWorkingCopyBackup, IWorkingCopyBackupService } from './workingCopyBackup.js';
-import { IFileService, FileOperationError, FileOperationResult } from '../../../../platform/files/common/files.js';
+import { IFileService, FileOperationError, FileOperationResult, FileSystemProviderCapabilities } from '../../../../platform/files/common/files.js';
 import { ResourceMap } from '../../../../base/common/map.js';
 import { isReadableStream, peekStream } from '../../../../base/common/stream.js';
 import { bufferToStream, prefixedBufferReadable, prefixedBufferStream, readableToBuffer, streamToBuffer, VSBuffer, VSBufferReadable, VSBufferReadableStream } from '../../../../base/common/buffer.js';
@@ -20,6 +20,7 @@ import { Schemas } from '../../../../base/common/network.js';
 import { hash } from '../../../../base/common/hash.js';
 import { isEmptyObject } from '../../../../base/common/types.js';
 import { IWorkingCopyBackupMeta, IWorkingCopyIdentifier, NO_TYPE_ID } from './workingCopy.js';
+import { WORKING_COPY_BACKUP_TEMP_FILE_SUFFIX } from '../../../../platform/backup/common/backup.js';
 
 export class WorkingCopyBackupsModel {
 
@@ -37,22 +38,14 @@ export class WorkingCopyBackupsModel {
 
 	private async resolve(): Promise<void> {
 		try {
-			// Resolve known backup directories in the same traversal. The root
-			// listing already tells the file service these entries are directories.
-			const backupRootStat = await this.fileService.resolve(this.backupRoot, {
-				resolveTo: [
-					joinPath(this.backupRoot, Schemas.file),
-					joinPath(this.backupRoot, Schemas.untitled),
-					joinPath(this.backupRoot, Schemas.vscodeRemote),
-				]
-			});
+			const backupRootStat = await this.fileService.resolve(this.backupRoot);
 			if (backupRootStat.children) {
 				await Promises.settled(backupRootStat.children
 					.filter(child => child.isDirectory)
 					.map(async backupSchemaFolder => {
 
-						// Other working-copy providers can use their own URI schemes.
-						const backups = backupSchemaFolder.children ?? (await this.fileService.resolve(backupSchemaFolder.resource)).children;
+						// Read backup directory for backups
+						const backupSchemaFolderStat = await this.fileService.resolve(backupSchemaFolder.resource);
 
 						// Remember known backups in our caches
 						//
@@ -62,9 +55,11 @@ export class WorkingCopyBackupsModel {
 						// preamble. Instead, when backups are actually
 						// resolved, the meta data will be added via
 						// additional `update` calls.
-						for (const backupForSchema of backups ?? []) {
-							if (!backupForSchema.isDirectory) {
-								this.add(backupForSchema.resource);
+						if (backupSchemaFolderStat.children) {
+							for (const backupForSchema of backupSchemaFolderStat.children) {
+								if (!backupForSchema.isDirectory && !backupForSchema.name.endsWith(WORKING_COPY_BACKUP_TEMP_FILE_SUFFIX)) {
+									this.add(backupForSchema.resource);
+								}
 							}
 						}
 					}));
@@ -127,6 +122,8 @@ export abstract class WorkingCopyBackupService extends Disposable implements IWo
 	declare readonly _serviceBrand: undefined;
 
 	private impl: WorkingCopyBackupServiceImpl | InMemoryWorkingCopyBackupService;
+	private readonly pendingOperations = new Set<Promise<void>>();
+	private backupPathTransition: DeferredPromise<void> | undefined;
 
 	constructor(
 		backupWorkspaceHome: URI | undefined,
@@ -163,15 +160,15 @@ export abstract class WorkingCopyBackupService extends Disposable implements IWo
 	}
 
 	backup(identifier: IWorkingCopyIdentifier, content?: VSBufferReadableStream | VSBufferReadable, versionId?: number, meta?: IWorkingCopyBackupMeta, token?: CancellationToken): Promise<void> {
-		return this.impl.backup(identifier, content, versionId, meta, token);
+		return this.trackOperation(() => this.impl.backup(identifier, content, versionId, meta, token));
 	}
 
 	discardBackup(identifier: IWorkingCopyIdentifier, token?: CancellationToken): Promise<void> {
-		return this.impl.discardBackup(identifier, token);
+		return this.trackOperation(() => this.impl.discardBackup(identifier, token));
 	}
 
 	discardBackups(filter?: { except: IWorkingCopyIdentifier[] }): Promise<void> {
-		return this.impl.discardBackups(filter);
+		return this.trackOperation(() => this.impl.discardBackups(filter));
 	}
 
 	getBackups(): Promise<IWorkingCopyIdentifier[]> {
@@ -187,7 +184,39 @@ export abstract class WorkingCopyBackupService extends Disposable implements IWo
 	}
 
 	joinBackups(): Promise<void> {
+		if (this.backupPathTransition) {
+			return this.backupPathTransition.p.then(() => this.joinBackups());
+		}
+		if (this.pendingOperations.size > 0) {
+			return Promise.allSettled([...this.pendingOperations]).then(() => this.impl.joinBackups());
+		}
 		return this.impl.joinBackups();
+	}
+
+	/** Drains current writes and defers mutations until the backup directory has been migrated. */
+	async withBackupPathTransition<T>(transition: () => Promise<T>): Promise<T> {
+		if (this.backupPathTransition) {
+			throw new Error('Backup path transition already in progress');
+		}
+
+		const pending = this.backupPathTransition = new DeferredPromise<void>();
+		try {
+			await Promises.settled([...this.pendingOperations]);
+			return await transition();
+		} finally {
+			this.backupPathTransition = undefined;
+			pending.complete();
+		}
+	}
+
+	private trackOperation(operation: () => Promise<void>): Promise<void> {
+		const pending = this.backupPathTransition ? this.backupPathTransition.p.then(operation) : operation();
+		this.pendingOperations.add(pending);
+		pending.then(
+			() => this.pendingOperations.delete(pending),
+			() => this.pendingOperations.delete(pending)
+		);
+		return pending;
 	}
 }
 
@@ -282,8 +311,22 @@ class WorkingCopyBackupServiceImpl extends Disposable implements IWorkingCopyBac
 				backupBuffer = VSBuffer.concat([preambleBuffer, VSBuffer.fromString('')]);
 			}
 
-			// Write backup via file service
-			await this.fileService.writeFile(backupResource, backupBuffer);
+			if (this.fileService.hasCapability(backupResource, FileSystemProviderCapabilities.FileAtomicRename)) {
+				const temporaryResource = backupResource.with({ path: `${backupResource.path}${WORKING_COPY_BACKUP_TEMP_FILE_SUFFIX}` });
+				try {
+					await this.fileService.writeFile(temporaryResource, backupBuffer);
+					await this.fileService.move(temporaryResource, backupResource, true, { atomic: true });
+				} catch (error) {
+					try {
+						await this.deleteIgnoreFileNotFound(temporaryResource);
+					} catch (cleanupError) {
+						this.logService.error(cleanupError);
+					}
+					throw error;
+				}
+			} else {
+				await this.fileService.writeFile(backupResource, backupBuffer);
+			}
 
 			//
 			// Update model
@@ -373,8 +416,7 @@ class WorkingCopyBackupServiceImpl extends Disposable implements IWorkingCopyBac
 
 		const backups = await Promise.all(model.get().map(backupResource => this.resolveIdentifier(backupResource, model)));
 
-		coalesceInPlace(backups);
-		return backups;
+		return coalesce(backups);
 	}
 
 	private async resolveIdentifier(backupResource: URI, model: WorkingCopyBackupsModel): Promise<IWorkingCopyIdentifier | undefined> {
@@ -385,14 +427,13 @@ class WorkingCopyBackupServiceImpl extends Disposable implements IWorkingCopyBac
 				return; // require backup to be present
 			}
 
-			// Locate the preamble in bytes so the backup body never needs decoding here.
-			const { value } = await this.fileService.readFile(backupResource, { length: WorkingCopyBackupServiceImpl.PREAMBLE_MAX_LENGTH });
-			const preambleEnd = value.buffer.indexOf(WorkingCopyBackupServiceImpl.PREAMBLE_END_MARKER_CHARCODE);
-			if (preambleEnd <= 0) {
+			// Read the entire backup preamble by reading up to
+			// `PREAMBLE_MAX_LENGTH` in the backup file until
+			// the `PREAMBLE_END_MARKER` is found
+			const backupPreamble = await this.readToMatchingString(backupResource, WorkingCopyBackupServiceImpl.PREAMBLE_END_MARKER, WorkingCopyBackupServiceImpl.PREAMBLE_MAX_LENGTH);
+			if (!backupPreamble) {
 				return;
 			}
-			const backupPreamble = value.slice(0, preambleEnd).toString();
-			if (!backupPreamble) { return; }
 
 			// Figure out the offset in the preamble where meta
 			// information possibly starts. This can be `-1` for
@@ -424,6 +465,18 @@ class WorkingCopyBackupServiceImpl extends Disposable implements IWorkingCopyBac
 		});
 
 		return res;
+	}
+
+	private async readToMatchingString(backupResource: URI, matchingString: string, maximumBytesToRead: number): Promise<string | undefined> {
+		const contents = (await this.fileService.readFile(backupResource, { length: maximumBytesToRead })).value.toString();
+
+		const matchingStringIndex = contents.indexOf(matchingString);
+		if (matchingStringIndex >= 0) {
+			return contents.substr(0, matchingStringIndex);
+		}
+
+		// Unable to find matching string in file
+		return undefined;
 	}
 
 	async resolve<T extends IWorkingCopyBackupMeta>(identifier: IWorkingCopyIdentifier): Promise<IResolvedWorkingCopyBackup<T> | undefined> {
@@ -522,7 +575,7 @@ export class InMemoryWorkingCopyBackupService extends Disposable implements IWor
 
 	declare readonly _serviceBrand: undefined;
 
-	private backups = new ResourceMap<{ typeId: string; content: VSBuffer; meta?: IWorkingCopyBackupMeta }>();
+	private backups = new ResourceMap<{ resource: URI; typeId: string; content: VSBuffer; meta?: IWorkingCopyBackupMeta }>();
 
 	hasBackupSync(identifier: IWorkingCopyIdentifier, versionId?: number): boolean {
 		const backupResource = this.toBackupResource(identifier);
@@ -533,6 +586,7 @@ export class InMemoryWorkingCopyBackupService extends Disposable implements IWor
 	async backup(identifier: IWorkingCopyIdentifier, content?: VSBufferReadable | VSBufferReadableStream, versionId?: number, meta?: IWorkingCopyBackupMeta, token?: CancellationToken): Promise<void> {
 		const backupResource = this.toBackupResource(identifier);
 		this.backups.set(backupResource, {
+			resource: identifier.resource,
 			typeId: identifier.typeId,
 			content: content instanceof VSBuffer ? content : content ? isReadableStream(content) ? await streamToBuffer(content) : readableToBuffer(content) : VSBuffer.fromString(''),
 			meta
@@ -550,7 +604,7 @@ export class InMemoryWorkingCopyBackupService extends Disposable implements IWor
 	}
 
 	async getBackups(): Promise<IWorkingCopyIdentifier[]> {
-		return Array.from(this.backups.entries()).map(([resource, backup]) => ({ typeId: backup.typeId, resource }));
+		return Array.from(this.backups.values()).map(backup => ({ typeId: backup.typeId, resource: backup.resource }));
 	}
 
 	async discardBackup(identifier: IWorkingCopyIdentifier): Promise<void> {
@@ -576,7 +630,8 @@ export class InMemoryWorkingCopyBackupService extends Disposable implements IWor
 	}
 
 	toBackupResource(identifier: IWorkingCopyIdentifier): URI {
-		return URI.from({ scheme: Schemas.inMemory, path: hashIdentifier(identifier) });
+		// Prevent single-letter URI schemes from being normalised as drive letters.
+		return URI.from({ scheme: Schemas.inMemory, path: `/backup/${identifier.resource.toString()}`, query: JSON.stringify(identifier.typeId) });
 	}
 
 	async joinBackups(): Promise<void> {

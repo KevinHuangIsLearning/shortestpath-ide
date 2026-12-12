@@ -23,7 +23,6 @@ export class DefaultConfiguration extends Disposable {
 	readonly onDidChangeConfiguration = this._onDidChangeConfiguration.event;
 
 	private _configurationModel: ConfigurationModel;
-	private initialized = false;
 	get configurationModel(): ConfigurationModel {
 		return this._configurationModel;
 	}
@@ -33,11 +32,14 @@ export class DefaultConfiguration extends Disposable {
 		this._configurationModel = ConfigurationModel.createEmptyModel(logService);
 	}
 
+	private listening = false;
+
 	async initialize(): Promise<ConfigurationModel> {
-		if (!this.initialized) {
-			this.resetConfigurationModel();
+		this.resetConfigurationModel();
+		// Initialized again as the window's workspace changes in place: listen only once
+		if (!this.listening) {
+			this.listening = true;
 			this._register(Registry.as<IConfigurationRegistry>(Extensions.Configuration).onDidUpdateConfiguration(({ properties, defaultsOverrides }) => this.onDidUpdateConfiguration(Array.from(properties), defaultsOverrides)));
-			this.initialized = true;
 		}
 		return this.configurationModel;
 	}
@@ -48,7 +50,7 @@ export class DefaultConfiguration extends Disposable {
 	}
 
 	protected onDidUpdateConfiguration(properties: string[], defaultsOverrides?: boolean): void {
-		this.updateConfigurationModel(properties, Registry.as<IConfigurationRegistry>(Extensions.Configuration).getConfigurationProperties());
+		this.updateConfigurationModel(properties, this.getConfigurationProperties());
 		this._onDidChangeConfiguration.fire({ defaults: this.configurationModel, properties });
 	}
 
@@ -58,25 +60,34 @@ export class DefaultConfiguration extends Disposable {
 
 	private resetConfigurationModel(): void {
 		this._configurationModel = ConfigurationModel.createEmptyModel(this.logService);
-		const properties = Registry.as<IConfigurationRegistry>(Extensions.Configuration).getConfigurationProperties();
-		this.updateConfigurationModel(Object.keys(properties), properties, true);
+		const properties = this.getConfigurationProperties();
+		this.updateConfigurationModel(Object.keys(properties), properties);
 	}
 
-	private updateConfigurationModel(properties: string[], configurationProperties: IStringDictionary<IRegisteredConfigurationPropertySchema>, fromEmptyModel = false): void {
+	private getConfigurationProperties(): IStringDictionary<IRegisteredConfigurationPropertySchema> {
+		const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
+		const properties = { ...registry.getConfigurationProperties() };
+		// Hidden experimental settings need defaults and change events too, while
+		// remaining absent from the schemas used by the Settings UI.
+		for (const [key, property] of Object.entries(registry.getExcludedConfigurationProperties())) {
+			if (property.experiment) {
+				properties[key] = property;
+			}
+		}
+		return properties;
+	}
+
+	private updateConfigurationModel(properties: string[], configurationProperties: IStringDictionary<IRegisteredConfigurationPropertySchema>): void {
 		const configurationDefaultsOverrides = this.getConfigurationDefaultOverrides();
 		for (const key of properties) {
 			const defaultOverrideValue = configurationDefaultsOverrides[key];
 			const propertySchema = configurationProperties[key];
-			if (defaultOverrideValue === undefined && !propertySchema) {
-				this._configurationModel.removeValue(key);
-				continue;
-			}
-			const value = defaultOverrideValue !== undefined ? defaultOverrideValue : this.getDefaultValue(key, propertySchema);
-			if (fromEmptyModel) {
-				// The registry's own keys are unique, so there is nothing to look up.
-				this._configurationModel.addValue(key, value);
+			if (defaultOverrideValue !== undefined) {
+				this._configurationModel.setValue(key, defaultOverrideValue);
+			} else if (propertySchema) {
+				this._configurationModel.setValue(key, this.getDefaultValue(key, propertySchema));
 			} else {
-				this._configurationModel.setValue(key, value);
+				this._configurationModel.removeValue(key);
 			}
 		}
 	}
@@ -107,7 +118,6 @@ export class PolicyConfiguration extends Disposable implements IPolicyConfigurat
 	readonly onDidChangeConfiguration = this._onDidChangeConfiguration.event;
 
 	private readonly configurationRegistry: IConfigurationRegistry;
-	private initialization: Promise<void> | undefined;
 
 	private _configurationModel: ConfigurationModel;
 	get configurationModel() { return this._configurationModel; }
@@ -128,31 +138,22 @@ export class PolicyConfiguration extends Disposable implements IPolicyConfigurat
 		this.configurationRegistry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
 	}
 
-	async initialize(): Promise<ConfigurationModel> {
-		const initialization = this.initialization ??= this.initializePolicies();
-		try {
-			await initialization;
-		} catch (error) {
-			if (this.initialization === initialization) {
-				this.initialization = undefined;
-			}
-			throw error;
-		}
-		return this._configurationModel;
-	}
+	private listening = false;
 
-	private async initializePolicies(): Promise<void> {
+	async initialize(): Promise<ConfigurationModel> {
 		this.logService.trace('PolicyConfiguration#initialize');
 
-		const keys = new Set(this.configurationRegistry.getPolicyConfigurations().values());
-		for (const references of this.configurationRegistry.getPolicyReferenceConfigurations().values()) {
-			for (const key of references) {
-				keys.add(key);
-			}
+		this.update(await this.updatePolicyDefinitions([
+			...this.defaultConfiguration.configurationModel.keys,
+			...Object.keys(this.configurationRegistry.getExcludedConfigurationProperties()),
+		]), false);
+		// Initialized again as the window's workspace changes in place: listen only once
+		if (!this.listening) {
+			this.listening = true;
+			this._register(this.policyService.onDidChange(policyNames => this.onDidChangePolicies(policyNames)));
+			this._register(this.defaultConfiguration.onDidChangeConfiguration(async ({ properties }) => this.update(await this.updatePolicyDefinitions(properties), true)));
 		}
-		this.update(await this.updatePolicyDefinitions([...keys]), false);
-		this._register(this.policyService.onDidChange(policyNames => this.onDidChangePolicies(policyNames)));
-		this._register(this.defaultConfiguration.onDidChangeConfiguration(async ({ properties }) => this.update(await this.updatePolicyDefinitions(properties), true)));
+		return this._configurationModel;
 	}
 
 	private toPolicyDefinitionType(configType: unknown, policyName: PolicyName): 'string' | 'number' | 'boolean' | undefined {
@@ -323,10 +324,10 @@ export class PolicyConfiguration extends Disposable implements IPolicyConfigurat
 			if (Array.isArray(currentParent)) {
 				currentParent.push(value);
 			} else if (currentProperty !== null) {
-				if (currentParent[currentProperty] !== undefined) {
+				if (Object.hasOwn(currentParent, currentProperty)) {
 					throw new Error(`Duplicate property found: ${currentProperty}`);
 				}
-				currentParent[currentProperty] = value;
+				json.setObjectProperty(currentParent, currentProperty, value);
 			}
 		}
 

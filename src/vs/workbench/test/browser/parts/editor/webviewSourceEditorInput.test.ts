@@ -98,7 +98,7 @@ suite('WebviewSourceEditorInput', () => {
 		const saved = store.add(await input.saveAs(1) as BrowserSourceEditorInput);
 		const moved = store.add((await input.rename(1, URI.file('/moved.cpp')))!.editor as BrowserSourceEditorInput);
 		assert.deepStrictEqual([saved, moved].map(pair => ({
-			browserPair: pair instanceof BrowserSourceEditorInput, companion: pair.secondary === browser,
+			browserPair: pair instanceof BrowserSourceEditorInput, companion: Object.is(pair.secondary, browser),
 			path: pair.resource?.path, ratio: pair.initialSplitRatio, reveal: pair.revealOnPrimaryOpen,
 		})), [
 			{ browserPair: true, companion: true, path: '/saved.cpp', ratio: 0.65, reveal: true },
