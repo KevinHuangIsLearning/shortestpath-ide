@@ -99,6 +99,8 @@ export async function browserBootstrap(bindingName: string) {
 	const values: Record<string, unknown> = Object.create(null);
 	const dirty = new Map<string, { value: unknown; remove: boolean }>();
 	const writes = new Set<Promise<unknown>>();
+	// Settings dialogs edit retrieved objects before explicitly saving them.
+	const copyValue = (value: unknown) => value !== null && typeof value === 'object' ? structuredClone(value) : value;
 	const reportError = (error: Error) => console.error('OJBetter bridge:', error.message);
 	const call = <T>(operation: string, args: object = {}): Promise<T> => new Promise((resolve, reject) => {
 		const id = ++nextId;
@@ -154,10 +156,11 @@ export async function browserBootstrap(bindingName: string) {
 		flushValues: async () => {
 			while (writes.size) { await Promise.all([...writes]); }
 		},
-		GM_getValue: (key: string, fallback?: unknown) => Object.hasOwn(values, key) ? values[key] : fallback,
+		GM_getValue: (key: string, fallback?: unknown) => Object.hasOwn(values, key) ? copyValue(values[key]) : fallback,
 		GM_setValue: (key: string, value: unknown) => {
-			values[key] = value;
-			write('set', key, value, false);
+			const stored = copyValue(value);
+			values[key] = stored;
+			write('set', key, stored, false);
 		},
 		GM_deleteValue: (key: string) => {
 			delete values[key];
