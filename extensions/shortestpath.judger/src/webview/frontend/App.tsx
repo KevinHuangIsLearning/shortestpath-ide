@@ -68,13 +68,13 @@ function customLogger(
 			.join(' ') + '\n';
 }
 
-declare const vscodeApi: {
+type JudgeApi = {
 	postMessage: (message: WebviewToVSEvent) => void;
 	getState: () => WebViewpersistenceState | undefined;
 	setState: (state: WebViewpersistenceState) => void;
 };
 
-interface CustomWindow extends Window {
+type JudgeConfig = {
 	embeddedSourcePath?: string;
 	sampleExplanations?: string[];
 	judgePreferences: { expandBehavior: string; hiddenStatuses: string[]; clearBeforeLoad: boolean };
@@ -82,11 +82,20 @@ interface CustomWindow extends Window {
 	remoteMessage: string | null;
 	remoteServerAddress: string;
 	showLiveUserCount: boolean;
-	console: Console;
 	translations: Record<string, string>;
 	locale: string;
 	pythonCommand: string;
+};
+interface CustomWindow extends Window, JudgeConfig {
+	console: Console;
+	vscodeApi: JudgeApi;
+	mountEmbeddedJudger?: (container: HTMLElement, config: JudgeConfig, explanations: string[], postMessage: JudgeApi['postMessage']) => {
+		dispose(): void;
+		receive(message: object): void;
+		setExplanations(explanations: string[]): void;
+	};
 }
+declare const vscodeApi: JudgeApi;
 declare const window: CustomWindow;
 
 const t = (key: string): string => {
@@ -94,15 +103,9 @@ const t = (key: string): string => {
 };
 
 
-window.console.log = customLogger.bind(window.console, originalConsole.log);
-window.console.error = customLogger.bind(window.console, originalConsole.error);
-window.console.warn = customLogger.bind(window.console, originalConsole.warn);
-window.console.info = customLogger.bind(window.console, originalConsole.info);
-window.console.debug = customLogger.bind(window.console, originalConsole.debug);
-
 const projectUrl =
 	'https://github.com/KevinHuangIsLearning/shortestpath-ide';
-const userGuidePath = (window.locale || 'en').toLowerCase().startsWith('zh')
+const getUserGuidePath = () => (window.locale || 'en').toLowerCase().startsWith('zh')
 	? 'docs/user-guide_cn.md'
 	: 'docs/user-guide.md';
 
@@ -504,6 +507,7 @@ function Judge(props: {
 		return () => window.removeEventListener('message', onImportMessage);
 	}, [problem.srcPath]);
 	useEffect(() => {
+		if (window.embeddedSourcePath) { return; }
 		document.body.classList.toggle(
 			'no-scroll',
 			infoPageVisible ||
@@ -563,9 +567,10 @@ function Judge(props: {
 			e.preventDefault();
 		};
 
-		document.addEventListener('contextmenu', handleContextMenu);
+		const target = window.embeddedSourcePath ? document.getElementById('oj-judger-app') : document;
+		target?.addEventListener('contextmenu', handleContextMenu as EventListener);
 		return () => {
-			document.removeEventListener('contextmenu', handleContextMenu);
+			target?.removeEventListener('contextmenu', handleContextMenu as EventListener);
 		};
 	}, []);
 
@@ -1667,7 +1672,7 @@ with open(sys.argv[2], "r") as f:
 				extLogs={extLogs}
 				liveUserCount={liveUserCount}
 				projectUrl={projectUrl}
-				userGuideHref={`${projectUrl}/blob/main/extensions/shortestpath.judger/${userGuidePath}`}
+				userGuideHref={`${projectUrl}/blob/main/extensions/shortestpath.judger/${getUserGuidePath()}`}
 				editableStateText={editableStateText}
 				onEditableStateTextChange={setEditableStateText}
 				onSaveState={saveDebugState}
@@ -1767,7 +1772,7 @@ with open(sys.argv[2], "r") as f:
 			? { value: stressProgress.iteration, total: stressProgress.total }
 			: null;
 
-	const userGuideHref = `${projectUrl}/blob/main/extensions/shortestpath.judger/${userGuidePath}`;
+	const userGuideHref = `${projectUrl}/blob/main/extensions/shortestpath.judger/${getUserGuidePath()}`;
 
 	// The menu holds an id rather than a snapshot, so it always shows the row as
 	// it stands now — and disappears with it if the testcase is deleted.
@@ -2235,5 +2240,32 @@ function App() {
 	}
 }
 
-const root = createRoot(document.getElementById('app')!);
-root.render(<App />);
+const standalone = document.getElementById('oj-judger-app') ? null : document.getElementById('app');
+if (standalone) {
+	window.console.log = customLogger.bind(window.console, originalConsole.log);
+	window.console.error = customLogger.bind(window.console, originalConsole.error);
+	window.console.warn = customLogger.bind(window.console, originalConsole.warn);
+	window.console.info = customLogger.bind(window.console, originalConsole.info);
+	window.console.debug = customLogger.bind(window.console, originalConsole.debug);
+	createRoot(standalone).render(<App />);
+} else {
+	window.mountEmbeddedJudger = (container, config, explanations, postMessage) => {
+		let state: WebViewpersistenceState | undefined;
+		Object.assign(window, config, { sampleExplanations: explanations });
+		window.vscodeApi = {
+			postMessage,
+			getState: () => state,
+			setState: value => { state = value; },
+		};
+		const root = createRoot(container);
+		root.render(<App />);
+		return {
+			dispose: () => root.unmount(),
+			receive: message => window.dispatchEvent(new MessageEvent('message', { data: message })),
+			setExplanations: value => {
+				window.sampleExplanations = value;
+				window.dispatchEvent(new CustomEvent('judger-explanations', { detail: value }));
+			},
+		};
+	};
+}

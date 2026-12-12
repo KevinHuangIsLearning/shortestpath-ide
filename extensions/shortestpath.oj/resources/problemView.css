@@ -2328,11 +2328,7 @@ header .problem-actions .preview-zoom button:hover:not(:disabled) {
 }
 .protected-reader-stage .katex-mathml { display: none; }
 /* Keep the shared controller outside statement fragments so live updates retain it. */
-#oj-judger-frame {
-	display: block;
-	width: 100%;
-	height: clamp(480px, 80vh, 900px);
-	border: 0;
+#oj-shared-judger {
 	margin-top: 16px;
 }
 .has-shared-judger #oj-local-tests,

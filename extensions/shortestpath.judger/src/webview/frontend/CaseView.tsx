@@ -118,16 +118,18 @@ export default function CaseView(props: {
 	}, [running, checking]);
 
 	useEffect(() => {
-		window.addEventListener('message', function (event) {
+		const receive = (event: MessageEvent<VSToWebViewMessage>) => {
 			const data: VSToWebViewMessage = event.data;
-			switch (data.command) {
+			switch (data?.command) {
 				case 'not-running': {
 					setRunning(false);
 					break;
 				}
 			}
-		});
-	}, [props.case]);
+		};
+		window.addEventListener('message', receive);
+		return () => window.removeEventListener('message', receive);
+	}, []);
 
 	let resultText = '';
 	const stderror = result?.stderr;

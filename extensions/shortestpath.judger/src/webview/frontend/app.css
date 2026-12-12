@@ -59,16 +59,20 @@ body,
 	padding: 0;
 }
 
-body {
+body,
+.judger-embedded {
 	font-family: var(--judger-font);
 	font-size: var(--judger-font-size);
 	line-height: 1.5;
 	color: var(--judger-fg);
-	background: var(--judger-bg);
 	overflow: hidden;
 	/* Panel chrome is not content; sample data re-enables selection below. */
 	user-select: none;
 	-webkit-user-select: none;
+}
+
+body {
+	background: var(--judger-bg);
 }
 
 h1,
@@ -2142,9 +2146,7 @@ body.vscode-reduce-motion .cat-flip {
 	color: var(--vscode-statusBarItem-warningForeground, #000000);
 }
 /* The problem page scrolls its samples; sidebar layout and filters stay outside it. */
-html.judger-embedded,
-.judger-embedded body,
-.judger-embedded #app,
+.judger-embedded,
 .judger-embedded .ui {
 	height: auto;
 	overflow: visible;

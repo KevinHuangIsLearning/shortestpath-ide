@@ -232,7 +232,12 @@ class ShortestPathOjProblemPanel {
 		const problem = this.state?.problem;
 		return problem?.samples.map(sample => sample.explanation.trim() ? renderProblemMarkdown(sample.explanation, problem.url) : '') ?? [];
 	}
-	private embeddedJudge?: { html: string; handleMessage(message: object): Promise<void>; refresh(): Promise<void>; dispose(): void };
+	private embeddedJudge?: {
+		frontend: { style: string; codicons: string; script: string; config: { embeddedSourcePath: string } };
+		handleMessage(message: object): Promise<void>;
+		refresh(): Promise<void>;
+		dispose(): void;
+	};
 	private embeddedJudgeSource?: string;
 	private embeddedJudgeGeneration = 0;
 
@@ -241,7 +246,7 @@ class ShortestPathOjProblemPanel {
 		const source = this.state?.sourcePath;
 		if (!panel || !source) { return; }
 		if (this.embeddedJudgeSource === source && this.embeddedJudge) {
-			await panel.webview.postMessage({ type: 'judgerInit', html: this.embeddedJudge.html, explanations: this.getSampleExplanations() });
+			await panel.webview.postMessage({ type: 'judgerInit', frontend: this.embeddedJudge.frontend, explanations: this.getSampleExplanations() });
 			return;
 		}
 		const generation = ++this.embeddedJudgeGeneration;
@@ -265,7 +270,7 @@ class ShortestPathOjProblemPanel {
 		}
 		if (generation !== this.embeddedJudgeGeneration || this.state?.sourcePath !== source) { return; }
 		if (snapshot) { this.updateLocalTests(snapshot); }
-		await panel.webview.postMessage({ type: 'judgerInit', html: this.embeddedJudge.html, explanations: this.getSampleExplanations() });
+		await panel.webview.postMessage({ type: 'judgerInit', frontend: this.embeddedJudge.frontend, explanations: this.getSampleExplanations() });
 	}
 	get problemRef(): string | undefined { return this.state?.problem.ref; }
 	get currentProblem(): ImportedProblem | undefined { return this.state?.problem; }

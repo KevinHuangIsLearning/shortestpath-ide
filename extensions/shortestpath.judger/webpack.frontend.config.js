@@ -14,7 +14,7 @@ const CopyPlugin = require('copy-webpack-plugin');
 /**@type {import('webpack').Configuration}*/
 const config = {
 	target: 'web', // vscode extensions run in a Node.js-context 📖 -> https://webpack.js.org/configuration/node/
-	entry: { frontend: './src/webview/frontend/App.tsx', embedded: './src/webview/frontend/embedded.ts', dashboard: './src/webview/frontend/Dashboard.tsx' }, // the entry point of this extension, 📖 -> https://webpack.js.org/configuration/entry-context/
+	entry: { frontend: './src/webview/frontend/App.tsx', dashboard: './src/webview/frontend/Dashboard.tsx' }, // the entry point of this extension, 📖 -> https://webpack.js.org/configuration/entry-context/
 	output: {
 		// the bundle is stored in the 'dist' folder (check package.json), 📖 -> https://webpack.js.org/configuration/output/
 		path: path.resolve(__dirname, 'dist'),

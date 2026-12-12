@@ -138,7 +138,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		controller.embeddedListeners.add(listener);
 		let disposed = false;
 		return {
-			html: controller._getHtmlForWebview(webview),
+			frontend: controller.getWebviewFrontend(webview),
 			handleMessage: async (message: WebviewToVSEvent) => {
 				if (disposed) { return; }
 				controller.pendingEmbeddedMessages++;
@@ -954,7 +954,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		}
 	};
 
-	private _getHtmlForWebview(webview: vscode.Webview) {
+	private getWebviewFrontend(webview: vscode.Webview) {
 		// Cache-bust webview assets: the vscode-webview service worker keeps serving
 		// previously cached scripts after rebuilds unless the URL changes.
 		const bust = (relative: string) => {
@@ -1008,17 +1008,18 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 			judgePreferences: { expandBehavior: problemConfiguration.get('expandBehavior', 'failed'), hiddenStatuses: problemConfiguration.get('hiddenStatuses', []), clearBeforeLoad: problemConfiguration.get('clearBeforeLoad', false) },
 			locale, pythonCommand, embeddedSourcePath: this.embedded?.sourcePath,
 		};
-		const bootstrap = webviewBootstrap(values);
-		const embeddedScript = bust(path.join('dist', 'embedded.module.js'));
-		const scripts = this.embedded
-			? `<script src="${embeddedScript}" data-config="${JSON.stringify(values).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"></script>`
-			: `<script>${bootstrap}</script>`;
+		return { style: styleUri.toString(), codicons: codiconsUri.toString(), script: scriptUri.toString(), config: values };
+	}
+
+	private _getHtmlForWebview(webview: vscode.Webview) {
+		const { style, codicons, script, config } = this.getWebviewFrontend(webview);
+		const bootstrap = webviewBootstrap(config);
 		const html = `
             <!DOCTYPE html>
             <html>
                 <head>
-                    <link rel="stylesheet" href="${styleUri}" />
-                    <link rel="stylesheet" href="${codiconsUri}" />
+                    <link rel="stylesheet" href="${style}" />
+                    <link rel="stylesheet" href="${codicons}" />
                     <meta charset="UTF-8" />
                 </head>
                 <body>
@@ -1029,8 +1030,8 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
                             >report the bug on GitHub</a
                         >.
                     </div>
-                    ${scripts}
-                    <script src="${scriptUri}"></script>
+                    <script>${bootstrap}</script>
+                    <script src="${script}"></script>
                 </body>
             </html>
         `;

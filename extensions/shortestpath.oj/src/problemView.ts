@@ -39,109 +39,106 @@ type ConfirmRequest = {
 
 type SourceChangedMessage = { type: 'sourceChanged'; problemRef: string; sourcePath: string };
 type LocalTestSavedMessage = { type: 'localTestSaved'; action: 'add' | 'update'; id?: number };
-type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessage | FocusTabMessage | ConfirmRequest | { type: 'expandHint'; hintId: string } | { type: 'judgerInit'; html: string; explanations?: string[] } | { type: 'judgerEvent'; message: object } | { type: 'protectedReaderKey' | 'protectedReaderTheme' } | undefined;
+type JudgerFrontend = {
+	style: string;
+	codicons: string;
+	script: string;
+	config: { embeddedSourcePath: string };
+};
+
+type MountedJudger = {
+	dispose(): void;
+	receive(message: object): void;
+	setExplanations(explanations: string[]): void;
+};
+
+type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessage | FocusTabMessage | ConfirmRequest | { type: 'expandHint'; hintId: string } | { type: 'judgerInit'; frontend: JudgerFrontend; explanations?: string[] } | { type: 'judgerEvent'; message: object } | undefined;
 
 (() => {
 	const vscode = acquireVsCodeApi();
 	window.addEventListener('protected-reader-ready', () => vscode.postMessage({ command: 'protectedReaderReady' }));
 	const body = document.body;
-	const judgeFrame = document.getElementById('oj-judger-frame') as HTMLIFrameElement | null;
-	let judgeHtml = '';
-	let judgeLoadGeneration = 0;
-	let judgeResources: string[] = [];
-	/** Resource requests must originate in the outer Webview, whose URL carries its ID. */
-	const loadJudgeFrame = async (html: string, explanations: string[]): Promise<void> => {
-		if (!judgeFrame) { return; }
-		if (judgeHtml === html) { judgeFrame.contentWindow?.postMessage({ type: 'judgerHost', explanations }, '*'); return; }
-		judgeHtml = html;
-		const generation = ++judgeLoadGeneration;
-		const resources: string[] = [];
-		const blobUrl = async (url: string): Promise<string> => {
-			const response = await fetch(url);
-			if (!response.ok) { throw new Error(`Judger resource ${response.status}: ${url}`); }
-			const blob = URL.createObjectURL(await response.blob());
-			resources.push(blob);
-			return blob;
-		};
+	const judgeContainer = document.getElementById('oj-shared-judger');
+	const judgeApp = document.getElementById('oj-judger-app');
+	let judgeSource: string | undefined;
+	let judgeGeneration = 0;
+	let mountedJudger: MountedJudger | undefined;
+	let explanations: string[] = [];
+	let judgeAssets: Promise<NonNullable<JudgerWindow['mountEmbeddedJudger']>> | undefined;
+
+	type JudgerWindow = Window & {
+		mountEmbeddedJudger?(container: HTMLElement, config: JudgerFrontend['config'], explanations: string[], postMessage: (message: object) => void): MountedJudger;
+	};
+
+	const loadJudgerAssets = async (frontend: JudgerFrontend) => {
 		const loadCss = async (url: string): Promise<string> => {
 			const response = await fetch(url);
 			if (!response.ok) { throw new Error(`Judger stylesheet ${response.status}: ${url}`); }
 			let css = await response.text();
-			for (const match of Array.from(css.matchAll(/@import\s+url\(['"]?([^'")]+)['"]?\)\s*;/g))) {
-				css = css.replace(match[0], await loadCss(new URL(match[1], url).href));
-			}
-			for (const match of Array.from(css.matchAll(/url\(['"]?([^'")]+)['"]?\)/g))) {
-				if (/^(data:|blob:|#)/.test(match[1])) { continue; }
-				css = css.replace(match[0], `url("${await blobUrl(new URL(match[1], url).href)}")`);
+			for (const entry of css.matchAll(/@import\s+url\(['"]?([^'")]+)['"]?\);/g)) {
+				css = css.replace(entry[0], await loadCss(new URL(entry[1], url).href));
 			}
 			return css;
 		};
+		const css = await loadCss(frontend.style);
+		const script = document.createElement('script');
+		script.src = frontend.script;
+		await new Promise<void>((resolve, reject) => {
+			script.addEventListener('load', () => resolve(), { once: true });
+			script.addEventListener('error', () => reject(new Error('Failed to load Judger frontend')), { once: true });
+			document.head.append(script);
+		}).finally(() => script.remove());
+		const mount = (window as JudgerWindow).mountEmbeddedJudger;
+		if (!mount) { throw new Error('Judger frontend did not register its mount function'); }
+		const codicons = document.createElement('link');
+		codicons.rel = 'stylesheet';
+		codicons.href = frontend.codicons;
+		const style = document.createElement('style');
+		style.textContent = `@scope (#oj-shared-judger) {\n${css}\n}`;
+		document.head.append(codicons, style);
+		return mount;
+	};
+
+	const syncJudgeVisibility = (): void => {
+		if (judgeContainer) { judgeContainer.hidden = !mountedJudger || !document.getElementById('oj-local-tests'); }
+	};
+
+	const clearJudger = (): void => {
+		judgeGeneration++;
+		judgeSource = undefined;
+		mountedJudger?.dispose();
+		mountedJudger = undefined;
+		body.classList.remove('has-shared-judger');
+		syncJudgeVisibility();
+	};
+
+	const setJudgeExplanations = (value: string[]): void => {
+		explanations = value;
+		mountedJudger?.setExplanations(value);
+	};
+
+	const loadJudger = async (frontend: JudgerFrontend, value: string[]): Promise<void> => {
+		if (!judgeApp || frontend.config.embeddedSourcePath !== body.dataset.sourcePath) { return; }
+		setJudgeExplanations(value);
+		if (judgeSource === frontend.config.embeddedSourcePath) { return; }
+		clearJudger();
+		judgeSource = frontend.config.embeddedSourcePath;
+		judgeAssets ??= loadJudgerAssets(frontend).catch(error => {
+			judgeAssets = undefined;
+			throw error;
+		});
+		const generation = judgeGeneration;
 		try {
-			const frameDocument = new DOMParser().parseFromString(html, 'text/html');
-			const katexLink = document.querySelector<HTMLLinkElement>('link[href*="katex.min.css"]');
-			if (katexLink) { frameDocument.head.append(katexLink.cloneNode(true)); }
-			const readerScript = document.querySelector<HTMLScriptElement>('script[src*="protectedReader.bundle.js"]');
-			if (readerScript) {
-				const script = frameDocument.createElement('script');
-				script.src = readerScript.src;
-				frameDocument.body.append(script);
-			}
-			await Promise.all(Array.from(frameDocument.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).map(async link => {
-				const style = frameDocument.createElement('style');
-				style.textContent = await loadCss(link.href);
-				link.replaceWith(style);
-			}));
-			await Promise.all(Array.from(frameDocument.querySelectorAll<HTMLScriptElement>('script[src]')).map(async script => {
-				if (script.dataset.config) {
-					const config = JSON.parse(script.dataset.config);
-					config.sampleExplanations = explanations;
-					config.generatedJson = await (await fetch(config.generatedJsonUri)).json();
-					config.meowAudioUri = await blobUrl(config.meowAudioUri);
-					script.dataset.config = JSON.stringify(config);
-				}
-				script.src = await blobUrl(script.src);
-			}));
-			if (generation !== judgeLoadGeneration) { resources.forEach(url => URL.revokeObjectURL(url)); return; }
-			judgeFrame.srcdoc = '<!DOCTYPE html>' + frameDocument.documentElement.outerHTML;
-			judgeResources.forEach(url => URL.revokeObjectURL(url));
-			judgeResources = resources;
+			const mount = await judgeAssets;
+			if (generation !== judgeGeneration) { return; }
+			mountedJudger = mount(judgeApp, frontend.config, explanations, message => vscode.postMessage({ command: 'judgerMessage', message }));
+			body.classList.add('has-shared-judger');
+			syncJudgeVisibility();
 		} catch (error) {
-			resources.forEach(url => URL.revokeObjectURL(url));
-			if (generation === judgeLoadGeneration) {
-				judgeHtml = '';
-				body.classList.remove('has-shared-judger');
-				const container = document.getElementById('oj-shared-judger');
-				if (container) { container.hidden = true; }
-			}
+			if (generation === judgeGeneration) { clearJudger(); }
 			console.error('Failed to load shared Judger', error);
 		}
 	};
-	const syncJudgeVisibility = (): void => {
-		if (!judgeFrame) { return; }
-		const container = document.getElementById('oj-shared-judger');
-		if (container) { container.hidden = !body.classList.contains('has-shared-judger') || !document.getElementById('oj-local-tests'); }
-	};
-	const syncJudgeTheme = (): void => {
-		if (!judgeFrame) { return; }
-		const computed = getComputedStyle(body);
-		const background = computed.backgroundColor === 'rgba(0, 0, 0, 0)' || computed.backgroundColor === 'transparent'
-			? computed.getPropertyValue('--vscode-editor-background') : computed.backgroundColor;
-		const style = Array.from(computed).filter(name => name.startsWith('--vscode-')).map(name => `${name}:${computed.getPropertyValue(name)};`).join('')
-			+ `--judger-bg:${background};--judger-surface:${background};`;
-		judgeFrame.contentWindow?.postMessage({ type: 'judgerHost', theme: { className: body.className, style } }, '*');
-	};
-	if (judgeFrame) {
-		new MutationObserver(syncJudgeTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
-		new MutationObserver(syncJudgeTheme).observe(body, { attributes: true, attributeFilter: ['class'] });
-	}
-	window.addEventListener('message', event => {
-		if (!judgeFrame || event.source !== judgeFrame.contentWindow) { return; }
-		if (event.data?.type === 'judgerReaderReady') { vscode.postMessage({ command: 'protectedReaderReady' }); return; }
-		if (event.data?.type === 'judgerResize' && Number.isFinite(event.data.height)) { judgeFrame.style.height = `${Math.max(120, Math.min(50000, Math.ceil(event.data.height)))}px`; return; }
-		if (event.data?.type !== 'judgerMessage') { return; }
-		syncJudgeTheme();
-		vscode.postMessage({ command: 'judgerMessage', message: event.data.message });
-	});
 	const transientMotionMs = 200;
 	const prefersReducedMotion = (): boolean => body.classList.contains('vscode-reduce-motion')
 		|| window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1128,6 +1125,7 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 			return;
 		}
 		if (message.type === 'sourceChanged') {
+			if (judgeSource !== message.sourcePath) { clearJudger(); }
 			body.dataset.sourcePath = message.sourcePath;
 			body.dataset.problemRef = message.problemRef;
 			persistViewState();
@@ -1135,19 +1133,11 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 			return;
 		}
 		if (message.type === 'judgerInit') {
-			void loadJudgeFrame(message.html, message.explanations ?? []);
-			const container = document.getElementById('oj-shared-judger');
-			if (container) { container.hidden = false; }
-			body.classList.add('has-shared-judger');
-			syncJudgeVisibility();
+			void loadJudger(message.frontend, message.explanations ?? []);
 			return;
 		}
 		if (message.type === 'judgerEvent') {
-			judgeFrame?.contentWindow?.postMessage({ type: 'judgerHost', message: message.message }, '*');
-			return;
-		}
-		if (message.type === 'protectedReaderKey' || message.type === 'protectedReaderTheme') {
-			judgeFrame?.contentWindow?.postMessage({ type: 'judgerHost', message }, '*');
+			mountedJudger?.receive(message.message);
 			return;
 		}
 		if (message.type === 'confirm') {
@@ -1166,7 +1156,7 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 		if (message.type !== 'update') {
 			return;
 		}
-		if (message.sampleExplanations) { judgeFrame?.contentWindow?.postMessage({ type: 'judgerHost', explanations: message.sampleExplanations }, '*'); }
+		if (message.sampleExplanations) { setJudgeExplanations(message.sampleExplanations); }
 		if (message.connected !== undefined) {
 			body.dataset.connected = String(message.connected);
 		}

@@ -8,7 +8,8 @@
  *
  * Judger surfaces use the same theme sizes and colors as the workbench.
  */
-:root {
+:root,
+.judger-embedded {
 	/* Spacing — 4px rhythm. */
 	--judger-space-1: 4px;
 	--judger-space-2: 8px;
@@ -136,7 +137,8 @@
 	--judger-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.2));
 }
 
-body.vscode-reduce-motion {
+body.vscode-reduce-motion,
+.vscode-reduce-motion .judger-embedded {
 	--judger-motion: 0ms;
 	--judger-transient-motion: 0ms;
 	--judger-loop-state: paused;
@@ -145,7 +147,8 @@ body.vscode-reduce-motion {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	:root {
+	:root,
+	.judger-embedded {
 		--judger-motion: 0ms;
 		--judger-transient-motion: 0ms;
 		--judger-loop-state: paused;
