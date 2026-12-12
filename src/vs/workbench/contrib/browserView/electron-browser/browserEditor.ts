@@ -6,7 +6,6 @@
 import './media/browser.css';
 import { localize, localize2 } from '../../../../nls.js';
 import { $, Dimension, IDomPosition } from '../../../../base/browser/dom.js';
-import { mainWindow } from '../../../../base/browser/window.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { ContextKeyExpr, IContextKey, RawContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService, IConstructorSignature, BrandedService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -571,10 +570,6 @@ export class BrowserEditor extends EditorPane {
 	}
 
 	override async setInput(input: BrowserEditorInput, options: IEditorOptions | undefined, context: IEditorOpenContext, token: CancellationToken): Promise<void> {
-		if (this.group.windowId !== mainWindow.vscodeWindowId) {
-			// allow-any-unicode-next-line
-			throw new Error(localize('browser.mainWindowOnly', "集成浏览器只能在主窗口中打开。"));
-		}
 		await super.setInput(input, options, context, token);
 		if (token.isCancellationRequested) {
 			return;

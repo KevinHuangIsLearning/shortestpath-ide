@@ -325,27 +325,24 @@ export class OpenIntegratedBrowserAction extends Action2 {
 			const existing = existingPair ?? editorService.findEditors(sourceUri).filter(entry => entry.editor === source)
 				.map(entry => ({ pair: undefined, group: groupsService.getGroup(entry.groupId) }))[0];
 			const originalGroup = existing?.group;
-			const preferred = await browserViewService.getPreferredGroup(originalGroup ?? groupsService.mainPart.activeGroup);
+			const preferred = existingPair?.group ?? await browserViewService.getPreferredGroup(originalGroup ?? groupsService.mainPart.activeGroup);
 			const group = typeof preferred === 'number' ? groupsService.getGroup(preferred) : preferred ?? groupsService.mainPart.activeGroup;
 			if (!group) { return; }
 			const pair = existingPair?.pair;
-			const oldBrowser = pair?.secondary as BrowserEditorInput | undefined;
+			const oldBrowser = pair?.secondary;
 			const samePage = !options.url || oldBrowser?.associatedResource?.toString() === options.url;
-			if (pair && originalGroup === group && samePage) {
+			if (pair && samePage) {
 				await editorService.openEditor(pair, { pinned: true }, group);
 				return;
 			}
-			// Move the native source first; browsers cannot move across windows.
+			// Move an unpaired source to the preferred group before creating the pair.
 			if (originalGroup && originalGroup !== group) {
-				if (pair) {
-					await originalGroup.replaceEditors([{ editor: pair, replacement: source, options: { pinned: true }, forceReplaceDirty: true }]);
-				}
 				if (!originalGroup.moveEditor(source, group)) { return; }
 			}
 			const browser = browserViewService.getOrCreateLazy({ id: generateUuid(), url: options.url, associatedResource: options.url ? URI.parse(options.url) : undefined });
 			const input = instantiationService.createInstance(BrowserSourceEditorInput, browser, source, options.sourceEditorRatio ?? (pair ? pair.initialSplitRatio * 100 : undefined));
 			if (originalGroup) {
-				await group.replaceEditors([{ editor: originalGroup === group && pair ? pair : source, replacement: input, options: { pinned: true }, forceReplaceDirty: true }]);
+				await group.replaceEditors([{ editor: pair ?? source, replacement: input, options: { pinned: true }, forceReplaceDirty: true }]);
 			}
 			oldBrowser?.dispose(true);
 			await editorService.openEditor(input, { pinned: true }, group);

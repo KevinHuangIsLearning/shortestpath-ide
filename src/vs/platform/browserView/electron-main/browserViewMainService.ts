@@ -302,11 +302,12 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 	}
 
 	async layout(id: string, bounds: IBrowserViewBounds): Promise<void> {
-		return this._getBrowserView(id).layout(bounds);
+		// Editor panes can send final updates while the native view is closing.
+		this.browserViews.get(id)?.layout(bounds);
 	}
 
 	async setVisible(id: string, visible: boolean): Promise<void> {
-		return this._getBrowserView(id).setVisible(visible);
+		this.browserViews.get(id)?.setVisible(visible);
 	}
 
 	async loadURL(id: string, url: string): Promise<void> {
@@ -346,7 +347,7 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 	}
 
 	async focus(id: string, force?: boolean): Promise<void> {
-		return this._getBrowserView(id).focus(force);
+		await this.browserViews.get(id)?.focus(force);
 	}
 
 	async findInPage(id: string, text: string, options?: IBrowserViewFindInPageOptions): Promise<void> {

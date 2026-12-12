@@ -189,6 +189,7 @@ export class BrowserView extends Disposable {
 
 		this._view.setVisible(false);
 		// Keep browser pages below native workbench notification overlays.
+		this._currentWindow = this._ownerWindow;
 		this._ownerWindow.win?.contentView.addChildView(this._view, 0);
 
 		this._view.webContents.setWindowOpenHandler((details) => {
@@ -701,13 +702,18 @@ export class BrowserView extends Disposable {
 	 * Update the layout bounds of this view
 	 */
 	layout(bounds: IBrowserViewBounds): void {
-		if (this._currentWindow?.win?.id !== bounds.windowId) {
+		if (this._currentWindow?.id !== bounds.windowId) {
 			const newWindow = this._windowById(bounds.windowId);
-			if (newWindow) {
-				this._currentWindow?.win?.contentView.removeChildView(this._view);
-				this._currentWindow = newWindow;
-				newWindow.win?.contentView.addChildView(this._view, 0);
+			const targetWindow = newWindow?.win;
+			if (!targetWindow || targetWindow.isDestroyed()) {
+				return;
 			}
+			const currentWindow = this._currentWindow?.win;
+			if (currentWindow && !currentWindow.isDestroyed()) {
+				currentWindow.contentView.removeChildView(this._view);
+			}
+			targetWindow.contentView.addChildView(this._view, 0);
+			this._currentWindow = newWindow;
 		}
 
 		this._view.setBorderRadius(Math.round(bounds.cornerRadius * bounds.zoomFactor));
@@ -744,8 +750,11 @@ export class BrowserView extends Disposable {
 		}
 
 		// If the view is focused, pass focus back to the window when hiding
-		if (!visible && this._view.webContents.isFocused()) {
-			this._currentWindow?.win?.webContents.focus();
+		if (!visible && this._view.webContents?.isFocused()) {
+			const hostWindow = this._currentWindow?.win;
+			if (hostWindow && !hostWindow.isDestroyed() && !hostWindow.webContents.isDestroyed()) {
+				hostWindow.webContents.focus();
+			}
 		}
 
 		if (this._hasBeenLaidOut || !visible) {
@@ -976,10 +985,11 @@ export class BrowserView extends Disposable {
 	 */
 	async focus(force?: boolean): Promise<void> {
 		// By default, only focus the view if its window is already focused.
-		if (!force && !this._currentWindow?.win?.isFocused()) {
+		const hostWindow = this._currentWindow?.win;
+		if (!force && (!hostWindow || hostWindow.isDestroyed() || !hostWindow.isFocused())) {
 			return;
 		}
-		this._view.webContents.focus();
+		this._view.webContents?.focus();
 	}
 
 	/**

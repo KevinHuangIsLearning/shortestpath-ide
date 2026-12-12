@@ -316,10 +316,8 @@
 	border-bottom: 0;
 }
 
-.monaco-workbench.shortestpath-browsing .part.titlebar > .titlebar-container > .titlebar-left > .titlebar-sidebar-toggle,
-.monaco-workbench.shortestpath-browsing .part.titlebar > .titlebar-container > .titlebar-right > .action-toolbar-container,
-.monaco-workbench.shortestpath-page-mode:not(.shortestpath-draw-mode) .part.titlebar > .titlebar-container > .titlebar-left > .titlebar-sidebar-toggle,
-.monaco-workbench.shortestpath-page-mode:not(.shortestpath-draw-mode) .part.titlebar > .titlebar-container > .titlebar-right > .action-toolbar-container {
+.monaco-workbench:is([data-shortestpath-mode='browse'], [data-shortestpath-page-mode]:not([data-shortestpath-mode='draw'])) .part.titlebar > .titlebar-container > .titlebar-left > .titlebar-sidebar-toggle,
+.monaco-workbench:is([data-shortestpath-mode='browse'], [data-shortestpath-page-mode]:not([data-shortestpath-mode='draw'])) .part.titlebar > .titlebar-container > .titlebar-right > .action-toolbar-container {
 	display: none;
 }
 
@@ -517,12 +515,12 @@
 	display: none;
 }
 
-.monaco-workbench.shortestpath-page-mode:not(.shortestpath-draw-mode) .part:not(.titlebar):not(.banner):not(.statusbar):not(.embedded-editor-part):not(.modal-editor-part),
-.monaco-workbench.shortestpath-draw-mode .part:not(.titlebar):not(.banner):not(.statusbar):not(.sidebar):not(.activitybar):not(.embedded-editor-part):not(.modal-editor-part) {
+.monaco-workbench[data-shortestpath-page-mode]:not([data-shortestpath-mode='draw']) .part:not(.titlebar):not(.banner):not(.statusbar):not(.embedded-editor-part):not(.modal-editor-part),
+.monaco-workbench[data-shortestpath-mode='draw'] .part:not(.titlebar):not(.banner):not(.statusbar):not(.sidebar):not(.activitybar):not(.embedded-editor-part):not(.modal-editor-part) {
 	visibility: hidden;
 }
 
-.monaco-workbench.shortestpath-page-mode .webview-overlay-content:not(.shortestpath-page-webview):not(.shortestpath-draw-webview):not(.webview-overlay-modal) {
+.monaco-workbench[data-shortestpath-page-mode] .webview-overlay-content:not(.shortestpath-page-webview):not(.shortestpath-draw-webview):not(.webview-overlay-modal) {
 	visibility: hidden !important;
 }
 
@@ -544,11 +542,11 @@
 	color: var(--vscode-foreground);
 }
 
-.monaco-workbench.shortestpath-browsing .part.editor:not(.embedded-editor-part):not(.modal-editor-part) > .content {
+.monaco-workbench[data-shortestpath-mode='browse'] .part.editor:not(.embedded-editor-part):not(.modal-editor-part) > .content {
 	visibility: hidden;
 }
 
-.monaco-workbench.shortestpath-browsing .webview-overlay-content:not(.webview-overlay-modal) {
+.monaco-workbench[data-shortestpath-mode='browse'] .webview-overlay-content:not(.webview-overlay-modal) {
 	visibility: hidden !important;
 }
 
@@ -592,8 +590,8 @@
 .shortestpath-mode-switch .shortestpath-mode-dashboard[aria-pressed="true"],
 .shortestpath-mode-switch .shortestpath-mode-dashboard:focus-visible { background: var(--vscode-toolbar-hoverBackground); }
 
-.monaco-workbench.shortestpath-draw-mode .shortestpath-drawing-space,
-.monaco-workbench.shortestpath-draw-mode .shortestpath-drawing-space > .content {
+.monaco-workbench[data-shortestpath-mode='draw'] .shortestpath-drawing-space,
+.monaco-workbench[data-shortestpath-mode='draw'] .shortestpath-drawing-space > .content {
 	border-radius: inherit !important;
 }
 
@@ -618,19 +616,19 @@
 }
 
 /* Native tabs own the top corners; the canvas rounds only the workspace bottom edges. */
-.monaco-workbench.shortestpath-draw-mode .webview-overlay-content.shortestpath-draw-webview {
+.monaco-workbench[data-shortestpath-mode='draw'] .webview-overlay-content.shortestpath-draw-webview {
 	border-radius: 0 !important;
 }
 
-.monaco-workbench.shortestpath-draw-mode .shortestpath-draw-webview.webview-overlay-outer-left.webview-overlay-outer-bottom {
+.monaco-workbench[data-shortestpath-mode='draw'] .shortestpath-draw-webview.webview-overlay-outer-left.webview-overlay-outer-bottom {
 	border-bottom-left-radius: var(--vscode-cornerRadius-xLarge, 12px) !important;
 }
 
-.monaco-workbench.shortestpath-draw-mode .shortestpath-draw-webview.webview-overlay-outer-right.webview-overlay-outer-bottom {
+.monaco-workbench[data-shortestpath-mode='draw'] .shortestpath-draw-webview.webview-overlay-outer-right.webview-overlay-outer-bottom {
 	border-bottom-right-radius: var(--vscode-cornerRadius-xLarge, 12px) !important;
 }
 
-.monaco-workbench.shortestpath-draw-mode .shortestpath-page-space {
+.monaco-workbench[data-shortestpath-mode='draw'] .shortestpath-page-space {
 	/* Match the solving editor bounds exactly at the shared sidebar seam. */
 	margin-left: 0;
 	/* Native editor overlays must stay below the workbench resize sashes. */

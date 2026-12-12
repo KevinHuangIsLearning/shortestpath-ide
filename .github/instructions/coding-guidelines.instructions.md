@@ -57,7 +57,7 @@ Use tabs, not spaces.
 
 ## Code Quality
 
-- Include Microsoft copyright header in all files
+- Follow the copyright and licensing rules in the repository root AGENTS.md. Preserve upstream and third-party attribution.
 - Prefer `async`/`await` over `Promise.then()`
 - Localize all user-facing messages
 - Prefer named regex capture groups over numbered ones

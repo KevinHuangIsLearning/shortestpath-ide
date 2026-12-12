@@ -543,10 +543,9 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		this.browsing.set(mode === 'browse');
 		this.pageMode.set(mode === 'home' || isShortestPathPageMode(mode));
 		this.drawing.set(mode === 'draw');
-		this.layoutService.mainContainer.classList.toggle('shortestpath-browsing', mode === 'browse');
-		this.layoutService.mainContainer.classList.toggle('shortestpath-page-mode', mode === 'home' || isShortestPathPageMode(mode));
-		this.layoutService.mainContainer.classList.toggle('shortestpath-home-mode', mode === 'home');
-		this.layoutService.mainContainer.classList.toggle('shortestpath-draw-mode', mode === 'draw');
+		// Auxiliary windows mirror the main workbench's classes, but have their own editor visibility.
+		this.layoutService.mainContainer.dataset.shortestpathMode = mode;
+		this.layoutService.mainContainer.toggleAttribute('data-shortestpath-page-mode', mode === 'home' || isShortestPathPageMode(mode));
 		this.surface.hidden = mode !== 'browse';
 		this.surface.inert = mode !== 'browse';
 		this.synchronizeBrowserLayout();

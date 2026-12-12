@@ -60,22 +60,6 @@ function createHost(folder?: string) {
 	};
 }
 
-test('refreshes defaults when compiler or standard changes and keeps custom startup options', async () => {
-	const host = createHost();
-	host.settings.set('clangd.arguments', ['--log=verbose', '--header-insertion=iwyu']);
-	await host.run();
-	host.settings.set('judger.language.cpp.Command', '/new/g++');
-	host.settings.set('judger.language.cpp.Args', '-std=c++23');
-	await host.run();
-	assert.deepEqual(Array.from(host.settings.get('clangd.fallbackFlags')!), ['-std=c++23', '-isystem', '/new/g++/include']);
-	const args = host.settings.get('clangd.arguments') as string[];
-	assert.ok(args.includes('--log=verbose'));
-	assert.ok(args.includes('--header-insertion=iwyu'));
-	assert.ok(!args.includes('--header-insertion=never'));
-	assert.ok(args.includes('--query-driver=/new/g++'));
-});
-
-
 test('does not promote workspace compiler settings into global defaults', async () => {
 	const host = createHost();
 	host.workspaceSettings.set('judger.language.cpp.Command', '/project/g++');

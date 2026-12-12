@@ -223,7 +223,7 @@ export class BrowserEditorInput extends EditorInput {
 	}
 
 	override get capabilities(): EditorInputCapabilities {
-		return EditorInputCapabilities.NoNewWindow | EditorInputCapabilities.ForceReveal | EditorInputCapabilities.Readonly | (this._initialData.requiresModal ? EditorInputCapabilities.RequiresModal : 0);
+		return EditorInputCapabilities.ForceReveal | EditorInputCapabilities.Readonly | (this._initialData.requiresModal ? EditorInputCapabilities.RequiresModal : 0);
 	}
 
 	override get resource(): URI {
@@ -334,7 +334,7 @@ export class BrowserEditorInput extends EditorInput {
 	 * Creates a copy of this browser editor input with a new unique ID, creating an independent browser view with no linked state.
 	 * This is used during Copy into New Window.
 	 */
-	override copy(): EditorInput {
+	override copy(): BrowserEditorInput {
 		logBrowserOpen(this.telemetryService, 'copyToNewWindow');
 
 		return this.instantiationService.invokeFunction((accessor) => {

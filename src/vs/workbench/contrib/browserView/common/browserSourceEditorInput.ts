@@ -14,7 +14,12 @@ import { BrowserEditorInput } from './browserEditorInput.js';
 /** A native source document and its problem page in one tab. */
 export class BrowserSourceEditorInput extends SourceEditorInput {
 	static override readonly ID = 'workbench.editorinputs.browserSource';
+	declare readonly secondary: BrowserEditorInput;
 	override get typeId(): string { return BrowserSourceEditorInput.ID; }
+
+	override copy(): BrowserSourceEditorInput {
+		return this.instantiationService.createInstance(BrowserSourceEditorInput, this.secondary.copy(), this.primary, this.initialSplitRatio * 100);
+	}
 
 	protected override createPair(source: EditorInput, ratio: number): BrowserSourceEditorInput {
 		return this.instantiationService.createInstance(BrowserSourceEditorInput, this.secondary, source, ratio);
