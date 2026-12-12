@@ -35,7 +35,7 @@ const english: Readonly<Record<string, string>> = {
 	'当原网站和 VJudge 都支持提交时，选择默认使用哪一个。': 'Choose which site to use by default when both the original judge and VJudge support submission.',
 	'原评测网站': 'Original Judge',
 	'速记默认网页': 'Default Notes Website',
-	'首次切到速记的网页视图时打开此网址。留空时从空白页开始。': 'Open this address the first time you switch to the website in Notes. Leave blank to start with a blank page.',
+	'每道题首次打开速记网页时使用此网址。之后恢复上次访问的网址。': 'Use this address the first time you open Notes Website for a problem. Later openings restore the last address.',
 	'网页深色模式': 'Dark Mode for Web Pages',
 	'选择内置浏览器中的网页何时使用深色。': 'Choose when pages in the built-in browser use dark colors.',
 	'保留网站自带的深色主题。': 'Keep the website’s own dark theme.',

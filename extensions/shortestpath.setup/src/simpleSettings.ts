@@ -988,7 +988,7 @@ body.vscode-reduce-motion { --settings-feedback-duration: 0ms; }
 <div class="row"><div><label for="defaultSubmitMethod">Judger 默认提交方式</label><div class="hint">当原网站和 VJudge 都支持提交时，选择默认使用哪一个。</div></div><select id="defaultSubmitMethod"><option value="ask">每次询问</option><option value="vjudge">VJudge</option><option value="native">原评测网站</option></select></div>
 </section>
 <section class="card" data-category="tools" hidden><h3>内置浏览器</h3>
-<div class="row"><div><label for="notesDefaultWebsite">速记默认网页</label><div class="hint">首次切到速记的网页视图时打开此网址。留空时从空白页开始。</div></div><input id="notesDefaultWebsite" type="text" placeholder="https://docs.new" spellcheck="false" data-i18n-ignore></div>
+<div class="row"><div><label for="notesDefaultWebsite">速记默认网页</label><div class="hint">每道题首次打开速记网页时使用此网址。之后恢复上次访问的网址。</div></div><input id="notesDefaultWebsite" type="text" placeholder="https://docs.new" spellcheck="false" data-i18n-ignore></div>
 <div class="row"><div><label for="browserDarkReaderMode">网页深色模式</label><div class="hint">选择内置浏览器中的网页何时使用深色。</div></div><select id="browserDarkReaderMode"><option value="auto">跟随 IDE 主题</option><option value="on">始终开启</option><option value="off">关闭</option></select></div>
 <div class="row"><div><label for="browserDarkReaderDetectDarkTheme">自动检测网页深色主题</label><div class="hint">保留网站自带的深色主题。</div></div><label class="toggle"><input id="browserDarkReaderDetectDarkTheme" type="checkbox" role="switch"></label></div>
 <div class="row"><div><label for="browserDarkReaderExcludedHosts">保持原样的网站</label><div class="hint">每行填写一个网站，例如 www.example.com。请去掉 https:// 和后面的页面路径。</div></div><textarea class="excluded-hosts" id="browserDarkReaderExcludedHosts" rows="3" spellcheck="false" data-i18n-ignore></textarea></div>

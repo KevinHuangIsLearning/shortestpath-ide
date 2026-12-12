@@ -23,18 +23,22 @@ import { ConfigurationScope, Extensions, IConfigurationRegistry } from '../../..
 import { FileOperation, IFileService } from '../../../../platform/files/common/files.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
+import { IStorageService, StorageScope, StorageTarget, WillSaveStateReason } from '../../../../platform/storage/common/storage.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { IEditorGroupsService, IEmbeddedEditorPart } from '../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { BrowserEditorInput } from '../../browserView/common/browserEditorInput.js';
 import { IBrowserViewWorkbenchService } from '../../browserView/common/browserView.js';
 import { BrowserInlineAddressContext } from '../../browserView/electron-browser/widgets/browserUrlBarWidget.js';
 import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
 import { IWebviewWorkbenchService } from '../../webviewPanel/browser/webviewWorkbenchService.js';
+import { isRestorableBrowserUrl } from '../common/shortestPathMode.js';
 
 const websiteSetting = 'shortestpath.problemNotes.defaultWebsite';
+const websiteStoragePrefix = 'shortestpath.problemNotes.website:';
 const resizeHandleInset = 6;
 const chinese = getNLSLanguage()?.startsWith('zh');
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
@@ -45,7 +49,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 			default: '',
 			scope: ConfigurationScope.APPLICATION,
 			// allow-any-unicode-next-line
-			description: chinese ? '在速记中首次打开网页时使用的网址，例如 docs.new。留空时打开空白页。' : localize('problemNotes.defaultWebsite', "Website to load when you first open the web page in Notes, for example docs.new. Leave blank to start with a blank page."),
+			description: chinese ? '每道题首次打开速记网页时使用的网址，例如 docs.new。之后恢复上次访问的网址。' : localize('problemNotes.defaultWebsite', "Website to load the first time you open Notes Website for a problem, for example docs.new. Later openings restore the last address."),
 		},
 	},
 });
@@ -94,6 +98,18 @@ class ProblemNotesContribution extends Disposable {
 		return this.uriIdentity.extUri.getComparisonKey(resource);
 	}
 
+	private websiteKey(entry: NotesEntry): string {
+		return websiteStoragePrefix + this.key(entry.resource);
+	}
+
+	private saveWebsite(entry: NotesEntry): void {
+		const input = entry.website?.part.activeGroup.activeEditor;
+		if (input instanceof BrowserEditorInput) {
+			const url = input.model?.url ?? '';
+			this.storage.store(this.websiteKey(entry), isRestorableBrowserUrl(url) ? url : '', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		}
+	}
+
 	private entry(input: EditorInput | undefined): NotesEntry | undefined {
 		return input?.resource && this.entries.get(this.key(input.resource));
 	}
@@ -135,6 +151,7 @@ class ProblemNotesContribution extends Disposable {
 		@IEditorGroupsService private readonly editorGroups: IEditorGroupsService,
 		@IBrowserViewWorkbenchService private readonly browsers: IBrowserViewWorkbenchService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IStorageService private readonly storage: IStorageService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@IWebviewWorkbenchService webviews: IWebviewWorkbenchService,
 		@ICodeEditorService private readonly codeEditors: ICodeEditorService,
@@ -142,6 +159,11 @@ class ProblemNotesContribution extends Disposable {
 		@IUriIdentityService private readonly uriIdentity: IUriIdentityService,
 	) {
 		super();
+		this._register(this.storage.onWillSaveState(event => {
+			if (event.reason === WillSaveStateReason.SHUTDOWN) {
+				for (const entry of this.entries.values()) { this.saveWebsite(entry); }
+			}
+		}));
 		this._register({
 			dispose: () => {
 				for (const entry of this.entries.values()) {
@@ -176,6 +198,7 @@ class ProblemNotesContribution extends Disposable {
 				}));
 				store.add(input.webview.onFatalError(() => { entry.webviewReady = false; }));
 				store.add(input.onWillDispose(() => {
+					this.saveWebsite(entry);
 					const wasCurrent = entry === this.entry(this.current);
 					this.entries.delete(this.key(entry.resource));
 					if (wasCurrent) { this.clearSurface(); }
@@ -217,7 +240,7 @@ class ProblemNotesContribution extends Disposable {
 			// allow-any-unicode-next-line
 			title: chinese ? '设置速记默认网页' : localize('problemNotes.setDefaultWebsite', "Set Default Notes Website"),
 			// allow-any-unicode-next-line
-			prompt: chinese ? '留空时，从空白页开始。' : localize('problemNotes.emptyWebsite', "Leave blank to start with a blank page."),
+			prompt: chinese ? '留空时，首次打开空白页。' : localize('problemNotes.emptyWebsite', "Leave blank to start the first visit with a blank page."),
 			value: this.configuration.getValue<string>(websiteSetting),
 			placeHolder: 'https://docs.new',
 			// allow-any-unicode-next-line
@@ -236,12 +259,29 @@ class ProblemNotesContribution extends Disposable {
 		})();
 		const group = entry.website.part.activeGroup;
 		if (group.activeEditor) { return; }
+		void this.editors.openEditor(this.createWebsite(entry), { pinned: true, preserveFocus: true }, group).catch(onUnexpectedError);
+	}
+
+	private createWebsite(entry: NotesEntry): BrowserEditorInput {
+		const saved = this.storage.get(this.websiteKey(entry), StorageScope.WORKSPACE);
 		const configured = this.configuration.getValue<string>(websiteSetting);
-		const url = typeof configured === 'string' ? parseWebsite(configured) : undefined;
-		const input = entry.store.add(this.browsers.getOrCreateLazy({ id: generateUuid(), url }, {
-			owner: { type: 'user' }, session: { scope: BrowserViewStorageScope.Global }, initialUrl: url,
+		const url = saved ?? (typeof configured === 'string' ? parseWebsite(configured) : undefined);
+		const input = entry.store.add(this.browsers.getOrCreateLazy({ id: generateUuid() }, {
+			owner: { type: 'user' }, session: { scope: BrowserViewStorageScope.Global },
 		}));
-		void this.editors.openEditor(input, { pinned: true, preserveFocus: true }, group).catch(onUnexpectedError);
+		if (url) {
+			// The model starts empty so closing mid-navigation cannot save the launch URL.
+			entry.store.add(input.onceModelResolves(() => input.navigate(url)));
+		}
+		return input;
+	}
+
+	private async resetWebsite(entry: NotesEntry): Promise<void> {
+		const group = entry.website?.part.activeGroup;
+		const editor = group?.activeEditor;
+		if (!group || !(editor instanceof BrowserEditorInput)) { return; }
+		this.storage.remove(this.websiteKey(entry), StorageScope.WORKSPACE);
+		await group.replaceEditors([{ editor, replacement: this.createWebsite(entry), options: { pinned: true, preserveFocus: true } }]);
 	}
 
 	private trackFrameDrag(handle: HTMLElement, event: PointerEvent, move: (dx: number, dy: number) => void): void {
@@ -390,6 +430,7 @@ class ProblemNotesContribution extends Disposable {
 				const showWebsite = entry.tab === 'website';
 				notesContainer.hidden = showWebsite;
 				browserContainer.hidden = !showWebsite;
+				resetButton.hidden = !showWebsite;
 				if (showWebsite) {
 					this.claimed?.webview.release(this);
 					this.claimed = this.anchor = undefined;
@@ -421,6 +462,8 @@ class ProblemNotesContribution extends Disposable {
 			addContentButton(chinese ? '网页' : localize('problemNotes.website', "Website"), 'website');
 			// allow-any-unicode-next-line
 			addButton(Codicon.settingsGear, chinese ? '设置速记默认网页' : localize('problemNotes.defaultWebsiteButton', "Set Default Notes Website"), () => { void this.setDefaultWebsite().catch(onUnexpectedError); });
+			// allow-any-unicode-next-line
+			const resetButton = addButton(Codicon.discard, chinese ? '重置速记网页' : localize('problemNotes.resetWebsite', "Reset Notes Website"), () => { void this.resetWebsite(entry).catch(onUnexpectedError); });
 			// allow-any-unicode-next-line
 			addButton(Codicon.screenFull, chinese ? '切换速记最大化' : localize('problemNotes.maximize', "Toggle Notes Maximization"), () => {
 				entry.maximized = !entry.maximized;
