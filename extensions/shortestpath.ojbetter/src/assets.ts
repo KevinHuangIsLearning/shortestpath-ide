@@ -107,6 +107,11 @@ export function adaptScript(source: string): string {
 			defaultNS: 'settings', fallbackLng: ['zh', OJBetter.translation.targetLang], load: 'currentOnly' });
 		jqueryI18next.init(i18next, $, { useOptionsAttr: true });
 	}`);
+	// The site's MathJax owns the existing comment formulas in the main world.
+	source = source.replace(
+		/    let MathJax = unsafeWindow\.MathJax;\n\n    if \(MathJax\) \{[\s\S]*?MathJax\.Hub\.Queue\(\["Rerender", MathJax\.Hub, \$\("\.comments"\)\[0\]\]\);\n      \}\n    \}/,
+		'    rerenderCommentMath();'
+	);
 	return source.replaceAll('window.location.reload()', '__ojbetterReload()').replaceAll('location.reload()', '__ojbetterReload()');
 }
 
@@ -216,7 +221,7 @@ export class Assets {
 			if (!platform || !${JSON.stringify(enabled)}[platform] || window !== window.top || globalThis.__shortestpathOJBetterStarting) return;
 			globalThis.__shortestpathOJBetterStarting = true;
 			try {
-				const {GM_getValue, GM_setValue, GM_deleteValue, GM_listValues, GM_addStyle, GM_setClipboard, GM_xmlhttpRequest, getSiteData, flushValues, importProblem} = await (${browserBootstrap.toString()})(${JSON.stringify(bindingName)});
+				const {GM_getValue, GM_setValue, GM_deleteValue, GM_listValues, GM_addStyle, GM_setClipboard, GM_xmlhttpRequest, getSiteData, flushValues, importProblem, rerenderCommentMath} = await (${browserBootstrap.toString()})(${JSON.stringify(bindingName)});
 				const ideLanguage = ${JSON.stringify(language)};
 				const __ojbetterReload = async () => { await flushValues(); window.location.reload(); };
 				if (document.readyState === 'loading') await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once:true}));

@@ -152,6 +152,7 @@ export async function browserBootstrap(bindingName: string) {
 
 	return {
 		getSiteData: () => call('siteData'),
+		rerenderCommentMath: () => { void call('rerenderCommentMath').catch(reportError); },
 		importProblem: () => call<{ count: number; error?: string; cancelled?: boolean }>('importProblem'),
 		flushValues: async () => {
 			while (writes.size) { await Promise.all([...writes]); }

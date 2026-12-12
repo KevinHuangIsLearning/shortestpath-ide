@@ -45,6 +45,7 @@ interface Services {
 /** Lifecycle and privilege boundary for one tab, independent of Judger's CDP clients. */
 export class Integration implements Disposable {
 	private readonly contexts = new Map<number, Context>();
+	private readonly pageContexts = new Map<number, Context>();
 	private readonly requests = new Map<string, AbortController>();
 	private sessionId: string | undefined;
 	private scriptId: string | undefined;
@@ -88,16 +89,23 @@ export class Integration implements Disposable {
 		}
 		const params = message.params ?? {};
 		if (message.method === 'Runtime.executionContextCreated') {
-			const context = params.context as { id: number; uniqueId: string; name: string; auxData?: { frameId: string } };
-			if (context.name === worldName && context.uniqueId && context.auxData?.frameId) {
-				this.contexts.set(context.id, { id: context.id, uniqueId: context.uniqueId, frameId: context.auxData.frameId });
+			const context = params.context as { id: number; uniqueId: string; name: string; auxData?: { frameId: string; isDefault?: boolean } };
+			if (context.uniqueId && context.auxData?.frameId) {
+				const world = { id: context.id, uniqueId: context.uniqueId, frameId: context.auxData.frameId };
+				if (context.name === worldName) {
+					this.contexts.set(context.id, world);
+				} else if (context.auxData.isDefault) {
+					this.pageContexts.set(context.id, world);
+				}
 			}
 		} else if (message.method === 'Runtime.executionContextsCleared') {
 			for (const context of this.contexts.values()) {
 				this.revoke(context);
 			}
 			this.contexts.clear();
+			this.pageContexts.clear();
 		} else if (message.method === 'Runtime.executionContextDestroyed') {
+			this.pageContexts.delete(params.executionContextId as number);
 			const context = this.contexts.get(params.executionContextId as number);
 			if (context) {
 				this.revoke(context);
@@ -182,6 +190,19 @@ export class Integration implements Disposable {
 				if (this.alive(context)) {
 					await this.reply(context, { id, value: result.value ?? {} });
 				}
+			} else if (operation === 'rerenderCommentMath' && authorized.platform === 'codeforces') {
+				const pageContext = [...this.pageContexts.values()].find(page => page.frameId === context.frameId);
+				if (pageContext && this.alive(context)) {
+					await this.cdp.send('Runtime.evaluate', {
+						expression: `(() => {
+							const comments = document.querySelector('.comments');
+							const hub = globalThis.MathJax?.Hub;
+							if (comments) hub?.Queue?.(['Rerender', hub, comments]);
+						})()`,
+						uniqueContextId: pageContext.uniqueId
+					}, this.sessionId);
+				}
+				await this.reply(context, { id });
 			} else if (operation === 'set' || operation === 'delete') {
 				if (typeof args.key !== 'string' || args.key.length > 1024 || ['__proto__', 'constructor', 'prototype'].includes(args.key)) {
 					throw new Error('Invalid OJBetter storage key');
@@ -314,6 +335,7 @@ export class Integration implements Disposable {
 			this.revoke(context);
 		}
 		this.contexts.clear();
+		this.pageContexts.clear();
 		const cleanup = async () => {
 			if (this.scriptId) {
 				await this.cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.scriptId }, this.sessionId);

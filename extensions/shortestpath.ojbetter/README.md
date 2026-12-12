@@ -16,7 +16,7 @@
 
 使用 `browser` proposed API 和每标签页独立 CDP 会话，在名为 `shortestpath-ojbetter` 的 isolated world 执行脚本。GM 存储、剪贴板和 HTTP 桥接仅接受该 world 的当前顶层文档请求；普通网页脚本没有桥接入口。离开目标网站时拒绝特权调用，导航销毁上下文时取消请求。与 Judger 的 CDP 会话并存。
 
-只通过固定只读表达式读取网站的 CSRF token 和已有 Ace 代码内容。请求仅允许 HTTP(S)，同源请求可使用当前站点 Cookie；跨源重定向移除认证信息。流式响应按块传递，支持取消和超时。
+通过固定表达式读取网站的 CSRF token 和已有 Ace 代码内容，并在 Codeforces 评论分页时调用网站的 MathJax 重排公式。请求仅允许 HTTP(S)，同源请求可使用当前站点 Cookie；跨源重定向移除认证信息。流式响应按块传递，支持取消和超时。
 
 适配位于 `src/assets.ts`：离线加载依赖和 i18next；Codeforces 新增翻译内容使用本地 KaTeX 渲染；设置刷新等待 GM 写入完成。`src/browserRuntime.ts` 创建写代码提示和导入按钮。导入请求只接受当前顶层 isolated world，并将经过校验的当前地址和标签页 ID 交给 `judger.importBrowserProblem`，不接受网页指定其他地址。原始网站内容和上游资源保持各自归属。
 
