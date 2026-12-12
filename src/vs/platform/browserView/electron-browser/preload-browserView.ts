@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 /* eslint-disable no-restricted-globals */
-/* eslint-disable no-restricted-syntax */
+/* eslint-disable eslint-js/no-restricted-syntax */
 
 // Only `import type` is allowed in preload scripts — Electron preloads cannot resolve module imports at runtime.
 import type { BrowserElementSelectionMode, IBrowserElementCommentsUpdate, IBrowserElementSelectionOptions, IBrowserViewPreloadLocalizedStrings, IBrowserViewTheme, IBrowserViewRect } from '../common/browserView.js';
@@ -33,6 +33,8 @@ let localizedStrings: IBrowserViewPreloadLocalizedStrings = {
  */
 function init() {
 	const { contextBridge, ipcRenderer } = require('electron');
+	let dialogProbeToken: string | undefined;
+	const nativeConfirm = window.confirm;
 
 	// Native scroll phases supply swipe progress and physical release. This isolated preload only
 	// checks page scroll boundaries and renders the hint; it never sums wheel deltas.
@@ -214,6 +216,11 @@ function init() {
 			return;
 		}
 
+		// Never handle Insert (or Help, which can be emitted by Ctrl+Insert on Mac) as keybindings.
+		if (event.key === 'Insert' || event.key === 'Help') {
+			return;
+		}
+
 		const isMac = navigator.platform.indexOf('Mac') >= 0;
 
 		// Alt+Key special character handling (Alt + Numpad keys on Windows/Linux, Alt + any key on Mac)
@@ -387,6 +394,14 @@ function init() {
 
 	const mainWorldHelpers = {
 		getElement,
+		prompt(message = '', defaultValue = ''): string | null {
+			dialogProbeToken ??= ipcRenderer.sendSync('vscode:browserView:dialogProbe');
+			// Let Blink apply modal eligibility, including inherited and CSP sandbox restrictions.
+			if (!nativeConfirm(dialogProbeToken)) {
+				return null;
+			}
+			return ipcRenderer.sendSync('vscode:browserView:prompt', String(message), String(defaultValue));
+		},
 		/** Opaque token exposed for CDP-side frame matching. */
 		getFrameToken(): string { return frameToken; }
 	};
@@ -399,6 +414,12 @@ function init() {
 		// Expose helpers on `window.__vscode_helpers` in the page's main world
 		// for CDP `Runtime.evaluate` (which runs against the main world) to use.
 		contextBridge.exposeInMainWorld('__vscode_helpers', mainWorldHelpers);
+		// Electron replaces the native prompt with a throwing stub, so no native dialog event is available.
+		contextBridge.executeInMainWorld({
+			func: () => {
+				window.prompt = (window as typeof window & { __vscode_helpers: typeof mainWorldHelpers }).__vscode_helpers.prompt;
+			},
+		});
 	} catch (error) {
 		console.error(error);
 	}
@@ -408,11 +429,12 @@ function init() {
 
 /**
  * Find the deepest element that contains every element in `candidates`.
- * Walks up `parentElement` from each candidate to build chains, then
+ * Walks up the composed tree from each candidate to build chains, then
  * returns the last shared element. Returns `undefined` if the chains
  * don't overlap (shouldn't happen for elements in the same document).
  */
 function findCommonVisibleAncestor(candidates: readonly (Node | null | undefined)[]): Element | undefined {
+	const composedParent = (el: Element): Element | null => el.assignedSlot ?? el.parentElement ?? (el.parentNode instanceof ShadowRoot ? el.parentNode.host : null);
 	const filteredNodes = candidates.filter(c => !!c) as Node[];
 	const unique = [...new Set(filteredNodes.map(node => node instanceof Element ? node : node.parentElement).filter(e => !!e))] as Element[];
 	if (unique.length === 0) {
@@ -421,7 +443,7 @@ function findCommonVisibleAncestor(candidates: readonly (Node | null | undefined
 
 	// Find the nearest visible ancestor of a single element.
 	const findVisible = (el: Element): Element => {
-		for (let cur: Element | null = el; cur; cur = cur.parentElement) {
+		for (let cur: Element | null = el; cur; cur = composedParent(cur)) {
 			const width = cur instanceof HTMLElement ? cur.offsetWidth : cur.clientWidth;
 			const height = cur instanceof HTMLElement ? cur.offsetHeight : cur.clientHeight;
 			if (width > 0 && height > 0) {
@@ -437,7 +459,7 @@ function findCommonVisibleAncestor(candidates: readonly (Node | null | undefined
 
 	// Build the ancestor chain for the first candidate (root → element).
 	const firstChain: Element[] = [];
-	for (let cur: Element | null = unique[0]; cur; cur = cur.parentElement) {
+	for (let cur: Element | null = unique[0]; cur; cur = composedParent(cur)) {
 		firstChain.unshift(cur);
 	}
 
@@ -445,7 +467,7 @@ function findCommonVisibleAncestor(candidates: readonly (Node | null | undefined
 	let common = firstChain;
 	for (let i = 1; i < unique.length; i++) {
 		const otherChain: Element[] = [];
-		for (let cur: Element | null = unique[i]; cur; cur = cur.parentElement) {
+		for (let cur: Element | null = unique[i]; cur; cur = composedParent(cur)) {
 			otherChain.unshift(cur);
 		}
 		let j = 0;
@@ -520,7 +542,6 @@ class ElementPicker {
 	private readonly _commentBackdrop: SVGSVGElement;
 	private readonly _commentBackdropCutout: SVGRectElement;
 	private readonly _highlightShape: SVGRectElement;
-	private readonly _highlight: HTMLDivElement;
 	private readonly _commentPreviewRemoveButton: HTMLButtonElement;
 	private readonly _overlay: HTMLDivElement;
 	private readonly _label: HTMLDivElement;
@@ -538,6 +559,7 @@ class ElementPicker {
 	private readonly _comments = new Map<string, ElementComment>();
 	private readonly _pendingComments = new Map<string, PendingElementComment>();
 	private readonly _scheduledCommentPins = new Map<string, ScheduledCommentPin>();
+	private readonly _cursorStylesheet = new CSSStyleSheet();
 
 	// Interaction state (reset on stop)
 	private _dragStart: { x: number; y: number } | undefined;
@@ -545,7 +567,6 @@ class ElementPicker {
 	private _highlightTarget: Element | undefined;
 	private _externalHighlightTarget: Element | undefined;
 	private _focusedTarget: Element | undefined;
-	private _cursorStylesheet: HTMLStyleElement | undefined;
 	private _dismissedCommentOnPointerDown = false;
 	private _commentTarget: Element | undefined;
 	private _commentAnchor: { x: number; y: number } | undefined;
@@ -570,7 +591,7 @@ class ElementPicker {
 		shadowHost.setAttribute('data-vscode-pick-host', '');
 		shadowHost.style.cssText = 'position: absolute; top: 0; left: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none;';
 		const root = shadowHost.attachShadow({ mode: 'closed' });
-		root.appendChild(ElementPicker._buildStyle());
+		root.adoptedStyleSheets = [ElementPicker._buildStyle()];
 		this._shadowHost = shadowHost;
 
 		const svgNamespace = 'http://www.w3.org/2000/svg';
@@ -606,12 +627,6 @@ class ElementPicker {
 		this._commentBackdrop = commentBackdrop;
 		this._commentBackdropCutout = backdropCutout;
 		this._highlightShape = highlightShape;
-
-		const highlight = document.createElement('div');
-		highlight.className = 'highlight';
-		highlight.style.display = 'none';
-		root.appendChild(highlight);
-		this._highlight = highlight;
 
 		const commentPreviewRemoveButton = document.createElement('button');
 		commentPreviewRemoveButton.className = 'comment-preview-remove';
@@ -772,10 +787,8 @@ class ElementPicker {
 		// Inject a stylesheet into the page to override all cursors while element selection is active,
 		// so the cursor always appears as a normal pointer even when over e.g. links.
 		// Updated to crosshair in _onPointerDown, reset in _onPointerUp.
-		const cursorStyle = document.createElement('style');
-		cursorStyle.textContent = ElementPicker._CURSOR_DEFAULT;
-		document.head.appendChild(cursorStyle);
-		this._cursorStylesheet = cursorStyle;
+		this._cursorStylesheet.replaceSync(ElementPicker._CURSOR_DEFAULT);
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, this._cursorStylesheet];
 
 		// Register high-frequency listeners only while selection is active.
 		window.addEventListener('pointermove', this._onPointerMove, true);
@@ -819,8 +832,7 @@ class ElementPicker {
 		this._closeCommentComposer();
 		this._overlay.style.display = 'none';
 
-		this._cursorStylesheet?.remove();
-		this._cursorStylesheet = undefined;
+		document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== this._cursorStylesheet);
 
 		// Remove high-frequency listeners.
 		window.removeEventListener('pointermove', this._onPointerMove, true);
@@ -833,7 +845,6 @@ class ElementPicker {
 		window.removeEventListener('blur', this._onWindowBlur);
 		window.removeEventListener('keydown', this._onKeyDown, true);
 
-		this._highlight.style.display = 'none';
 		this._label.style.display = 'none';
 		this._dragbox.style.display = 'none';
 		this._dragStart = undefined;
@@ -868,7 +879,7 @@ class ElementPicker {
 			this._hideActiveCommentPreview();
 			return this._pickElementAt(event.clientX, event.clientY);
 		}
-		return event.target instanceof Element ? event.target : undefined;
+		return event.composedPath().find((target): target is Element => target instanceof Element);
 	}
 
 	/**
@@ -1038,9 +1049,7 @@ class ElementPicker {
 		}
 		this._dragStart = { x: e.clientX, y: e.clientY };
 		this._dragStartTarget = this._pickElementAt(e.clientX, e.clientY);
-		if (this._cursorStylesheet) {
-			this._cursorStylesheet.textContent = ElementPicker._CURSOR_CROSSHAIR;
-		}
+		this._cursorStylesheet.replaceSync(ElementPicker._CURSOR_CROSSHAIR);
 		e.preventDefault();
 		e.stopPropagation();
 	};
@@ -1072,9 +1081,7 @@ class ElementPicker {
 		const dy = Math.abs(e.clientY - this._dragStart.y);
 		const start = this._dragStart;
 		this._dragStart = undefined;
-		if (this._cursorStylesheet) {
-			this._cursorStylesheet.textContent = ElementPicker._CURSOR_DEFAULT;
-		}
+		this._cursorStylesheet.replaceSync(ElementPicker._CURSOR_DEFAULT);
 
 		if (dx < ElementPicker._DRAG_THRESHOLD_PX && dy < ElementPicker._DRAG_THRESHOLD_PX) {
 			// Click → pick the element under the pointer.
@@ -1203,9 +1210,16 @@ class ElementPicker {
 	/** Return the page element under a viewport point, skipping our own overlay host. */
 	private _pickElementAt(x: number, y: number): Element | undefined {
 		const candidates = document.elementsFromPoint(x, y);
-		for (const el of candidates) {
+		for (let el of candidates) {
 			if (el === this._shadowHost || this._shadowHost.contains(el)) {
 				continue;
+			}
+			while (el.shadowRoot) {
+				const inner = el.shadowRoot.elementsFromPoint(x, y).find(e => e !== this._shadowHost);
+				if (!inner || inner === el) {
+					break;
+				}
+				el = inner;
 			}
 			return el;
 		}
@@ -1241,23 +1255,14 @@ class ElementPicker {
 	// --- Highlight ---
 
 	private _renderHighlight(target: Element): void {
-		const highlight = this._highlight;
 		const label = this._label;
 
 		const rect = target.getBoundingClientRect();
-		const scrollX = window.scrollX || 0;
-		const scrollY = window.scrollY || 0;
 		const viewportHeight = window.innerHeight;
 		const viewportWidth = document.documentElement.clientWidth;
 		const visibleRect = this._getVisibleTargetBounds(rect);
 		const labelHeight = 22; // label height (20) + 2px gap above the box.
 
-		// Highlight box is in *page* coordinates so it scrolls with the document.
-		highlight.style.display = 'block';
-		highlight.style.left = `${rect.left + scrollX}px`;
-		highlight.style.top = `${rect.top + scrollY}px`;
-		highlight.style.width = `${rect.width}px`;
-		highlight.style.height = `${rect.height}px`;
 		this._highlightShape.style.display = 'block';
 		this._highlightShape.setAttribute('x', `${visibleRect.x}`);
 		this._highlightShape.setAttribute('y', `${visibleRect.y}`);
@@ -1401,7 +1406,6 @@ class ElementPicker {
 	private _updateHighlight(target: Element | undefined): void {
 		this._highlightTarget = target;
 		if (!target) {
-			this._highlight.style.display = 'none';
 			this._highlightShape.style.display = 'none';
 			this._label.style.display = 'none';
 			return;
@@ -1907,24 +1911,16 @@ class ElementPicker {
 	// --- Static helpers ---
 
 	/**
-	 * Inject the shadow-root stylesheet. Custom properties on the host
-	 * element drive the colors so the workbench can theme them.
-	 *
-	 * We deliberately do **not** use a `*` selector with `all: initial` —
-	 * that would also reset `<style>`'s default `display: none`, causing
-	 * the literal CSS source to render as page text.
+	 * Construct the shadow-root stylesheet independently of the page's CSP.
+	 * Custom properties on the host element drive the workbench theme colors.
 	 */
-	private static _buildStyle(): HTMLStyleElement {
-		const style = document.createElement('style');
-		style.textContent = `
+	private static _buildStyle(): CSSStyleSheet {
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`
 			:host {
 				all: initial;
 				font-family: var(--pick-font, system-ui, -apple-system, sans-serif);
 				pointer-events: none !important;
-			}
-			.highlight {
-				position: absolute; box-sizing: border-box;
-				z-index: 2;
 			}
 			.comment-backdrop {
 				position: fixed;
@@ -2186,8 +2182,8 @@ class ElementPicker {
 				background: transparent;
 				z-index: 2;
 			}
-		`;
-		return style;
+		`);
+		return sheet;
 	}
 
 	private static _applyTheme(host: HTMLElement, theme: IBrowserViewTheme | undefined): void {
@@ -2221,9 +2217,9 @@ class AreaPicker {
 
 	private readonly _shadowHost: HTMLDivElement;
 	private readonly _dragbox: HTMLDivElement;
+	private readonly _cursorStylesheet = new CSSStyleSheet();
 
 	private _dragStart: { x: number; y: number } | undefined;
-	private _cursorStylesheet: HTMLStyleElement | undefined;
 
 	constructor(
 		private readonly _onPicked: (rect: IBrowserViewRect) => void,
@@ -2233,7 +2229,7 @@ class AreaPicker {
 		shadowHost.setAttribute('data-vscode-area-pick-host', '');
 		shadowHost.style.cssText = 'position: absolute; top: 0; left: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none;';
 		const root = shadowHost.attachShadow({ mode: 'closed' });
-		root.appendChild(AreaPicker._buildStyle());
+		root.adoptedStyleSheets = [AreaPicker._buildStyle()];
 		this._shadowHost = shadowHost;
 
 		// A fixed full-viewport layer below the dragbox so the page underneath
@@ -2260,11 +2256,8 @@ class AreaPicker {
 		this._selectionActive = true;
 
 		// Force a crosshair cursor across the whole page while picking.
-		const cursorStyle = document.createElement('style');
-		cursorStyle.setAttribute('data-vscode-area-pick-cursor', '');
-		cursorStyle.textContent = AreaPicker._CURSOR_CROSSHAIR;
-		document.head.appendChild(cursorStyle);
-		this._cursorStylesheet = cursorStyle;
+		this._cursorStylesheet.replaceSync(AreaPicker._CURSOR_CROSSHAIR);
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, this._cursorStylesheet];
 
 		window.addEventListener('pointermove', this._onPointerMove, true);
 		window.addEventListener('pointerdown', this._onPointerDown, true);
@@ -2292,8 +2285,7 @@ class AreaPicker {
 		this._selectionActive = false;
 		this._shadowHost.remove();
 
-		this._cursorStylesheet?.remove();
-		this._cursorStylesheet = undefined;
+		document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== this._cursorStylesheet);
 
 		window.removeEventListener('pointermove', this._onPointerMove, true);
 		window.removeEventListener('pointerdown', this._onPointerDown, true);
@@ -2405,9 +2397,9 @@ class AreaPicker {
 		}
 	};
 
-	private static _buildStyle(): HTMLStyleElement {
-		const style = document.createElement('style');
-		style.textContent = `
+	private static _buildStyle(): CSSStyleSheet {
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`
 			:host {
 				all: initial;
 				pointer-events: none !important;
@@ -2428,8 +2420,8 @@ class AreaPicker {
 				z-index: 2;
 				pointer-events: auto;
 			}
-		`;
-		return style;
+		`);
+		return sheet;
 	}
 }
 

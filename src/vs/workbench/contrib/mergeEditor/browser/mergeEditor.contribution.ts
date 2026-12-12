@@ -16,8 +16,8 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ITextResourceEditorInput } from '../../../../platform/editor/common/editor.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../browser/editor.js';
-import { Extensions as WorkbenchExtensions, IWorkbenchContributionsRegistry, WorkbenchPhase, registerWorkbenchContribution2 } from '../../../common/contributions.js';
-import { DEFAULT_EDITOR_ASSOCIATION, EditorExtensions, EditorInputWithOptions, IEditorFactoryRegistry, IResourceMergeEditorInput } from '../../../common/editor.js';
+import { WorkbenchPhase, registerWorkbenchContribution2 } from '../../../common/contributions.js';
+import { EditorExtensions, IEditorFactoryRegistry, DEFAULT_EDITOR_ASSOCIATION, EditorInputWithOptions, IResourceMergeEditorInput } from '../../../common/editor.js';
 import { applyTextEditorOptions } from '../../../common/editor/editorOptions.js';
 import { IEditorResolverService, MergeEditorInputFactoryFunction, RegisteredEditorPriority } from '../../../services/editor/common/editorResolverService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -29,9 +29,8 @@ import {
 	AcceptAllCombination, ToggleBetweenInputs
 } from './commands/commands.js';
 import { MergeEditorCopyContentsToJSON, MergeEditorLoadContentsFromFolder, MergeEditorSaveContentsToFolder } from './commands/devCommands.js';
-import { isMergeEditor, MergeEditorInput } from './mergeEditorInput.js';
+import { MergeEditorInput, isMergeEditor } from './mergeEditorInput.js';
 import './view/colors.js';
-import { LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import { MergeEditorSerializer } from './mergeEditorSerializer.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { MergeEditorAccessibilityHelpProvider } from './mergeEditorAccessibilityHelp.js';
@@ -187,9 +186,7 @@ class MergeEditorResolverContribution extends Disposable {
 	}
 }
 
-Registry
-	.as<IWorkbenchContributionsRegistry>(WorkbenchExtensions.Workbench)
-	.registerWorkbenchContribution(MergeEditorOpenHandlerContribution, LifecyclePhase.Restored);
+registerWorkbenchContribution2('workbench.contrib.mergeEditorOpenHandler', MergeEditorOpenHandlerContribution, WorkbenchPhase.AfterRestored);
 
 registerWorkbenchContribution2(MergeEditorResolverContribution.ID, MergeEditorResolverContribution, WorkbenchPhase.BlockStartup /* only registers an editor resolver */);
 

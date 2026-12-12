@@ -4,15 +4,16 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CodeWindow } from '../../../../base/browser/window.js';
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { IModalEditorOptions, IModalEditorOptionsProvider } from '../../../../platform/editor/common/editor.js';
+import { IEditorOptions, IModalEditorOptions, IModalEditorOptionsProvider } from '../../../../platform/editor/common/editor.js';
 import { isDark } from '../../../../platform/theme/common/theme.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
-import { EditorInputCapabilities, GroupIdentifier, IUntypedEditorInput, Verbosity } from '../../../common/editor.js';
+import { EditorInputCapabilities, GroupIdentifier, IEditorPaneSelection, IUntypedEditorInput, Verbosity } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { IOverlayWebview } from '../../webview/browser/webview.js';
 
@@ -28,6 +29,12 @@ export class WebviewInput extends EditorInput implements IModalEditorOptionsProv
 	getModalEditorOptions(): IModalEditorOptions | undefined {
 		const { modalCloseOnly, modalHideHeader } = this._webview.options;
 		return modalCloseOnly || modalHideHeader ? { closeOnly: modalCloseOnly, hideHeader: modalHideHeader } : undefined;
+	}
+
+	public async applyOptions(_options: IEditorOptions, _token: CancellationToken): Promise<void> { }
+
+	public getSelection(): IEditorPaneSelection | undefined {
+		return undefined;
 	}
 
 	public static typeId = 'workbench.editors.webviewInput';
@@ -55,7 +62,7 @@ export class WebviewInput extends EditorInput implements IModalEditorOptionsProv
 
 	private _webview: IOverlayWebview;
 
-	private _hasTransfered = false;
+	private _hasTransferred = false;
 
 	get resource() {
 		return URI.from({
@@ -89,7 +96,7 @@ export class WebviewInput extends EditorInput implements IModalEditorOptionsProv
 
 	override dispose() {
 		if (!this.isDisposed()) {
-			if (!this._hasTransfered) {
+			if (!this._hasTransferred) {
 				this._webview?.dispose();
 			}
 		}
@@ -162,10 +169,10 @@ export class WebviewInput extends EditorInput implements IModalEditorOptionsProv
 	}
 
 	protected transfer(other: WebviewInput): WebviewInput | undefined {
-		if (this._hasTransfered) {
+		if (this._hasTransferred) {
 			return undefined;
 		}
-		this._hasTransfered = true;
+		this._hasTransferred = true;
 		other._webview = this._webview;
 		return other;
 	}

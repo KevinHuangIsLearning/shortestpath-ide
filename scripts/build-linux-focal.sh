@@ -93,20 +93,9 @@ clang-15 --version
 clang++-15 --version
 node --version
 
-npmrc="$(cat .npmrc)"
-trap 'printf "%s" "$npmrc" > .npmrc' EXIT
-sed -i '/^build_from_source=/d' .npmrc
-# Prepare and patch Electron headers before npm runs native dependency scripts.
-npm ci --ignore-scripts
-npm_command=ci node build/npm/preinstall.ts
-electron_version="$(node -p 'require("fs").readFileSync(".npmrc", "utf8").match(/^target="([^"]+)"/m)[1]')"
-printf '#include <node.h>\n' | "$CXX" -std=gnu++20 -fsyntax-only -x c++ -I"$npm_config_devdir/$electron_version/include/node" -
-npm ci
-printf "%s" "$npmrc" > .npmrc
-trap - EXIT
-
-# Rebuild every native module shipped from source against the Focal toolchain.
-npm rebuild kerberos node-pty @vscode/policy-watcher @vscode/spdlog @vscode/sqlite3 native-keymap --build-from-source --foreground-scripts
+npm install -g pnpm@12.16.0
+pnpm install --frozen-lockfile
+npm run install-oi-extensions
 
 npm run compile-oi-extensions
 npm run gulp vscode-linux-x64-min

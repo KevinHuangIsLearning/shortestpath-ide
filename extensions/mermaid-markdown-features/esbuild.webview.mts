@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 import path from 'path';
 import esbuild, { type Plugin } from 'esbuild';
+import { resolvePackageDirectory } from '../esbuild-common.mts';
 import { run } from '../esbuild-webview-common.mts';
 
 const rootDir = import.meta.dirname;
@@ -34,22 +35,26 @@ const cssTextPlugin: Plugin = {
 	},
 };
 
-// Build all renderers together so Mermaid, icon packs, and diagram loaders are
-// emitted once. Keep each renderer as an independent entry point.
+const mermaidMarkdownBuildOptions: Partial<esbuild.BuildOptions> = {
+	loader: {
+		'.ttf': 'dataurl',
+	},
+	plugins: [cssTextPlugin],
+	splitting: true,
+};
+
 await run({
+	// All webviews, built together into one folder so that they share their chunks and the extension contains Mermaid once.
+	// The entry modules stay in the folder of the chunks: a notebook only loads a renderer's files from the folder of its entry module.
 	entryPoints: {
-		'chat/index': path.join(chatSrcDir, 'index.ts'),
-		'chat/index-editor': path.join(chatSrcDir, 'index-editor.ts'),
-		'chat/codicon': path.join(rootDir, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'),
-		'markdown/index': path.join(previewSrcDir, 'markdown', 'index.ts'),
-		'notebook/index': path.join(previewSrcDir, 'notebook', 'index.ts'),
+		'markdown-preview': path.join(previewSrcDir, 'markdown', 'index.ts'),
+		'notebook': path.join(previewSrcDir, 'notebook', 'index.ts'),
+		'markdown-editor': path.join(previewSrcDir, 'markdownEditor', 'index.ts'),
+		'chat': path.join(chatSrcDir, 'index.ts'),
+		'diagram-editor': path.join(chatSrcDir, 'index-editor.ts'),
+		'codicon': path.join(resolvePackageDirectory(rootDir, '@vscode/codicons'), 'dist', 'codicon.css'),
 	},
 	srcDir: previewSrcDir,
 	outdir: path.join(rootDir, 'webview-out'),
-	additionalOptions: {
-		loader: { '.ttf': 'dataurl' },
-		plugins: [cssTextPlugin],
-		splitting: true,
-		chunkNames: 'shared/[name]-[hash]',
-	},
+	additionalOptions: mermaidMarkdownBuildOptions,
 }, process.argv);

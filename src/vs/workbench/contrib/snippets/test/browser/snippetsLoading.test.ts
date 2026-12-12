@@ -60,7 +60,7 @@ suite('Snippets loading', () => {
 		instantiationService.stub(IWorkspaceContextService, new class extends mock<IWorkspaceContextService>() {
 			override onDidChangeWorkspaceFolders = Event.None;
 			override onDidChangeWorkbenchState = Event.None;
-			override getWorkspace() { return { id: 'empty', folders: [] }; }
+			override getWorkspace() { return { id: 'empty', uri: URI.file('/project'), folders: [] }; }
 		});
 		instantiationService.stub(ITextFileService, new class extends mock<ITextFileService>() {
 			override files = new class extends mock<ITextFileEditorModelManager>() {

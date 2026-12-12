@@ -15,6 +15,7 @@ pub mod singleton_server;
 
 pub mod agent_host;
 pub mod agent_host_registry;
+pub mod agent_host_wake;
 #[cfg(windows)]
 mod agent_host_registry_acl_windows;
 mod challenge;
@@ -43,8 +44,7 @@ pub mod user_data_path;
 mod wsl_detect;
 
 pub use control_server::{
-	ready_active_agent_host, serve, serve_stream, AuthRequired, Next, ServeStreamParams,
-	SharedActiveAgentHost,
+	serve, serve_stream, AuthRequired, Next, ServeStreamParams, SharedActiveAgentHost,
 };
 pub use nosleep::SleepInhibitor;
 pub use service::{

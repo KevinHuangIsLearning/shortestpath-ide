@@ -44,7 +44,7 @@ import { RequestService } from '../../platform/request/node/requestService.js';
 import { resolveCommonProperties } from '../../platform/telemetry/common/commonProperties.js';
 import { ITelemetryService, TelemetryLevel } from '../../platform/telemetry/common/telemetry.js';
 import { ITelemetryServiceConfig } from '../../platform/telemetry/common/telemetryService.js';
-import { getPiiPathsFromEnvironment, isInternalTelemetry, isLoggingOnly, ITelemetryAppender, NullAppender, supportsTelemetry } from '../../platform/telemetry/common/telemetryUtils.js';
+import { getPiiPathsFromEnvironment, getUserContentPathsFromEnvironment, isInternalTelemetry, isLoggingOnly, ITelemetryAppender, NullAppender, supportsTelemetry } from '../../platform/telemetry/common/telemetryUtils.js';
 import ErrorTelemetry from '../../platform/telemetry/node/errorTelemetry.js';
 import { IPtyService, TerminalSettingId } from '../../platform/terminal/common/terminal.js';
 import { PtyHostService } from '../../platform/terminal/node/ptyHostService.js';
@@ -84,9 +84,6 @@ import { TelemetryLogAppender } from '../../platform/telemetry/common/telemetryL
 import { INativeMcpDiscoveryHelperService, NativeMcpDiscoveryHelperChannelName } from '../../platform/mcp/common/nativeMcpDiscoveryHelper.js';
 import { NativeMcpDiscoveryHelperChannel } from '../../platform/mcp/node/nativeMcpDiscoveryHelperChannel.js';
 import { NativeMcpDiscoveryHelperService } from '../../platform/mcp/node/nativeMcpDiscoveryHelperService.js';
-import { IMcpGatewayService, McpGatewayChannelName } from '../../platform/mcp/common/mcpGateway.js';
-import { McpGatewayService } from '../../platform/mcp/node/mcpGatewayService.js';
-import { McpGatewayChannel } from '../../platform/mcp/node/mcpGatewayChannel.js';
 import { IExtensionGalleryManifestService } from '../../platform/extensionManagement/common/extensionGalleryManifest.js';
 import { ExtensionGalleryManifestIPCService } from '../../platform/extensionManagement/common/extensionGalleryManifestServiceIpc.js';
 import { IAllowedMcpServersService, IMcpGalleryService, IMcpManagementService } from '../../platform/mcp/common/mcpManagement.js';
@@ -183,7 +180,8 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
 		const config: ITelemetryServiceConfig = {
 			appenders: [oneDsAppender, new TelemetryLogAppender('', true, loggerService, environmentService, productService)],
 			commonProperties: resolveCommonProperties(release(), hostname(), process.arch, productService.commit, productService.version + '-remote', machineId, sqmId, devDeviceId, isInternal, productService.date, 'remoteAgent'),
-			piiPaths: getPiiPathsFromEnvironment(environmentService)
+			piiPaths: getPiiPathsFromEnvironment(environmentService),
+			userContentPaths: getUserContentPathsFromEnvironment(environmentService)
 		};
 		const initialTelemetryLevelArg = environmentService.args['telemetry-level'];
 		let injectedTelemetryLevel: TelemetryLevel = TelemetryLevel.USAGE;
@@ -215,7 +213,6 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
 	services.set(IAllowedExtensionsService, new SyncDescriptor(AllowedExtensionsService));
 	services.set(INativeServerExtensionManagementService, new SyncDescriptor(ExtensionManagementService));
 	services.set(INativeMcpDiscoveryHelperService, new SyncDescriptor(NativeMcpDiscoveryHelperService));
-	services.set(IMcpGatewayService, new SyncDescriptor(McpGatewayService));
 
 	const instantiationService: IInstantiationService = new InstantiationService(services);
 	services.set(ILanguagePackService, instantiationService.createInstance(NativeLanguagePackService));
@@ -268,94 +265,126 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
 			host: args.host || 'localhost',
 			connectionToken: connectionToken.type === ServerConnectionTokenType.Mandatory ? connectionToken.value : undefined,
 		});
-		disposables.add(instantiationService.createInstance(ServerAgentHostManager, agentHostStarter, {}));
+		// Exits only after the CLI supervisor's marker has been written to the piped stdout.
+		let policyExit: Promise<void> | undefined;
+		const agentHostManager = disposables.add(instantiationService.createInstance(ServerAgentHostManager, agentHostStarter, {
+			githubEnvironment,
+			onGithubEnvironmentReady: environmentId => console.log(`__VSCODE_GITHUB_ENVIRONMENT_READY__:${environmentId}`),
+			onGithubEnvironmentPolicyDisabled: reason => {
+				policyExit ??= (async () => {
+					await new Promise<void>(resolve => process.stdout.write(`__VSCODE_GITHUB_ENVIRONMENT_ERROR__:${reason}\n`, () => resolve()));
+					await agentHostManager.shutdown().catch(error => logService.error('GitHub environment shutdown failed', error));
+					process.exit(1);
+				})();
+			},
+			onRestartLimitReached: githubEnvironment ? () => process.exit(1) : undefined,
+		}));
+		if (githubEnvironment) {
+			const shutdown = () => {
+				// A pending policy exit owns the process exit, so it cannot lose its marker to this one.
+				if (policyExit) {
+					return;
+				}
+				void agentHostManager.shutdown().then(() => {
+					// A policy refusal can arrive while this shutdown waits for startup to settle.
+					if (!policyExit) {
+						process.exit(0);
+					}
+				}, error => {
+					logService.error('GitHub environment shutdown failed', error);
+					if (!policyExit) {
+						process.exit(1);
+					}
+				});
+			};
+			process.stdin.once('end', shutdown);
+			disposables.add(toDisposable(() => process.stdin.removeListener('end', shutdown)));
+			process.stdin.resume();
+			try {
+				await agentHostManager.ensureStarted();
+			} catch (error) {
+				await policyExit;
+				throw error;
+			}
+		}
 
-		// The bridge upstream defaults to the agent host this server just
-		// spawned, but ONLY when that endpoint is dialable at configuration
-		// time — i.e. an explicit non-zero port or a socket path. When
-		// `--agent-host-port=0` is used the OS picks a port at runtime that
-		// this server has no way of learning, so we refuse to register a
-		// bridge against a placeholder `0`; in that case the caller (the CLI
-		// `code tunnel` flow) is expected to capture the bound port from the
-		// AH's readiness line and pass it back as `--agent-host-bridge-port`
-		// on the renderer-serving servers. Explicit `--agent-host-bridge-*`
-		// always wins over the spawn fallback.
+		// A runtime-assigned port is not known here, so only bridge dialable spawn endpoints.
 		const spawnPortNumber = spawnPort ? parseInt(spawnPort, 10) : NaN;
 		const hasUsableSpawnPort = Number.isFinite(spawnPortNumber) && spawnPortNumber > 0;
-		const bridgePort = args['agent-host-bridge-port'] ?? (hasUsableSpawnPort ? spawnPort : undefined);
-		const bridgePath = args['agent-host-bridge-path'] ?? spawnPath;
-		const bridgeHost = args['agent-host-bridge-host'] ?? args.host ?? 'localhost';
-		const bridgeToken = args['agent-host-bridge-connection-token']
-			?? agentHostBridgeConnectionToken
-			?? ((bridgePort || bridgePath) && connectionToken.type === ServerConnectionTokenType.Mandatory
-				? connectionToken.value
-				: undefined);
-		if (bridgePort || bridgePath) {
+		const bridgePort = hasUsableSpawnPort ? spawnPort : undefined;
+		const bridgeHost = args.host ?? 'localhost';
+		if (bridgePort || spawnPath) {
 			const agentHostBridge = disposables.add(new AgentHostChannel<RemoteAgentConnectionContext>(
 				socketServer,
 				{
 					host: bridgeHost,
 					port: bridgePort,
-					socketPath: bridgePath,
-					connectionToken: bridgeToken,
+					socketPath: spawnPath,
+					connectionToken: connectionToken.type === ServerConnectionTokenType.Mandatory ? connectionToken.value : undefined,
 				},
 				logService,
 			));
 			socketServer.registerChannel(AgentHostIpcChannels.RemoteProxy, agentHostBridge);
-			logService.info(`[AgentHostChannel] Registered IPC channel '${AgentHostIpcChannels.RemoteProxy}' (upstream: ${bridgePath ?? `${bridgeHost}:${bridgePort}`})`);
+			logService.info(`[AgentHostChannel] Registered IPC channel '${AgentHostIpcChannels.RemoteProxy}' (upstream: ${spawnPath ?? `${bridgeHost}:${bridgePort}`})`);
 		} else {
 			socketServer.registerChannel(AgentHostIpcChannels.RemoteProxy, new UnavailableAgentHostChannel<RemoteAgentConnectionContext>());
-			logService.info(`[AgentHostChannel] Registered unavailable IPC channel '${AgentHostIpcChannels.RemoteProxy}': no --agent-host-bridge-port / --agent-host-bridge-path set.`);
-		}
-	} else if (args['agent-host-bridge-port'] || args['agent-host-bridge-path'] || args['agent-host-bridge-host'] || args['agent-host-bridge-connection-token'] || agentHostBridgeConnectionToken) {
-		const bridgePort = args['agent-host-bridge-port'];
-		const bridgePath = args['agent-host-bridge-path'];
-		const bridgeHost = args['agent-host-bridge-host'] ?? args.host ?? 'localhost';
-		const bridgeToken = args['agent-host-bridge-connection-token'] ?? agentHostBridgeConnectionToken;
-		if (bridgePort || bridgePath) {
-			const agentHostBridge = disposables.add(new AgentHostChannel<RemoteAgentConnectionContext>(
-				socketServer,
-				{
-					host: bridgeHost,
-					port: bridgePort,
-					socketPath: bridgePath,
-					connectionToken: bridgeToken,
-				},
-				logService,
-			));
-			socketServer.registerChannel(AgentHostIpcChannels.RemoteProxy, agentHostBridge);
-			logService.info(`[AgentHostChannel] Registered IPC channel '${AgentHostIpcChannels.RemoteProxy}' (upstream: ${bridgePath ?? `${bridgeHost}:${bridgePort}`})`);
-		} else {
-			socketServer.registerChannel(AgentHostIpcChannels.RemoteProxy, new UnavailableAgentHostChannel<RemoteAgentConnectionContext>());
-			logService.info(`[AgentHostChannel] Registered unavailable IPC channel '${AgentHostIpcChannels.RemoteProxy}': no --agent-host-bridge-port / --agent-host-bridge-path set.`);
+			logService.info(`[AgentHostChannel] Registered unavailable IPC channel '${AgentHostIpcChannels.RemoteProxy}': no dialable spawned endpoint.`);
 		}
 	} else {
 		try {
-			const socketPath = createRandomIPCHandle();
+			const registryUserDataPath = getUserDataPath({ _: [] }, productService.nameShort);
+			const host = '127.0.0.1';
 			const connectionToken = generateUuid();
-			disposables.add(toDisposable(() => {
-				if (process.platform !== 'win32') {
-					void fs.promises.unlink(socketPath).catch(() => undefined);
-				}
-			}));
-
+			let ownPort: Promise<string> | undefined;
 			const agentHostStarter = instantiationService.createInstance(NodeAgentHostStarter);
-			agentHostStarter.setWebSocketConfig({ socketPath, connectionToken });
 			const agentHostManager = disposables.add(instantiationService.createInstance(
 				ServerAgentHostManager,
 				agentHostStarter,
 				{ startMode: 'lazy' },
 			));
+			const environment = disposables.add(new ServerAgentHostEnvironment((env, debugEnv) => agentHostStarter.setEnvironment(env, debugEnv), logService));
+			// Forwarding belongs to the management connection, not the upstream WebSocket that closes on a host crash.
+			disposables.add(socketServer.onDidRemoveConnection(({ ctx }) => {
+				void environment.remove(ctx).catch(error => logService.error('[AgentHostChannel] Failed to release disconnected renderer environment', error));
+			}));
 			const agentHostBridge = disposables.add(new AgentHostChannel<RemoteAgentConnectionContext>(
 				socketServer,
-				async () => {
+				async (options, ctx) => {
+					const sharedEndpoint = await readLocalAgentHostEndpoint(registryUserDataPath, productService.quality, options?.preferredAgentLocation, logService).catch(error => {
+						logService.warn('[AgentHostChannel] Failed to read the agent host endpoint registry; starting our own agent host', error);
+						return undefined;
+					});
+					// Our lazy host also publishes in the registry, using this server's unique connection token.
+					if (sharedEndpoint && sharedEndpoint.connectionToken !== connectionToken) {
+						await environment.remove(ctx);
+						if (options?.env || options?.debugEnv) {
+							logService.trace('[AgentHostChannel] Ignoring renderer environment overrides for a shared agent host');
+						}
+						return sharedEndpoint.endpoint.type === 'tcp'
+							? { host: formatAgentHostUrlHost(sharedEndpoint.endpoint.host), port: String(sharedEndpoint.endpoint.port), connectionToken: sharedEndpoint.connectionToken }
+							: { socketPath: sharedEndpoint.endpoint.path, connectionToken: sharedEndpoint.connectionToken };
+					}
+					ownPort ??= findFreePortFaster(10000 + Math.floor(Math.random() * 50000), 100, 5000, host).then(freePort => {
+						if (!freePort) {
+							ownPort = undefined;
+							throw new Error('No free port available for the agent host');
+						}
+						const port = String(freePort);
+						agentHostStarter.setWebSocketConfig({ host, port, connectionToken, registryUserDataPath });
+						return port;
+					});
+					const port = await ownPort;
+					if (!socketServer.connections.some(connection => connection.ctx === ctx)) {
+						throw new CancellationError();
+					}
+					await environment.update(ctx, options);
 					await agentHostManager.ensureStarted();
-					return { socketPath, connectionToken };
+					return { host, port, connectionToken };
 				},
 				logService,
 			));
 			socketServer.registerChannel(AgentHostIpcChannels.RemoteProxy, agentHostBridge);
-			logService.info(`[AgentHostChannel] Registered lazy IPC channel '${AgentHostIpcChannels.RemoteProxy}' (upstream: ${socketPath})`);
+			logService.info(`[AgentHostChannel] Registered lazy IPC channel '${AgentHostIpcChannels.RemoteProxy}' with shared endpoint discovery`);
 		} catch (error) {
 			socketServer.registerChannel(AgentHostIpcChannels.RemoteProxy, new UnavailableAgentHostChannel<RemoteAgentConnectionContext>());
 			logService.error(`[AgentHostChannel] Failed to register IPC channel '${AgentHostIpcChannels.RemoteProxy}'`, error);
@@ -388,7 +417,6 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
 		socketServer.registerChannel(RemoteExtensionsScannerChannelName, new RemoteExtensionsScannerChannel(remoteExtensionsScanner, (ctx: RemoteAgentConnectionContext) => getUriTransformer(ctx.remoteAuthority)));
 
 		socketServer.registerChannel(NativeMcpDiscoveryHelperChannelName, instantiationService.createInstance(NativeMcpDiscoveryHelperChannel, (ctx: RemoteAgentConnectionContext) => getUriTransformer(ctx.remoteAuthority)));
-		socketServer.registerChannel(McpGatewayChannelName, instantiationService.createInstance(McpGatewayChannel<RemoteAgentConnectionContext>, socketServer));
 
 		const remoteFileSystemChannel = disposables.add(new RemoteAgentFileSystemProviderChannel(logService, environmentService, configurationService));
 		socketServer.registerChannel(REMOTE_FILE_SYSTEM_CHANNEL_NAME, remoteFileSystemChannel);
