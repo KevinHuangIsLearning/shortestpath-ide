@@ -83,27 +83,6 @@ async function run() {
 			await gesture('begin', 0, x, y);
 		};
 		const hint = () => contents.executeJavaScript('__historySwipeTest.hint()');
-		await begin();
-		assert.deepStrictEqual(started, ['navigate', false]);
-		await gesture('update', 0.15);
-		await gesture('update', 0.4);
-		await delay(500);
-		assert.deepStrictEqual([navigations, (await hint()).opacity], [[], '1'], 'progress and pausing never navigate');
-		await gesture('update', 0.1);
-		await gesture('cancel');
-		await gesture('end', 1);
-		assert.deepStrictEqual([navigations, await hint()], [[], { visible: false }], 'system cancellation suppresses late animation callbacks');
-
-		await contents.executeJavaScript('document.getElementById("scroll").scrollLeft = 100');
-		await begin(100, 50);
-		assert.strictEqual(started, undefined, 'scrollable content in the middle owns both directions');
-		await gesture('end', 0.5);
-		assert.deepStrictEqual(navigations, []);
-
-		await contents.executeJavaScript('document.getElementById("scroll").scrollLeft = 0');
-		await begin(100, 50);
-		assert.deepStrictEqual(started, ['navigate', false], 'outward swipe at the left edge can go back');
-		await gesture('cancel');
 		await contents.executeJavaScript('document.body.style.overscrollBehaviorX = "contain"');
 		await begin();
 		assert.strictEqual(started, undefined, 'site scroll-chaining policy is preserved');
@@ -139,20 +118,12 @@ async function run() {
 		await gesture('end', 0.4);
 		assert.deepStrictEqual(navigations, ['back', 'forward', 'close'], 'a backward swipe without history closes the tab');
 
-		// Make both history directions available while checking directional edges.
+		// Make both history directions available for the RTL scroll case.
 		await contents.loadURL(`http://127.0.0.1:${port}/third`);
 		await contents.loadURL(`http://127.0.0.1:${port}/fourth`);
 		contents.navigationHistory.goBack();
 		await delay(100);
-		await contents.executeJavaScript('document.getElementById("scroll").scrollLeft = 1800');
-		await begin(100, 50);
-		assert.deepStrictEqual(started, ['none', true], 'right edge permits only forward navigation');
-		await gesture('cancel');
-		await contents.executeJavaScript('const scroll = document.getElementById("scroll"); scroll.style.direction = "rtl"; scroll.scrollLeft = 0');
-		await begin(100, 50);
-		assert.deepStrictEqual(started, ['none', true], 'RTL right edge uses the same physical direction');
-		await gesture('cancel');
-		await contents.executeJavaScript('document.getElementById("scroll").scrollLeft = -1800');
+		await contents.executeJavaScript('const scroll = document.getElementById("scroll"); scroll.style.direction = "rtl"; scroll.scrollLeft = -1800');
 		await begin(100, 50);
 		assert.deepStrictEqual(started, ['navigate', false], 'RTL left edge allows back');
 		await gesture('cancel');

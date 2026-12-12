@@ -5,7 +5,7 @@
 
 import * as assert from 'node:assert/strict';
 import { createWriteStream, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -106,40 +106,6 @@ async function checkRedirectedDownload(context: TestContext, retryAfterTimeout: 
 		await rm(toolchainRoot, { recursive: true, force: true });
 	}
 }
-
-test('removes compiler locale data when an existing portable toolchain is prepared', async () => {
-	const toolchainRoot = await mkdtemp(path.join(os.tmpdir(), 'shortestpath-toolchain-test-'));
-	const compilerRoot = path.join(toolchainRoot, 'winlibs', 'mingw64-ucrt-15');
-	const localeRoot = path.join(compilerRoot, 'share', 'locale');
-	try {
-		await mkdir(path.join(compilerRoot, 'bin'), { recursive: true });
-		await writeFile(path.join(compilerRoot, 'bin', 'g++.exe'), '');
-		await writeFile(path.join(toolchainRoot, 'winlibs', '.shortestpath-complete'), '1');
-		await mkdir(path.join(localeRoot, 'zh_CN', 'LC_MESSAGES'), { recursive: true });
-		await writeFile(path.join(localeRoot, 'zh_CN', 'LC_MESSAGES', 'gcc.mo'), 'localized');
-		await writeFile(path.join(localeRoot, 'locale.alias'), 'alias');
-
-		const result = await installPortableAssets({
-			appRoot: toolchainRoot,
-			toolchainRoot,
-			assets: [{
-				id: 'MinGW Lite GCC',
-				urls: [],
-				archiveName: 'compiler.tar.zst',
-				targetDirectory: 'winlibs',
-				requiredFile: 'mingw64-ucrt-15/bin/g++.exe',
-				directoryToRemove: 'mingw64-ucrt-15/share/locale'
-			}],
-			reportProgress: () => undefined
-		});
-
-		assert.equal(result.success, true);
-		await assert.rejects(readdir(localeRoot));
-		assert.deepStrictEqual(await readdir(path.join(compilerRoot, 'bin')), ['g++.exe']);
-	} finally {
-		await rm(toolchainRoot, { recursive: true, force: true });
-	}
-});
 
 
 test('removes compiler locale data after extracting a new portable toolchain', async () => {

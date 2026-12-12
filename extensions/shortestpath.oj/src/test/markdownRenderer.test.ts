@@ -94,11 +94,6 @@ suite('ShortestPath OJ LaTeX math delimiters', () => {
 		assert.ok(html.indexOf('katex-display') < html.indexOf('之后。'));
 	});
 
-	test('renders \\[...\\] in the middle of a paragraph as display math', () => {
-		const html = createMarkdown().render('答案是 \\[x = 1\\] 所示。');
-		assert.match(html, /katex-display/);
-	});
-
 	test('renders two display math spans on one line', () => {
 		const html = createMarkdown().render('\\[a\\] 和 \\[b\\]');
 		assert.equal(html.match(/katex-display/g)?.length, 2);

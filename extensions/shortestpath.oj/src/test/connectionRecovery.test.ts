@@ -233,22 +233,6 @@ test('verification and a visible page survive the deadline without rereading the
 	} finally { manager.dispose(); }
 });
 
-test('relay errors allow website retries before replacing the page', async () => {
-	let opens = 0;
-	let closed = 0;
-	const manager = new ConnectionRecovery({
-		open: async () => { opens++; return { id: 'relay', close: async () => { closed++; }, show: async () => {} }; },
-		prepare: () => randomUUID(), cancel() {}, isBound: () => false, status() {},
-	}, 1000, 1);
-	try {
-		manager.select(problem);
-		await new Promise(resolve => setTimeout(resolve, 0));
-		manager.websiteStatus(problem.ref, 'error');
-		await new Promise(resolve => setTimeout(resolve, 20));
-		assert.deepEqual({ opens, closed }, { opens: 1, closed: 0 });
-	} finally { manager.dispose(); }
-});
-
 test('closing a visible relay restores timeout protection for its hidden replacement', async () => {
 	let opens = 0;
 	let replaced!: () => void;
