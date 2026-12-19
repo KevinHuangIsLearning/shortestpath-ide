@@ -11,10 +11,9 @@ import type { BrowserEditorInput } from '../../browserView/common/browserEditorI
 
 export type ShortestPathPageMode = 'snippets' | 'draw' | 'settings' | 'dashboard';
 export type ShortestPathMode = 'home' | 'browse' | 'solve' | ShortestPathPageMode;
-export const shortestPathPageCommands: Record<ShortestPathPageMode, string> = {
+export const shortestPathPageCommands: Record<Exclude<ShortestPathPageMode, 'draw'>, string> = {
 	dashboard: 'judger.openDashboard',
 	snippets: 'shortestpath.configureCppSnippets',
-	draw: 'shortestpath.draw.open',
 	settings: 'shortestpath.openSettings',
 };
 
@@ -25,6 +24,7 @@ export function isShortestPathPageMode(mode: string | undefined): mode is Shorte
 /** Only adopt the dedicated mode page; companion sketchpads stay in editor groups. */
 export function getShortestPathPageMode(extensionId: string | undefined, viewType: string | undefined): ShortestPathPageMode | undefined {
 	if (extensionId?.toLowerCase() === 'shortestpath.judger' && viewType === 'judger.dashboard') { return 'dashboard'; }
+	if (extensionId?.toLowerCase() === 'shortestpath.judger' && viewType === 'shortestpath.problemNotesTab') { return 'draw'; }
 	if (extensionId?.toLowerCase() === 'shortestpath.shortestpath-draw' && viewType === 'shortestpath.draw') { return 'draw'; }
 	if (extensionId?.toLowerCase() !== 'shortestpath.shortestpath-setup') { return undefined; }
 	return viewType === 'shortestpath.cppSnippets' ? 'snippets' : viewType === 'shortestpath.settings' ? 'settings' : undefined;

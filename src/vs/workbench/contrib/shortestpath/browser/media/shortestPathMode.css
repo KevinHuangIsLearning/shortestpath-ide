@@ -363,6 +363,12 @@
 	visibility: hidden;
 }
 
+/* Draft tabs share the page surface, but their webviews are mounted outside it. */
+.monaco-workbench[data-shortestpath-mode]:not([data-shortestpath-mode='draw']) .shortestpath-drawing-space {
+	display: none;
+}
+
+.monaco-workbench[data-shortestpath-mode]:not([data-shortestpath-mode='draw']) .webview-overlay-content.shortestpath-draw-webview,
 .monaco-workbench[data-shortestpath-page-mode] .webview-overlay-content:not(.shortestpath-page-webview):not(.shortestpath-draw-webview):not(.webview-overlay-modal) {
 	visibility: hidden !important;
 }

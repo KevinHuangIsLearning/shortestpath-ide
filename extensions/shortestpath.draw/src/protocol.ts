@@ -25,8 +25,10 @@ export type FileAction = 'newFile' | 'newFolder' | 'openFile' | 'rename' | 'move
 
 export type ClientMessage = (
 	| { readonly type: 'ready' }
+	| { readonly type: 'markdown'; readonly value: string }
 	| { readonly type: 'canvasReady' }
 	| { readonly type: 'files' }
+	| { readonly type: 'selectDrawing'; readonly id: string }
 	| { readonly type: 'fileAction'; readonly action: FileAction; readonly id: string; readonly snapshot: DraftSnapshot }
 	| { readonly type: 'save'; readonly snapshot: DraftSnapshot; readonly revision: number }
 	| { readonly type: 'openBeside'; readonly snapshot: DraftSnapshot }
@@ -36,7 +38,8 @@ export type ClientMessage = (
 	| { readonly type: 'export'; readonly data: string; readonly format: 'excalidraw' | 'svg' | 'png' }) & { readonly fileId?: string };
 
 export type HostMessage =
-	| { readonly type: 'init' | 'replace'; readonly snapshot?: DraftSnapshot; readonly error?: string; readonly fileId?: string }
+	| { readonly type: 'init' | 'replace'; readonly snapshot?: DraftSnapshot; readonly error?: string; readonly fileId?: string; readonly markdown?: string }
+	| { readonly type: 'syncMarkdown'; readonly value: string; readonly fileId: string }
 	| { readonly type: 'saved'; readonly revision: number; readonly error?: string }
 	| { readonly type: 'files'; readonly state: DrawingFileState }
 	| { readonly type: 'fileAction'; readonly action: FileAction; readonly id: string }
@@ -61,6 +64,8 @@ export function isClientMessage(value: unknown): value is ClientMessage {
 	const message = value as Partial<ClientMessage>;
 	if (message.fileId !== undefined && typeof message.fileId !== 'string') { return false; }
 	if (message.type === 'ready' || message.type === 'canvasReady' || message.type === 'files') { return true; }
+	if (message.type === 'selectDrawing') { return typeof message.id === 'string'; }
+	if (message.type === 'markdown') { return typeof message.value === 'string' && !!message.fileId; }
 	if (message.type === 'export') {
 		return typeof message.data === 'string' && ['excalidraw', 'svg', 'png'].includes(message.format ?? '');
 	}

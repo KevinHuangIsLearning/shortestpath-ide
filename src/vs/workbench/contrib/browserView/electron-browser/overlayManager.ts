@@ -25,6 +25,7 @@ const OVERLAY_DEFINITIONS: ReadonlyArray<{ className: string; type: BrowserOverl
 	{ className: 'action-list-submenu-panel', type: BrowserOverlayType.Menu },
 	{ className: 'quick-input-widget', type: BrowserOverlayType.QuickInput },
 	{ className: 'browser-new-tab-overlay', type: BrowserOverlayType.Dialog },
+	{ className: 'shortestpath-notes-frame', type: BrowserOverlayType.Dialog },
 	{ className: 'monaco-hover', type: BrowserOverlayType.Hover },
 	{ className: 'editor-widget', type: BrowserOverlayType.Hover },
 	{ className: 'suggest-details-container', type: BrowserOverlayType.Hover },

@@ -1,17 +1,18 @@
 {
-	"displayName": "ShortestPath Sketchpad",
-	"description": "Draw diagrams and work through programming problems offline.",
-	"command.open": "Open Sketchpad",
-	"view.files": "Sketchpad Files",
-	"command.newFile": "New Drawing",
+	"displayName": "ShortestPath Notes",
+	"description": "Edit problem notes and drawings offline.",
+	"command.open": "Open Notes",
+	"view.drafts": "Notes",
+	"view.files": "Notes",
+	"command.newFile": "New Note",
 	"command.newFolder": "New Folder",
 	"command.rename": "Rename",
 	"command.move": "Move",
 	"command.delete": "Delete",
-	"command.openFile": "Open Drawing",
+	"command.openFile": "Open Note",
 	"command.clear": "Clear Drawing",
 	"command.import": "Import Drawing",
 	"command.export": "Export Drawing",
 	"command.openBeside": "Draw beside Code",
-	"command.openMode": "Open Sketchpad Mode"
+	"command.openMode": "Open in Notes"
 }

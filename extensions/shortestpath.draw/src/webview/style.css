@@ -6,6 +6,25 @@
 html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 body { padding: 0; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }
 .sketchpad { height: 100%; display: flex; flex-direction: column; }
+body[data-standalone] { display: flex; flex-direction: column; height: 100vh; }
+body[data-standalone] :is(#notes, #drawing) { flex: 1; min-height: 0; }
+body[data-standalone] :is(#notes, #drawing)[hidden] { display: none; }
+body[data-standalone] #drawing { display: flex; flex-direction: column; }
+body[data-standalone] #drawing #root { flex: 1; min-height: 0; }
+body[data-standalone] .vditor { border: 0; }
+.draft-tabs { display: flex; justify-content: center; gap: 4px; padding: 2px; }
+.draft-tabs button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
+.draft-tabs button[aria-pressed=true] { background: var(--vscode-toolbar-hoverBackground); }
+.sketchpad-picker {
+	order: -1;
+	margin: 4px 8px;
+	padding: 3px 6px;
+	color: var(--vscode-dropdown-foreground);
+	background: var(--vscode-dropdown-background);
+	border: 1px solid var(--vscode-dropdown-border, transparent);
+	border-radius: var(--vscode-cornerRadius-small, 4px);
+	font: inherit;
+}
 .sketchpad-loading { margin: 0; padding: 16px 24px; color: var(--vscode-descriptionForeground); }
 .sketchpad-canvas { flex: 1; min-height: 0; position: relative; z-index: 0; }
 .sketchpad-error {

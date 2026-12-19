@@ -113,7 +113,7 @@ export class ExplorerDataSource implements IAsyncDataSource<ExplorerItem | Explo
 		return Array.isArray(element) || element.hasChildren((stat) => this.fileFilter.filter(stat, TreeVisibility.Visible));
 	}
 
-	getChildren(element: ExplorerItem | ExplorerItem[]): ExplorerItem[] | Promise<ExplorerItem[]> {
+	getChildren(element: ExplorerItem | ExplorerItem[], allowNesting = true): ExplorerItem[] | Promise<ExplorerItem[]> {
 		if (Array.isArray(element)) {
 			return element;
 		}
@@ -124,7 +124,7 @@ export class ExplorerDataSource implements IAsyncDataSource<ExplorerItem | Explo
 
 		const hasError = element.error;
 		const sortOrder = this.explorerService.sortOrderConfiguration.sortOrder;
-		const children = element.fetchChildren(sortOrder);
+		const children = element.fetchChildren(sortOrder, allowNesting);
 		if (Array.isArray(children)) {
 			// fast path when children are known sync (i.e. nested children)
 			return children;
@@ -984,9 +984,15 @@ export class FilesRenderer implements ICompressibleTreeRenderer<ExplorerItem, Fu
 		}
 	}
 
+	noteLabel?: (item: ExplorerItem) => string | undefined;
+
 	private renderStat(stat: ExplorerItem, label: string | string[], domId: string | undefined, filterData: FuzzyScore | undefined, templateData: IFileTemplateData): void {
 		templateData.label.element.style.display = 'flex';
 		const extraClasses = ['explorer-item'];
+		const note = this.noteLabel?.(stat);
+		if (this.noteLabel && (stat.resource.scheme === 'file' || stat.resource.scheme === 'shortestpath-empty-notes') && !note) {
+			extraClasses.push('shortestpath-empty-note');
+		}
 		if (this.explorerService.isCut(stat)) {
 			extraClasses.push('cut');
 		}
@@ -1021,6 +1027,12 @@ export class FilesRenderer implements ICompressibleTreeRenderer<ExplorerItem, Fu
 			templateData.elementDisposables.add(badge);
 		}
 		templateData.label.element.classList.toggle('highlight-badge', highlightResults > 0);
+		if (note && !stat.isDirectory) {
+			const mark = DOM.append(templateData.label.element, DOM.$('span.codicon.codicon-pencil.shortestpath-note-mark'));
+			mark.title = note;
+			mark.setAttribute('aria-hidden', 'true');
+			templateData.elementDisposables.add(toDisposable(() => mark.remove()));
+		}
 	}
 
 	private renderInputBox(container: HTMLElement, stat: ExplorerItem, editableData: IEditableData): IDisposable {
@@ -1090,6 +1102,8 @@ export class FilesRenderer implements ICompressibleTreeRenderer<ExplorerItem, Fu
 	// IAccessibilityProvider
 
 	getAriaLabel(element: ExplorerItem): string {
+		const note = !element.isDirectory && this.noteLabel?.(element);
+		if (note) { return element.name + ', ' + note; }
 		return element.isRoot ? this.getRootLabel(element) : element.name;
 	}
 

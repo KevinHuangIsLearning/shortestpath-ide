@@ -7,7 +7,7 @@ import '../browser/media/shortestPathMode.css';
 import '../browser/problemEditorActions.js';
 import './shortestPathHomepage.contribution.js';
 import './shortestPathWindowMaterial.contribution.js';
-import './problemNotes.contribution.js';
+import { ProblemNotesContribution } from './problemNotes.contribution.js';
 import { ShortestPathNavigation } from '../common/shortestPathNavigation.js';
 import { $, addDisposableListener, append, EventHelper, EventType, isHTMLElement } from '../../../../base/browser/dom.js';
 import { onDidChangeZoomLevel } from '../../../../base/browser/browser.js';
@@ -38,7 +38,7 @@ import { KeybindingWeight } from '../../../../platform/keybinding/common/keybind
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { getDefaultHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegateFactory.js';
 import { IHoverService } from '../../../../platform/hover/browser/hover.js';
-import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
+import { getWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IEditorOptions } from '../../../../platform/editor/common/editor.js';
 import { IEditorService, PreferredGroup } from '../../../services/editor/common/editorService.js';
 import { GroupsOrder, IEditorGroup, IEmbeddedEditorPart, IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
@@ -80,7 +80,7 @@ function modeActionTitle(title: ReturnType<typeof localize2>, chineseTitle: stri
 	return chinese ? { ...title, value: chineseTitle } : title;
 }
 // allow-any-unicode-next-line
-const drawLabel = chinese ? '草稿' : localize('sp.draw', "Sketchpad");
+const drawLabel = chinese ? '速记' : localize('sp.draw', "Notes");
 // allow-any-unicode-next-line
 const dashboardLabel = chinese ? '刷题记录' : localize('sp.dashboard', "Practice History");
 // allow-any-unicode-next-line
@@ -101,7 +101,7 @@ registerColor('shortestpath.solveModeBackground', 'toolbar.hoverBackground', chi
 // allow-any-unicode-next-line
 registerColor('shortestpath.snippetsModeBackground', 'toolbar.hoverBackground', chinese ? '选中或聚焦“代码片段”时的背景色。' : localize('sp.snippetsBackground', "Background of Code Snippets when selected or focused."));
 // allow-any-unicode-next-line
-registerColor('shortestpath.drawModeBackground', 'toolbar.hoverBackground', chinese ? '选中或聚焦“草稿”时的背景色。' : localize('sp.drawBackground', "Background of the sketchpad button when selected or focused."));
+registerColor('shortestpath.drawModeBackground', 'toolbar.hoverBackground', chinese ? '选中或聚焦“速记”时的背景色。' : localize('sp.drawBackground', "Background of the Notes button when selected or focused."));
 // allow-any-unicode-next-line
 registerColor('shortestpath.settingsModeBackground', 'toolbar.hoverBackground', chinese ? '选中或聚焦“设置”时的背景色。' : localize('sp.settingsBackground', "Background of Settings when selected or focused."));
 // allow-any-unicode-next-line
@@ -444,6 +444,7 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 	}
 
 	async switchMode(mode: ShortestPathMode): Promise<void> {
+		const source = mode === 'draw' && this.mode === 'solve' ? this.editorGroups.mainPart.activeGroup.activeEditor?.resource : undefined;
 		this.requestedMode = mode;
 		await this.ready;
 		if (this.stopped) { return; }
@@ -472,7 +473,11 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 			this.openHomeIfOnlyBlankTab();
 		} else if (isShortestPathPageMode(mode)) {
 			try {
-				if (!this.pages.has(mode)) {
+				if (mode === 'draw' && source?.scheme === 'file') {
+					await this.commands.executeCommand('judger.openProblemNotes', source.fsPath, true);
+					return;
+				}
+				if (!this.pages.has(mode) && mode !== 'draw') {
 					let pending = this.pendingPages.get(mode);
 					if (!pending) {
 						pending = this.commands.executeCommand<void>(shortestPathPageCommands[mode]);
@@ -845,6 +850,10 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 
 	protected createDrawingPart(container: HTMLElement): void {
 		const part = this.drawingPart = this.createTabbedPart(container);
+		const notes = getWorkbenchContribution<ProblemNotesContribution>(ProblemNotesContribution.ID);
+		this._register(part.enforcePartOptions({
+			createTabsLeading: (element: unknown, groupId: number) => notes.createDraftControls(element as HTMLElement, groupId),
+		}));
 		this._register(addDisposableListener(container, EventType.DBLCLICK, event => {
 			if (this.mode === 'draw' && isHTMLElement(event.target) && event.target.classList.contains('tabs-container')) {
 				EventHelper.stop(event, true);
@@ -891,7 +900,8 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 			if (!(input instanceof WebviewInput)) { return undefined; }
 			try { const state = JSON.parse(input.webview.state ?? '{}') as { fileId?: unknown }; return typeof state.fileId === 'string' ? state.fileId : undefined; } catch { return undefined; }
 		};
-		const editors = this.drawingPart.getGroups(GroupsOrder.GRID_APPEARANCE).flatMap(group => group.editors);
+		const editors = this.drawingPart.getGroups(GroupsOrder.GRID_APPEARANCE).flatMap(group => group.editors)
+			.filter(input => input instanceof WebviewInput && input.webview.providedViewType === 'shortestpath.draw');
 		const ids = editors.map(id).filter((value): value is string => !!value);
 		if (editors.length && ids.length !== editors.length) { return; }
 		this.storage.store(drawingTabsKey, JSON.stringify({ ids: [...new Set(ids)], active: id(this.drawingPart.activeGroup.activeEditor) }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -1305,7 +1315,7 @@ const modeTitles = {
 	// allow-any-unicode-next-line
 	snippets: modeActionTitle(localize2('sp.switchSnippets', "Open Code Snippets"), '打开代码片段'),
 	// allow-any-unicode-next-line
-	draw: modeActionTitle(localize2('sp.switchDraw', "Open Sketchpad"), '打开草稿'),
+	draw: modeActionTitle(localize2('sp.switchDraw', "Open Notes"), '打开速记'),
 	// allow-any-unicode-next-line
 	settings: modeActionTitle(localize2('sp.switchSettings', "Open Settings"), '打开设置'),
 };

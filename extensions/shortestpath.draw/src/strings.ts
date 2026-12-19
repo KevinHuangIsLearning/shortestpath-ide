@@ -4,15 +4,16 @@
  *--------------------------------------------------------------------------------------------*/
 
 const english = {
+	problemDrawing: 'Problem Drawing',
 	// allow-any-unicode-next-line
-	files: 'Files', newFile: 'New Drawing', newFolder: 'New Folder', rename: 'Rename', move: 'Move', delete: 'Delete', root: 'Drawings', namePrompt: 'Enter a name', folderPrompt: 'Choose where to move this', deletePrompt: 'Delete this item and everything inside it?', defaultName: 'Untitled', invalidName: 'Type a different name, up to 128 characters. Leave out slashes.', fileActionFailed: 'Could not update drawing files. Your current drawing has been kept.',
+	files: 'Files', newFile: 'New Note', newFolder: 'New Folder', rename: 'Rename', move: 'Move', delete: 'Delete', root: 'Notes', namePrompt: 'Enter a name', folderPrompt: 'Choose where to move this', deletePrompt: 'Delete this item and everything inside it?', defaultName: 'Untitled', invalidName: 'Type a different name, up to 128 characters. Leave out slashes.', fileActionFailed: 'Could not update drawing files. Your current drawing has been kept.',
 	// allow-any-unicode-next-line
-	title: 'Sketchpad', loading: 'Loading sketchpad…', saved: 'Saved locally', saving: 'Saving…',
-	unsaved: 'Changes have not been saved', saveFailed: 'Could not save the sketchpad. Retry or export a copy.',
-	loadFailed: 'Could not restore the sketchpad. Your saved draft has been kept.',
-	retry: 'Retry', clear: 'Clear Drawing', clearPrompt: 'Clear the current draft? Export a copy first if you want to keep it.',
-	clearAction: 'Clear', import: 'Import', export: 'Export', beside: 'Draw beside Code', mode: 'Open Sketchpad Mode',
-	importFailed: 'Could not import the drawing.', importPrompt: 'Replace the current draft with the imported drawing?',
+	title: 'Notes', loading: 'Loading note…', saved: 'Saved locally', saving: 'Saving…',
+	unsaved: 'Changes have not been saved', saveFailed: 'Could not save the note. Retry or export a copy.',
+	loadFailed: 'Could not restore the note. Your saved note has been kept.',
+	retry: 'Retry', clear: 'Clear Drawing', clearPrompt: 'Clear the current drawing? Export a copy first if you want to keep it.',
+	clearAction: 'Clear', import: 'Import', export: 'Export', beside: 'Draw beside Code', mode: 'Open in Notes',
+	importFailed: 'Could not import the drawing.', importPrompt: 'Replace the current drawing with the imported drawing?',
 	importAction: 'Replace', actionFailed: 'Could not finish this action. Try again.', exportFailed: 'Could not export the drawing. Try again.',
 	exportTitle: 'Export Drawing', importTitle: 'Import Drawing', image: 'PNG Image', vector: 'SVG Image',
 	drawing: 'Editable Drawing', empty: 'Draw a graph or tree, or jot down an idea.',
@@ -50,19 +51,21 @@ export type DrawStrings = typeof english;
 
 const chinese: DrawStrings = {
 	// allow-any-unicode-next-line
-	files: '文件', newFile: '新建画图', newFolder: '新建文件夹', rename: '重命名', move: '移动', delete: '删除', root: '画图文件', namePrompt: '输入名称', folderPrompt: '选择要移到的文件夹', deletePrompt: '删除此项目及其全部内容？', defaultName: '未命名', invalidName: '请换一个名称，最多 128 个字符，不能包含斜杠。', fileActionFailed: '无法更新画图文件，已保留当前画图。',
+	problemDrawing: '题目画图',
 	// allow-any-unicode-next-line
-	title: '草稿', loading: '正在加载草稿…', saved: '已保存在本机', saving: '正在保存…',
+	files: '文件', newFile: '新建速记', newFolder: '新建文件夹', rename: '重命名', move: '移动', delete: '删除', root: '速记', namePrompt: '输入名称', folderPrompt: '选择要移到的文件夹', deletePrompt: '删除此项目及其全部内容？', defaultName: '未命名', invalidName: '请换一个名称，最多 128 个字符，不能包含斜杠。', fileActionFailed: '无法更新画图文件，已保留当前画图。',
 	// allow-any-unicode-next-line
-	unsaved: '改动尚未保存', saveFailed: '草稿保存失败，请重试或导出备份。',
+	title: '速记', loading: '正在加载速记…', saved: '已保存在本机', saving: '正在保存…',
 	// allow-any-unicode-next-line
-	loadFailed: '无法恢复草稿，已保留原有草稿文件。',
+	unsaved: '改动尚未保存', saveFailed: '速记保存失败，请重试或导出备份。',
 	// allow-any-unicode-next-line
-	retry: '重试', clear: '清空画图', clearPrompt: '清空当前草稿？如需保留，请先导出备份。',
+	loadFailed: '无法恢复速记，已保留原有速记文件。',
 	// allow-any-unicode-next-line
-	clearAction: '清空', import: '导入', export: '导出', beside: '与代码并排', mode: '打开草稿模式',
+	retry: '重试', clear: '清空画图', clearPrompt: '清空当前画图？如需保留，请先导出备份。',
 	// allow-any-unicode-next-line
-	importFailed: '无法导入画图文件。', importPrompt: '用导入的画图文件替换当前草稿？',
+	clearAction: '清空', import: '导入', export: '导出', beside: '与代码并排', mode: '打开速记模式',
+	// allow-any-unicode-next-line
+	importFailed: '无法导入画图文件。', importPrompt: '用导入的画图文件替换当前画图？',
 	// allow-any-unicode-next-line
 	importAction: '替换', actionFailed: '操作未完成，请重试。', exportFailed: '无法导出画图，请重试。',
 	// allow-any-unicode-next-line

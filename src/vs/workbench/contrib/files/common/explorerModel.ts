@@ -339,11 +339,11 @@ export class ExplorerItem {
 		return this.children.get(this.getPlatformAwareName(name));
 	}
 
-	fetchChildren(sortOrder: SortOrder): ExplorerItem[] | Promise<ExplorerItem[]> {
+	fetchChildren(sortOrder: SortOrder, allowNesting = true): ExplorerItem[] | Promise<ExplorerItem[]> {
 		const nestingConfig = this.configService.getValue<IFilesConfiguration>({ resource: this.root.resource }).explorer.fileNesting;
 
 		// fast path when the children can be resolved sync
-		if (nestingConfig.enabled && this.nestedChildren) {
+		if (allowNesting && nestingConfig.enabled && this.nestedChildren) {
 			return this.nestedChildren;
 		}
 
@@ -365,7 +365,7 @@ export class ExplorerItem {
 			}
 
 			const items: ExplorerItem[] = [];
-			if (nestingConfig.enabled) {
+			if (allowNesting && nestingConfig.enabled) {
 				const fileChildren: [string, ExplorerItem][] = [];
 				const dirChildren: [string, ExplorerItem][] = [];
 				for (const child of this.children.entries()) {

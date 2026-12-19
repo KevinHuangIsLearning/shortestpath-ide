@@ -5,9 +5,9 @@
 
 import * as nls from '../../../../../nls.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { Sequencer } from '../../../../../base/common/async.js';
+import { RunOnceScheduler, Sequencer } from '../../../../../base/common/async.js';
 import * as perf from '../../../../../base/common/performance.js';
-import { WorkbenchActionExecutedEvent, WorkbenchActionExecutedClassification } from '../../../../../base/common/actions.js';
+import { toAction, WorkbenchActionExecutedEvent, WorkbenchActionExecutedClassification } from '../../../../../base/common/actions.js';
 import { memoize } from '../../../../../base/common/decorators.js';
 import { IFilesConfiguration, ExplorerFolderContext, FilesExplorerFocusedContext, ExplorerFocusedContext, ExplorerRootContext, ExplorerResourceReadonlyContext, ExplorerResourceCut, ExplorerResourceMoveableToTrash, ExplorerCompressedFocusContext, ExplorerCompressedFirstFocusContext, ExplorerCompressedLastFocusContext, ExplorerResourceAvailableEditorIdsContext, VIEW_ID, ExplorerResourceWritableContext, ViewHasSomeCollapsibleRootItemContext, FoldersViewVisibleContext, ExplorerResourceParentReadOnlyContext, ExplorerFindProviderActive } from '../../common/files.js';
 import { FileCopiedContext, NEW_FILE_COMMAND_ID, NEW_FOLDER_COMMAND_ID } from '../fileActions.js';
@@ -49,7 +49,10 @@ import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/
 import { EditorResourceAccessor, SideBySideEditor } from '../../../../common/editor.js';
 import { IExplorerService, IExplorerView } from '../files.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { IFilesConfigurationService } from '../../../../services/filesConfiguration/common/filesConfigurationService.js';
+import { ElementsDragAndDropData } from '../../../../../base/browser/ui/list/listView.js';
+import Severity from '../../../../../base/common/severity.js';
 import { IEditorResolverService } from '../../../../services/editor/common/editorResolverService.js';
 import { EditorOpenSource } from '../../../../../platform/editor/common/editor.js';
 import { ResourceMap } from '../../../../../base/common/map.js';
@@ -149,8 +152,19 @@ export interface IExplorerViewContainerDelegate {
 }
 
 export interface IExplorerViewPaneOptions extends IViewPaneOptions {
-	delegate: IExplorerViewContainerDelegate;
+	delegate?: IExplorerViewContainerDelegate;
+	drafts?: boolean;
 }
+
+interface DraftEntry { id: string; parent: string; name: string; kind: 'file' | 'folder' }
+const draftViewId = 'shortestpath.draw.files';
+const draftScheme = 'shortestpath-draft';
+const draftView = (accessor: ServicesAccessor) => accessor.get(IViewsService).getViewWithId<ExplorerView>(draftViewId);
+CommandsRegistry.registerCommand('_shortestpath.draftSelection', accessor => draftView(accessor)?.draftSelection());
+CommandsRegistry.registerCommand('_shortestpath.notePresence', (accessor, path: string, exists: boolean) => draftView(accessor)?.setNotePresence(path, exists));
+CommandsRegistry.registerCommand('_shortestpath.updateDrafts', (accessor, entries: DraftEntry[]) => draftView(accessor)?.updateDrafts(entries));
+CommandsRegistry.registerCommand('_shortestpath.editDraft', (accessor, entry: DraftEntry, names: string[], error: string) =>
+	draftView(accessor)?.editDraft(entry, names, error));
 
 /**
  * Marks the Explorer pane header as showing a name the user chose.
@@ -210,6 +224,15 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 	private dragHandler!: DelayedDragHandler;
 	private _autoReveal: boolean | 'force' | 'focusNoScroll' = false;
 	private readonly delegate: IExplorerViewContainerDelegate | undefined;
+	private readonly drafts: boolean;
+	private readonly draftItems = new Map<string, ExplorerItem>();
+	private readonly draftEntries = new Map<ExplorerItem, DraftEntry>();
+	private readonly noteSources = new Set<string>();
+	private readonly notePaths = new Set<string>();
+	private readonly emptyGroups = new WeakMap<ExplorerItem, ExplorerItem[]>();
+	private readonly emptyBranches = new WeakMap<ExplorerItem, { original: ExplorerItem; parent: ExplorerItem; children?: ExplorerItem[] }>();
+	private readonly noteRefresh = this._register(new RunOnceScheduler(() => { void this.refresh(true, undefined, false); }, 50));
+	private get treeStateKey(): string { return this.drafts ? 'shortestpath.draw.explorerState' : ExplorerView.TREE_VIEW_STATE_STORAGE_KEY; }
 	private workspaceTitleContainer: HTMLElement | undefined;
 
 	override get singleViewPaneContainerTitle(): string {
@@ -243,10 +266,12 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		@IOpenerService openerService: IOpenerService,
 		@IAccessibilityService private readonly accessibilityService: IAccessibilityService,
 		@IEnvironmentService private readonly environmentService: IEnvironmentService,
+		@IFilesConfigurationService private readonly filesConfig: IFilesConfigurationService,
 	) {
 		super(options, keybindingService, contextMenuService, configurationService, contextKeyService, viewDescriptorService, instantiationService, openerService, themeService, hoverService);
 
 		this.delegate = options.delegate;
+		this.drafts = !!options.drafts;
 		this.resourceContext = instantiationService.createInstance(ResourceContextKey);
 		this._register(this.resourceContext);
 
@@ -275,6 +300,8 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 	}
 
 	get name(): string {
+		// allow-any-unicode-next-line
+		if (this.drafts) { return nls.getNLSLanguage()?.startsWith('zh') ? '速记' : nls.localize('drafts', "Notes"); }
 		// The folder's location shows in the window title and the status bar, not here
 		return this.labelService.getWorkspaceLabel(this.contextService.getWorkspace());
 	}
@@ -300,7 +327,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		if (!visible) {
 			this.clearWorkspaceTitleContainer();
 		}
-		this.viewVisibleContextKey.set(visible);
+		if (!this.drafts) { this.viewVisibleContextKey.set(visible); }
 		super.setVisible(visible);
 		if (visible) {
 			this.updateWorkspaceTitleContainer();
@@ -410,7 +437,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 
 		// Support for paste of files into explorer
 		this._register(DOM.addDisposableListener(DOM.getWindow(this.container), DOM.EventType.PASTE, async event => {
-			if (!this.hasFocus() || this.readonlyContext.get()) {
+			if (this.drafts || !this.hasFocus() || this.readonlyContext.get()) {
 				return;
 			}
 			if (event.clipboardData?.files?.length) {
@@ -474,7 +501,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 				this.tree.updateOptions({ horizontalScrolling: false });
 			}
 
-			await this.tree.expand(stat.parent!);
+			if (!this.drafts || stat.parent !== this.draftItems.get('')) { await this.tree.expand(stat.parent!); }
 		} else {
 			if (this.horizontalScrolling !== undefined) {
 				this.tree.updateOptions({ horizontalScrolling: this.horizontalScrolling });
@@ -484,7 +511,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 			this.treeContainer.classList.remove('highlight');
 		}
 
-		await this.refresh(false, stat.parent, false);
+		await this.refresh(false, stat.parent === this.draftItems.get('') ? undefined : stat.parent, false);
 
 		if (isEditing) {
 			this.treeContainer.classList.add('highlight');
@@ -495,6 +522,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 	}
 
 	private async selectActiveFile(reveal = this._autoReveal): Promise<void> {
+		if (this.drafts) { return; }
 		if (this._autoReveal) {
 			const activeFile = EditorResourceAccessor.getCanonicalUri(this.editorService.activeEditor, { supportSideBySide: SideBySideEditor.PRIMARY });
 
@@ -521,6 +549,11 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 
 		const updateWidth = (stat: ExplorerItem) => this.tree.updateWidth(stat);
 		this.renderer = this.instantiationService.createInstance(FilesRenderer, container, explorerLabels, this.findProvider.highlightTree, updateWidth);
+		if (this.drafts) {
+			// allow-any-unicode-next-line
+			const noteLabel = nls.getNLSLanguage()?.startsWith('zh') ? '已有速记' : nls.localize('draft.hasNote', "Has notes");
+			this.renderer.noteLabel = item => !this.emptyBranches.has(item) && this.hasNote(item.resource) ? noteLabel : undefined;
+		}
 		this._register(this.renderer);
 
 		this._register(createFileIconThemableTreeContainerScope(container, this.themeService));
@@ -536,11 +569,40 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 
 		const getFileNestingSettings = (item?: ExplorerItem) => this.configurationService.getValue<IFilesConfiguration>({ resource: item?.root.resource }).explorer.fileNesting;
 
-		this.tree = this.instantiationService.createInstance(WorkbenchCompressibleAsyncDataTree<ExplorerItem | ExplorerItem[], ExplorerItem, FuzzyScore>, 'FileExplorer', container, new ExplorerDelegate(), new ExplorerCompressionDelegate(), [this.renderer],
-			this.instantiationService.createInstance(ExplorerDataSource, this.filter, this.findProvider), {
+		const source = this.instantiationService.createInstance(ExplorerDataSource, this.filter, this.findProvider);
+		const sorter = this.instantiationService.createInstance(FileSorter);
+		const compression = new ExplorerCompressionDelegate();
+		const draftOrder = (item: ExplorerItem) => {
+			if (this.emptyGroups.has(item)) { return 2; }
+			return this.emptyBranches.has(item) ? 1 : 0;
+		};
+		this.tree = this.instantiationService.createInstance(WorkbenchCompressibleAsyncDataTree<ExplorerItem | ExplorerItem[], ExplorerItem, FuzzyScore>, this.drafts ? 'DraftExplorer' : 'FileExplorer', container, new ExplorerDelegate(),
+			this.drafts ? { isIncompressible: item => compression.isIncompressible(item) || draftOrder(item) > 0 } : compression, [this.renderer],
+			this.drafts ? {
+				hasChildren: element => source.hasChildren(element),
+				getParent: element => this.emptyBranches.get(element)?.parent ?? source.getParent(element),
+				getChildren: async element => {
+					if (!Array.isArray(element)) {
+						const empty = this.emptyGroups.get(element);
+						if (empty) { return empty; }
+						const branch = this.emptyBranches.get(element);
+						if (branch) {
+							return branch.children ?? this.emptyNoteChildren(source, branch.original, element);
+						}
+					}
+					if (!Array.isArray(element) && element.resource.scheme === draftScheme) { return [...element.children.values()]; }
+					const children = await source.getChildren(element, false);
+					const visible = children.filter(child => child.name !== '.shortestpath' && (child.resource.scheme !== 'file' || this.hasNote(child.resource)));
+					if (element !== this.tree.getInput()) { return visible; }
+					const group = await this.emptyNoteGroup(source, element, children);
+					return [...visible, ...(this.draftItems.get('')?.children.values() ?? []), ...group];
+				},
+			} : source, {
 			compressionEnabled: isCompressionEnabled(),
 			accessibilityProvider: this.renderer,
-			identityProvider,
+			identityProvider: this.drafts ? {
+				getId: item => (this.emptyBranches.has(item) ? 'empty:' : '') + identityProvider.getId(item),
+			} : identityProvider,
 			keyboardNavigationLabelProvider: {
 				getKeyboardNavigationLabel: (stat: ExplorerItem) => {
 					if (this.explorerService.isEditable(stat)) {
@@ -558,9 +620,17 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 				}
 			},
 			multipleSelectionSupport: true,
-			filter: this.filter,
-			sorter: this.instantiationService.createInstance(FileSorter),
-			dnd: this.instantiationService.createInstance(FileDragAndDrop, (item) => this.isItemCollapsed(item)),
+			filter: this.drafts ? { filter: (item, visibility) => this.emptyGroups.has(item) || this.filter.filter(this.emptyBranches.get(item)?.original ?? item, visibility) } : this.filter,
+			sorter: this.drafts ? { compare: (a, b) => draftOrder(a) - draftOrder(b) || sorter.compare(a, b) } : sorter,
+			dnd: this.drafts ? {
+				getDragURI: item => this.draftEntries.has(item) ? item.resource.toString() : null,
+				onDragOver: (data, target) => !!this.draftDrop(data, target),
+				drop: (data, target) => {
+					const move = this.draftDrop(data, target);
+					if (move) { void this.commandService.executeCommand('shortestpath.draw.moveEntry', move.id, move.parent); }
+				},
+				dispose() { },
+			} : this.instantiationService.createInstance(FileDragAndDrop, (item) => this.isItemCollapsed(item)),
 			collapseByDefault: (e) => {
 				if (e instanceof ExplorerItem) {
 					if (e.hasNests && getFileNestingSettings(e).expand) {
@@ -602,8 +672,8 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		}));
 
 		// Bind context keys
-		FilesExplorerFocusedContext.bindTo(this.tree.contextKeyService);
-		ExplorerFocusedContext.bindTo(this.tree.contextKeyService);
+		FilesExplorerFocusedContext.bindTo(this.tree.contextKeyService).set(!this.drafts);
+		ExplorerFocusedContext.bindTo(this.tree.contextKeyService).set(!this.drafts);
 
 		// Update resource context based on focused element
 		this._register(this.tree.onDidChangeFocus(e => this.onFocusChanged(e.elements)));
@@ -621,6 +691,12 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 				if (element.isDirectory || this.explorerService.isEditable(undefined)) {
 					// Do not react if user is clicking on explorer items while some are being edited #70276
 					// Do not react if clicking on directories
+					return;
+				}
+				if (this.drafts) {
+					const draft = this.draftEntries.get(element);
+					if (draft) { await this.commandService.executeCommand('shortestpath.draw.openFile', draft); }
+					else if (element.resource.scheme === 'file') { await this.commandService.executeCommand('judger.openProblemNotes', element.resource.fsPath, true); }
 					return;
 				}
 				this.telemetryService.publicLog2<WorkbenchActionExecutedEvent, WorkbenchActionExecutedClassification>('workbenchActionExecuted', { id: 'workbench.files.openFile', from: 'explorer' });
@@ -659,7 +735,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 			const scrollingByPage = this.configurationService.getValue<boolean>('workbench.list.scrollByPage');
 			if (e.element === null && !scrollingByPage) {
 				// click in empty area -> create a new file #116676
-				this.commandService.executeCommand(NEW_FILE_COMMAND_ID);
+				this.commandService.executeCommand(this.drafts ? 'shortestpath.draw.newFile' : NEW_FILE_COMMAND_ID);
 			}
 		}));
 
@@ -684,7 +760,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 	}
 
 	private storeTreeViewState() {
-		this.storageService.store(ExplorerView.TREE_VIEW_STATE_STORAGE_KEY, JSON.stringify(this.tree.getViewState()), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.storageService.store(this.treeStateKey, JSON.stringify(this.tree.getViewState()), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
 	private setContextKeys(stat: ExplorerItem | null | undefined): void {
@@ -705,12 +781,157 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		}
 	}
 
+	private hasNote(resource: URI): boolean {
+		return this.notePaths.has(this.uriIdentityService.extUri.getComparisonKey(resource));
+	}
+
+	private rebuildNotePaths(refresh = true): void {
+		this.notePaths.clear();
+		const extUri = this.uriIdentityService.extUri;
+		const include = (resource: URI) => {
+			const root = this.contextService.getWorkspaceFolder(resource);
+			if (!root) { return; }
+			for (let current = resource; ; current = extUri.dirname(current)) {
+				const key = extUri.getComparisonKey(current);
+				if (this.notePaths.has(key)) { break; }
+				this.notePaths.add(key);
+				if (extUri.isEqual(current, root.uri)) { break; }
+			}
+		};
+		for (const path of this.noteSources) { include(URI.file(path)); }
+		if (refresh && this.tree?.getInput() && this.isBodyVisible()) { this.noteRefresh.schedule(); }
+	}
+
+	setNotePresence(path: string, exists: boolean): void {
+		if (this.noteSources.has(path) === exists) { return; }
+		if (exists) { this.noteSources.add(path); }
+		else { this.noteSources.delete(path); }
+		this.rebuildNotePaths();
+	}
+
+	private async emptyNoteGroup(source: ExplorerDataSource, input: ExplorerItem | ExplorerItem[], children: ExplorerItem[]): Promise<ExplorerItem[]> {
+		const folder = Array.isArray(input) ? this.draftItems.get('')! : input;
+		const uri = folder.resource.with({ scheme: 'shortestpath-empty-notes' });
+		// allow-any-unicode-next-line
+		const label = nls.getNLSLanguage()?.startsWith('zh') ? '无速记' : nls.localize('draft.emptyNotes', "No Notes");
+		const group = new ExplorerItem(uri, this.fileService, this.configurationService, this.filesConfig, folder, true, false, true, false, label);
+		const empty = await this.emptyNoteChildren(source, input, group, children);
+		if (!empty.length) { return []; }
+		this.emptyGroups.set(group, empty);
+		return [group];
+	}
+
+	// A mixed directory has two independent expansion states. Keep the original
+	// resource for file actions, but never reparent the native Explorer model.
+	private async emptyNoteChildren(source: ExplorerDataSource, original: ExplorerItem | ExplorerItem[], parent: ExplorerItem, resolved?: ExplorerItem[]): Promise<ExplorerItem[]> {
+		const children = resolved ?? await source.getChildren(original, false);
+		const result: ExplorerItem[] = [];
+		for (const child of children) {
+			if (child.resource.scheme !== 'file' || child.name === '.shortestpath' || !this.filter.filter(child, TreeVisibility.Visible)) { continue; }
+			const hasNotes = this.hasNote(child.resource);
+			if (hasNotes && !child.isDirectory) { continue; }
+			const row = new ExplorerItem(child.resource, this.fileService, this.configurationService, this.filesConfig, child.parent,
+				child.isDirectory, child.isSymbolicLink, true, false, child.name, child.mtime, child.isUnknown);
+			// Only inspect paths with notes to prune fully populated branches.
+			// All other folders stay lazy until expanded.
+			const nested = hasNotes ? await this.emptyNoteChildren(source, child, row) : undefined;
+			if (nested && !nested.length) { continue; }
+			this.emptyBranches.set(row, { original: child, parent, children: nested });
+			result.push(row);
+		}
+		return result;
+	}
+
+	// Standalone notes are virtual siblings of the workspace entries. Never put
+	// them in a workspace folder's children or hand them to file operations.
+	private loadDrafts(entries: DraftEntry[]): void {
+		this.draftItems.clear();
+		this.draftEntries.clear();
+		const root = new ExplorerItem(URI.from({ scheme: draftScheme, path: '/' }), this.fileService, this.configurationService, this.filesConfig, undefined, true);
+		this.draftItems.set('', root);
+		const byId = new Map(entries.map(entry => [entry.id, entry]));
+		const add = (entry: DraftEntry): ExplorerItem => {
+			const existing = this.draftItems.get(entry.id);
+			if (existing) { return existing; }
+			const parent = this.draftItems.get(entry.parent) ?? add(byId.get(entry.parent)!);
+			const item = new ExplorerItem(URI.joinPath(parent.resource, entry.name), this.fileService, this.configurationService, this.filesConfig, parent, entry.kind === 'folder');
+			parent.addChild(item);
+			this.draftItems.set(entry.id, item);
+			this.draftEntries.set(item, entry);
+			return item;
+		};
+		entries.forEach(add);
+	}
+
+	async updateDrafts(entries: DraftEntry[]): Promise<void> {
+		this.loadDrafts(entries);
+		await this.refresh(true);
+	}
+
+	draftSelection(): DraftEntry | string | undefined {
+		if (!this.isBodyVisible()) { return undefined; }
+		const item = this.tree.getFocus()[0];
+		return item && (this.draftEntries.get(item) ?? (!item.isDirectory && item.resource.scheme === 'file' ? item.resource.fsPath : undefined));
+	}
+
+	private draftDrop(data: unknown, target?: ExplorerItem): { id: string; parent: string } | undefined {
+		if (!(data instanceof ElementsDragAndDropData) || data.elements.length !== 1) { return undefined; }
+		const source = this.draftEntries.get(data.elements[0]);
+		const destination = target && this.draftEntries.get(target);
+		if (!source || (target && !destination)) { return undefined; }
+		const parent = destination?.kind === 'folder' ? destination.id : destination?.parent ?? '';
+		if (source.parent === parent) { return undefined; }
+		for (let item = target; item; item = item.parent) {
+			if (item === data.elements[0]) { return undefined; }
+		}
+		return { id: source.id, parent };
+	}
+
+	async editDraft(entry: DraftEntry, names: string[], error: string): Promise<string | undefined> {
+		const parent = this.draftItems.get(entry.parent);
+		if (!this.isBodyVisible() || !parent) { return undefined; }
+		const item = entry.name ? this.draftItems.get(entry.id) : new NewExplorerItem(this.fileService, this.configurationService, this.filesConfig, parent, entry.kind === 'folder');
+		if (!item) { return undefined; }
+		if (!entry.name) { parent.addChild(item); }
+		return new Promise(resolve => {
+			void this.explorerService.setEditable(item, {
+				validationMessage: value => !value.trim() || value.trim() !== value || value.length > 128 || /[\\/\x00-\x1f]/.test(value) || value === '.' || value === '..' || names.includes(value.toLowerCase())
+					? { content: error, severity: Severity.Error } : null,
+				onFinish: async (value, success) => {
+					if (!entry.name) { parent.removeChild(item); }
+					await this.explorerService.setEditable(item, null);
+					resolve(success ? value : undefined);
+				},
+			});
+		});
+	}
+
 	private async onContextMenu(e: ITreeContextMenuEvent<ExplorerItem>): Promise<void> {
 		if (DOM.isEditableElement(e.browserEvent.target as HTMLElement)) {
 			return;
 		}
 
 		const stat = e.element;
+		if (this.drafts) {
+			const draft = stat && this.draftEntries.get(stat);
+			const zh = nls.getNLSLanguage()?.startsWith('zh');
+			const action = (command: string, label: string) => toAction({ id: command, label, run: () => this.commandService.executeCommand('shortestpath.draw.' + command, draft) });
+			// allow-any-unicode-next-line
+			const actions = [action('newFile', zh ? '新建速记' : 'New Note'), action('newFolder', zh ? '新建文件夹' : 'New Folder')];
+			if (draft) {
+				// allow-any-unicode-next-line
+				actions.push(action('rename', zh ? '重命名' : 'Rename'), action('move', zh ? '移动' : 'Move'), action('delete', zh ? '删除' : 'Delete'));
+				if (draft.kind === 'file') {
+					// allow-any-unicode-next-line
+					actions.push(action('clear', zh ? '清空画图' : 'Clear Drawing'), action('import', zh ? '导入画图' : 'Import Drawing'), action('export', zh ? '导出画图' : 'Export Drawing'));
+				}
+			} else if (stat && !stat.isDirectory && stat.resource.scheme === 'file') {
+				// allow-any-unicode-next-line
+				actions.push(toAction({ id: 'deleteNotes', label: zh ? '删除速记' : 'Delete Notes', run: () => this.commandService.executeCommand('judger.deleteProblemNotes', stat.resource.fsPath) }));
+			}
+			this.contextMenuService.showContextMenu({ getAnchor: () => e.anchor, getActions: () => actions });
+			return;
+		}
 		if (stat && !this.tree.getSelection().includes(stat)) {
 			// Do not forward the keyboard event: selecting the context-menu target must not open it.
 			this.tree.setSelection([stat]);
@@ -765,6 +986,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 	}
 
 	private onFocusChanged(elements: readonly ExplorerItem[]): void {
+		if (this.drafts) { return; }
 		const stat = elements.at(0);
 		this.setContextKeys(stat);
 
@@ -824,6 +1046,11 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 	 * If the item is passed we refresh only that level of the tree, otherwise we do a full refresh.
 	 */
 	refresh(recursive: boolean, item?: ExplorerItem, cancelEditing: boolean = true): Promise<void> {
+		// A workspace mutation may add or remove a branch on either side.
+		if (this.drafts && item?.resource.scheme === 'file') {
+			item = undefined;
+			recursive = true;
+		}
 		if (!this.tree || !this.isBodyVisible() || (item && !this.tree.hasNode(item)) || (this.findProvider?.isShowingFilterResults() && recursive)) {
 			// Tree node doesn't exist yet, when it becomes visible we will refresh
 			return Promise.resolve(undefined);
@@ -863,6 +1090,17 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		if (initialInputSetup) {
 			perf.mark('code/willResolveExplorer');
 		}
+		if (this.drafts && !this.explorerService.isEditable(undefined)) {
+			await this.commandService.executeCommand('_shortestpath.migrateNoteWebsites');
+			const [entries, sources] = await Promise.all([
+				this.commandService.executeCommand<DraftEntry[]>('shortestpath.draw.entries'),
+				this.commandService.executeCommand<string[]>('judger.problemNotePresence'),
+			]);
+			this.loadDrafts(entries);
+			this.noteSources.clear();
+			for (const path of sources) { this.noteSources.add(path); }
+			this.rebuildNotePaths(false);
+		}
 		const roots = this.explorerService.roots;
 		let input: ExplorerItem | ExplorerItem[] = roots[0];
 		if (!this.showsSingleFolder() || roots[0].error) {
@@ -874,7 +1112,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		if (this.tree?.getInput()) {
 			viewState = this.tree.getViewState();
 		} else {
-			const rawViewState = this.storageService.get(ExplorerView.TREE_VIEW_STATE_STORAGE_KEY, StorageScope.WORKSPACE);
+			const rawViewState = this.storageService.get(this.treeStateKey, StorageScope.WORKSPACE);
 			if (rawViewState) {
 				viewState = JSON.parse(rawViewState);
 			}

@@ -5,7 +5,6 @@
 
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
-import { DrawingTree } from './drawingTree';
 import { DrawingFiles } from './drawingFiles';
 import { DocumentAction, DraftSnapshot, DrawingEntry, FileAction, HostMessage, isClientMessage, isDraftSnapshot } from './protocol';
 import { getDrawStrings } from './strings';
@@ -22,24 +21,35 @@ class SketchpadController implements vscode.Disposable {
 	private readonly strings = getDrawStrings(vscode.env.language);
 	private loaded = false;
 	private loading: Promise<void> | undefined;
-	private readonly tree: DrawingTree;
-	private readonly treeView: vscode.TreeView<DrawingEntry>;
 	private pending: Promise<void> = Promise.resolve();
+	private readonly embedded = new Set<{ folder: string; fileId?: string; post(message: HostMessage): void }>();
 
 	constructor(private readonly context: vscode.ExtensionContext) {
-		this.storage = new DrawingFiles(vscode.Uri.joinPath(context.storageUri ?? context.globalStorageUri, 'sketchpad').fsPath, this.strings.defaultName);
-		this.tree = new DrawingTree(async () => { await this.ensureLoaded(); return this.storage.state(); }, async (id, parent) => {
+		const root = vscode.workspace.workspaceFolders?.find(folder => folder.uri.scheme === 'file')?.uri;
+		const previous = vscode.Uri.joinPath(context.storageUri ?? context.globalStorageUri, 'sketchpad').fsPath;
+		const folder = root ? vscode.Uri.joinPath(root, '.shortestpath', 'drafts').fsPath : previous;
+		this.storage = new DrawingFiles(folder, this.strings.defaultName, root && context.storageUri ? previous : undefined);
+		context.subscriptions.push(vscode.commands.registerCommand('shortestpath.draw.entries', async () => {
+			await this.ensureLoaded();
+			return this.storage.state().entries;
+		}));
+		context.subscriptions.push(vscode.commands.registerCommand('shortestpath.draw.website', (id: string, action: 'read' | 'save' | 'reset', url?: string) => {
 			const run = this.pending.then(async () => {
+				await this.ensureLoaded();
+				return this.storage.website(id, action, url);
+			});
+			this.pending = run.then(() => { }, () => { });
+			return run;
+		}));
+		context.subscriptions.push(vscode.commands.registerCommand('shortestpath.draw.moveEntry', async (id: string, parent: string) => {
+			const run = this.pending.then(async () => {
+				await this.ensureLoaded();
 				await this.storage.move(id, parent);
-				this.tree.refresh();
-				const moved = this.storage.state().entries.find(entry => entry.id === id);
-				if (moved) { await this.treeView.reveal(moved, { select: true, focus: true }); }
+				await this.refreshExplorer();
 			});
 			this.pending = run.catch(() => { void vscode.window.showErrorMessage(this.strings.fileActionFailed); });
 			await this.pending;
-		});
-		this.treeView = vscode.window.createTreeView('shortestpath.draw.files', { treeDataProvider: this.tree, dragAndDropController: this.tree });
-		context.subscriptions.push(this.tree, this.treeView);
+		}));
 		for (const action of ['newFile', 'newFolder', 'openFile', 'rename', 'move', 'delete'] as const) {
 			context.subscriptions.push(vscode.commands.registerCommand(`shortestpath.draw.${action}`, (entry?: DrawingEntry) => this.manageFiles(action, entry)));
 		}
@@ -51,6 +61,7 @@ class SketchpadController implements vscode.Disposable {
 	async open(companion = false, fileId?: string, preserveFocus = false): Promise<void> {
 		try { await this.ensureLoaded(); } catch { /* The panel reports the recoverable load error. */ }
 		const id = fileId ?? (this.loaded ? this.storage.state().active : undefined);
+		if (this.loaded && !id) { return this.manageFiles('newFile'); }
 		if (this.loaded && id) { this.storage.snapshot(id); }
 		const viewType = companion ? companionType : pageType;
 		const column = companion ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active;
@@ -66,7 +77,9 @@ class SketchpadController implements vscode.Disposable {
 		this.panels.set(panel, entry);
 		panel.title = (this.loaded ? this.storage.state().entries.find(item => item.id === fileId)?.name : undefined) ?? this.strings.title;
 		const resources = vscode.Uri.joinPath(this.context.extensionUri, 'dist');
-		panel.webview.options = { enableScripts: true, localResourceRoots: [resources] };
+		const judger = vscode.extensions.getExtension('shortestpath.judger');
+		const notes = judger && vscode.Uri.joinPath(judger.extensionUri, 'dist');
+		panel.webview.options = { enableScripts: true, localResourceRoots: notes ? [resources, notes] : [resources] };
 		entry.disposables.push(panel.onDidDispose(() => {
 			this.panels.delete(panel);
 			for (const disposable of entry.disposables) { disposable.dispose(); }
@@ -86,19 +99,21 @@ class SketchpadController implements vscode.Disposable {
 			const run = this.pending.then(async () => {
 				// Persist an edit already received from an initialized panel even if
 				// it closes while a previous write or native file dialog is pending.
-				if (!this.panels.has(panel) && value.type !== 'save') { return; }
+				if (!this.panels.has(panel) && value.type !== 'save' && value.type !== 'markdown') { return; }
 				if (value.type === 'ready') {
 					try {
 						await this.ensureLoaded();
 						entry.fileId ??= this.storage.state().active;
+						if (!entry.fileId) { panel.dispose(); return; }
 						const snapshot = this.storage.snapshot(entry.fileId);
 						entry.initialized = true;
 						panel.title = this.storage.state().entries.find(item => item.id === entry.fileId)!.name;
-						await this.post(panel, { type: 'init', snapshot, fileId: entry.fileId });
+						const markdown = this.storage.markdown(entry.fileId);
+						await this.post(panel, { type: 'init', snapshot, fileId: entry.fileId, ...(markdown ? { markdown } : {}) });
 					} catch { await this.post(panel, { type: 'init', error: this.strings.loadFailed }); }
 					return;
 				}
-				if (!entry.initialized) { return; }
+				if (!entry.initialized || value.type === 'selectDrawing') { return; }
 				if (value.type === 'canvasReady') {
 					if (value.fileId !== entry.fileId) { return; }
 					entry.canvasReady = true;
@@ -108,6 +123,10 @@ class SketchpadController implements vscode.Disposable {
 				if (value.type === 'files') { await this.post(panel, { type: 'files', state: this.storage.state() }); return; }
 				if (value.fileId !== undefined && value.fileId !== entry.fileId) { return; }
 				if (!this.storage.state().entries.some(item => item.id === entry.fileId)) { return; }
+				if (value.type === 'markdown') {
+					await this.saveMarkdown(entry.fileId!, value.value, panel);
+					return;
+				}
 				if (value.type === 'fileAction') {
 					await this.save(value.snapshot, panel, entry.fileId);
 					try { await this.fileAction(value.action, value.id); }
@@ -145,7 +164,7 @@ class SketchpadController implements vscode.Disposable {
 			});
 			return this.pending;
 		}));
-		panel.webview.html = getDrawHtml({ resourceRoot: panel.webview.asWebviewUri(resources).toString(), cspSource: panel.webview.cspSource, language: vscode.env.language, theme: this.theme(), companion, title: this.strings.title, nonce: randomUUID() });
+		panel.webview.html = getDrawHtml({ notesRoot: notes && panel.webview.asWebviewUri(notes).toString(), resourceRoot: panel.webview.asWebviewUri(resources).toString(), cspSource: panel.webview.cspSource, language: vscode.env.language, theme: this.theme(), companion, title: this.strings.title, nonce: randomUUID() });
 	}
 
 	private async ensureLoaded(): Promise<void> {
@@ -188,8 +207,17 @@ class SketchpadController implements vscode.Disposable {
 		}
 	}
 
+	private async refreshExplorer(): Promise<void> {
+		await vscode.commands.executeCommand('_shortestpath.updateDrafts', this.storage.state().entries);
+	}
+
 	private async manageFiles(action: FileAction, target?: DrawingEntry): Promise<void> {
-		const entry = target ?? this.treeView.selection[0];
+		const selected = target ?? await vscode.commands.executeCommand<DrawingEntry | string | undefined>('_shortestpath.draftSelection');
+		if (typeof selected === 'string' && action === 'delete') {
+			await vscode.commands.executeCommand('judger.deleteProblemNotes', selected);
+			return;
+		}
+		const entry = typeof selected === 'string' ? undefined : selected;
 		const id = action === 'newFile' || action === 'newFolder' ? entry?.kind === 'folder' ? entry.id : entry?.parent ?? '' : entry?.id;
 		if (id === undefined) { return; }
 		const panel = [...this.panels].find(([panel, entry]) => panel.active && entry.initialized)?.[0] ?? [...this.panels].find(([, entry]) => entry.initialized)?.[0];
@@ -222,11 +250,79 @@ class SketchpadController implements vscode.Disposable {
 		}
 	}
 
-	private async save(snapshot: DraftSnapshot, source?: vscode.WebviewPanel, fileId = source ? this.panels.get(source)?.fileId : this.storage.state().active): Promise<void> {
+	createEmbeddedDrawing(folder: string, post: (message: HostMessage) => void, language: string, fileId?: string) {
+		const local = createEmbeddedDrawing(folder, post, language);
+		const entry = { folder, fileId, post };
+		this.embedded.add(entry);
+		return {
+			get fileId() { return entry.fileId; },
+			dispose: () => this.embedded.delete(entry),
+			handleMessage: async (message: unknown) => {
+				if (!isClientMessage(message)) { return; }
+				if (message.type === 'ready' || message.type === 'selectDrawing') {
+					if (message.type === 'selectDrawing' && message.fileId !== entry.fileId) { return; }
+					const id = message.type === 'ready' ? entry.fileId : message.id || undefined;
+					try {
+						await this.ensureLoaded();
+						await this.pending;
+						post({ type: 'files', state: this.storage.state() });
+						if (id) {
+							const snapshot = this.storage.snapshot(id);
+							entry.fileId = id;
+							post({ type: 'init', snapshot, fileId: id, markdown: this.storage.markdown(id) });
+							return;
+						}
+					} catch { void vscode.window.showErrorMessage(this.strings.loadFailed); }
+					entry.fileId = undefined;
+					await local.handleMessage({ type: 'ready' });
+				} else if (message.type === 'markdown' && entry.fileId && message.fileId === entry.fileId) {
+					const id = entry.fileId;
+					this.pending = this.pending.then(() => this.saveMarkdown(id, message.value, post))
+						.catch(() => { void vscode.window.showErrorMessage(this.strings.saveFailed); });
+					await this.pending;
+				} else if (message.type === 'save' && message.fileId === entry.fileId) {
+					if (!entry.fileId) {
+						if (await local.handleMessage(message)) {
+							for (const peer of this.embedded) {
+								if (peer !== entry && !peer.fileId && peer.folder === folder) {
+									peer.post({ type: 'replace', snapshot: message.snapshot });
+								}
+							}
+						}
+						return;
+					}
+					const id = entry.fileId;
+					this.pending = this.pending.then(async () => {
+						this.storage.snapshot(id);
+						await this.save(message.snapshot, undefined, id, post);
+						post({ type: 'saved', revision: message.revision });
+					}).catch(() => post({ type: 'saved', revision: message.revision, error: this.strings.saveFailed }));
+					await this.pending;
+				}
+			},
+		};
+	}
+
+	private async saveMarkdown(fileId: string, value: string, sender: vscode.WebviewPanel | ((message: HostMessage) => void)): Promise<void> {
+		if ((this.storage.markdown(fileId) ?? '') === value) { return; }
+		await this.storage.saveMarkdown(fileId, value);
+		const message = { type: 'syncMarkdown', value, fileId } as const;
+		for (const entry of this.embedded) {
+			if (entry.fileId === fileId && entry.post !== sender) { entry.post(message); }
+		}
+		for (const [panel, entry] of this.panels) {
+			if (entry.fileId === fileId && panel !== sender) { await this.post(panel, message); }
+		}
+	}
+
+	private async save(snapshot: DraftSnapshot, source?: vscode.WebviewPanel, fileId = source ? this.panels.get(source)?.fileId : this.storage.state().active, sender?: (message: HostMessage) => void): Promise<void> {
 		if (!fileId || !this.storage.state().entries.some(entry => entry.id === fileId)) { return; }
 		const previous = this.storage.snapshot(fileId);
 		if (previous?.scene === snapshot.scene && previous?.library === snapshot.library) { return; }
 		await this.storage.save(snapshot, fileId);
+		for (const entry of this.embedded) {
+			if (entry.fileId === fileId && entry.post !== sender) { entry.post({ type: 'replace', snapshot, fileId }); }
+		}
 		await Promise.all([...this.panels].filter(([panel, entry]) => panel !== source && entry.initialized && entry.fileId === fileId).map(([panel]) => this.post(panel, { type: 'replace', snapshot, fileId })));
 	}
 
@@ -239,16 +335,11 @@ class SketchpadController implements vscode.Disposable {
 			if (parent === undefined) { return; }
 			const editing: DrawingEntry | undefined = action === 'rename' ? entry : { id: randomUUID(), parent, name: '', kind: action === 'newFolder' ? 'folder' : 'file' };
 			if (!editing) { return; }
-			if (action !== 'rename') { this.tree.beginCreate(editing); }
-			try {
-				await this.treeView.reveal(editing, { focus: true, select: true });
-				const invalidNames = state.entries.filter(item => item.parent === parent && item.id !== editing.id).map(item => item.name.toLowerCase());
-				const name = await vscode.commands.executeCommand<string | undefined>('_workbench.treeView.editItem.shortestpath.draw.files', editing.id, editing.name, editing.kind === 'folder', invalidNames, this.strings.invalidName);
-				if (name === undefined) { return; }
-				if (action === 'rename') { await this.storage.rename(id, name); }
-				else { await this.storage.create(id, name, editing.kind); switched = action === 'newFile'; }
-			} finally { if (action !== 'rename') { this.tree.endCreate(); } }
-
+			const invalidNames = state.entries.filter(item => item.parent === parent && item.id !== editing.id).map(item => item.name.toLowerCase());
+			const name = await vscode.commands.executeCommand<string | undefined>('_shortestpath.editDraft', editing, invalidNames, this.strings.invalidName);
+			if (name === undefined) { return; }
+			if (action === 'rename') { await this.storage.rename(id, name); }
+			else { await this.storage.create(id, name, editing.kind); switched = action === 'newFile'; }
 		} else if (action === 'openFile') { await this.storage.open(id); switched = true; }
 		else if (action === 'delete') {
 			if (await vscode.window.showWarningMessage(this.strings.deletePrompt, { modal: true }, this.strings.delete) !== this.strings.delete) { return; }
@@ -269,6 +360,9 @@ class SketchpadController implements vscode.Disposable {
 			await this.storage.move(id, destination.id);
 		}
 		const current = this.storage.state();
+		for (const embedded of this.embedded) {
+			embedded.post({ type: 'files', state: current });
+		}
 		for (const [panel, entry] of [...this.panels]) {
 			const file = current.entries.find(item => item.id === entry.fileId);
 			if (!file) { panel.dispose(); }
@@ -276,7 +370,7 @@ class SketchpadController implements vscode.Disposable {
 		}
 		if (switched && action !== 'delete') { await this.open(false, current.active); }
 
-		this.tree.refresh();
+		await this.refreshExplorer();
 		await Promise.all([...this.panels].filter(([, entry]) => entry.initialized).map(([panel]) => this.post(panel, { type: 'files', state: this.storage.state() })));
 	}
 
@@ -305,6 +399,7 @@ class SketchpadController implements vscode.Disposable {
 	async restore(panel: vscode.WebviewPanel, companion: boolean, fileId?: string): Promise<void> {
 		await this.ensureLoaded();
 		const id = fileId && this.storage.state().entries.some(entry => entry.id === fileId && entry.kind === 'file') ? fileId : this.storage.state().active;
+		if (!id) { panel.dispose(); return; }
 		this.attach(panel, companion, id);
 	}
 
@@ -315,7 +410,7 @@ class SketchpadController implements vscode.Disposable {
 	}
 }
 
-export function activate(context: vscode.ExtensionContext): { createEmbeddedDrawing: typeof createEmbeddedDrawing } {
+export function activate(context: vscode.ExtensionContext) {
 	controller = new SketchpadController(context);
 	context.subscriptions.push(controller);
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.draw.open', () => controller!.open()));
@@ -323,7 +418,7 @@ export function activate(context: vscode.ExtensionContext): { createEmbeddedDraw
 	for (const viewType of [pageType, companionType]) {
 		context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(viewType, { async deserializeWebviewPanel(panel, state: { fileId?: string } | undefined) { await controller!.restore(panel, viewType === companionType, state?.fileId); } }));
 	}
-	return { createEmbeddedDrawing };
+	return { createEmbeddedDrawing: controller.createEmbeddedDrawing.bind(controller) };
 }
 
 export async function deactivate(): Promise<void> { await controller?.flush(); }

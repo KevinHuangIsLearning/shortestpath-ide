@@ -206,6 +206,7 @@ suite('ShortestPath browser routing', () => {
 		const service = Object.assign(Object.create(ShortestPathModeService.prototype), {
 			mode: 'solve' as ShortestPathMode,
 			ready: Promise.resolve(), restoreDrawingTabs: () => gate.p,
+			editorGroups: { mainPart: { activeGroup: { activeEditor: null } } },
 			applyMode(mode: ShortestPathMode) { this.mode = mode; applied.push(mode); },
 			resultBadge: { hidden: false }, solveButton: { setAttribute() { } },
 			layoutService: { focusPart() { } },
@@ -276,6 +277,7 @@ suite('ShortestPath browser routing', () => {
 			ready: Promise.resolve(),
 			drawingTabsReady: Promise.resolve(),
 			pages: new Map([['draw', { webview: { focus: () => focuses++ } }]]),
+			editorGroups: { mainPart: { activeGroup: { activeEditor: null } } },
 			sidebarTransition: gate.p,
 			drawingPart: { activeGroup: { focus: () => focuses++ } },
 			applyMode(mode: ShortestPathMode) { this.mode = mode; },

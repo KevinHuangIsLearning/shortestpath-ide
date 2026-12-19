@@ -4,7 +4,26 @@
  *--------------------------------------------------------------------------------------------*/
 
 .shortestpath-notes-host { position: relative; }
+.explorer-folders-view .explorer-item.shortestpath-empty-note .label-name {
+	color: var(--vscode-disabledForeground, #888) !important;
+}
+.explorer-folders-view .shortestpath-note-mark.codicon {
+	flex: none;
+	align-self: center;
+	margin-inline: 5px 8px;
+	font-size: 13px;
+	color: var(--vscode-textLink-foreground);
+}
+.explorer-folders-view .monaco-list-row.selected .shortestpath-note-mark.codicon { color: inherit; }
+.shortestpath-drawing-space .editor-tabs-leading { order: 1; flex: none; align-self: stretch; display: flex; align-items: center; gap: 2px; padding-inline: 4px; }
+.shortestpath-draft-control:not([hidden]) { display: grid; place-items: center; }
+.shortestpath-draft-control { border: 0; border-radius: 4px; cursor: pointer; width: 26px; height: 26px; padding: 0; color: var(--vscode-descriptionForeground); background: transparent; }
+.shortestpath-draft-control:hover, .shortestpath-draft-control[aria-pressed=true] { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
+.shortestpath-draft-website { position: absolute; inset: 0; z-index: 5; background: var(--vscode-editor-background); pointer-events: auto; }
+.shortestpath-notes-browser > .shortestpath-website-content, .shortestpath-draft-website > .shortestpath-website-content { width: 100%; height: 100%; }
 .shortestpath-notes-surface { position: absolute; pointer-events: none; z-index: 20; }
+/* Keep only the floating window above the workbench sashes (35). The webview follows its anchor. */
+.monaco-workbench > .shortestpath-notes-surface { z-index: 36; }
 .shortestpath-notes-entry, .shortestpath-notes-frame { pointer-events: auto; }
 .shortestpath-notes-entry { position: absolute; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-widget-border, transparent); border-radius: 5px; padding: 0; cursor: grab; touch-action: none; }
 .shortestpath-notes-entry:hover { background: var(--vscode-toolbar-hoverBackground); }

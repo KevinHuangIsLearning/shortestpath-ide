@@ -9,6 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import * as vm from 'node:vm';
+import { DraftStorage } from '../draftStorage';
 import { DrawingFiles } from '../drawingFiles';
 import { ClientMessage, DraftSnapshot, DrawingEntry, HostMessage } from '../protocol';
 
@@ -37,14 +38,18 @@ class MockPanel {
 	dispose() { this.onDispose(); }
 }
 
-async function activeDrawing(folder: string): Promise<DraftSnapshot> {
-	const catalog = JSON.parse(await fs.readFile(path.join(folder, 'sketchpad', 'files.json'), 'utf8'));
-	return catalog.entries.find((entry: { id: string }) => entry.id === catalog.active).snapshot;
+async function activeDrawing(folder: string): Promise<DraftSnapshot | undefined> {
+	return new DrawingFiles(path.join(folder, 'sketchpad'), 'Untitled').load();
+}
+
+async function createHostWithDraft(folder: string) {
+	await new DraftStorage(path.join(folder, 'sketchpad')).save(draft('initial'));
+	return createHost(folder);
 }
 
 async function createHost(folder: string) {
 	const panels: MockPanel[] = [];
-	const commands = new Map<string, (value?: unknown) => unknown>();
+	const commands = new Map<string, (...args: unknown[]) => unknown>();
 	const modeChanges: string[] = [];
 	const errors: string[] = [];
 	const confirmations: boolean[] = [];
@@ -53,17 +58,13 @@ async function createHost(folder: string) {
 	const destinations: string[] = [];
 	let importUri: string | undefined;
 	let exportDelay: Promise<void> | undefined;
-	let treeProvider!: { getChildren(): Promise<DrawingEntry[]>; handleDrag(source: DrawingEntry[], transfer: Map<string, { value: object }>): void; handleDrop(target: DrawingEntry | undefined, transfer: Map<string, { value: object }>): Promise<void> };
-	const editRequests: unknown[][] = [];
-	const revealed: DrawingEntry[] = [];
-	const tree = { selection: [] as DrawingEntry[], async reveal(entry: DrawingEntry) { revealed.push(entry); }, dispose() { } };
 	const vscode = {
+		extensions: { getExtension() { return undefined; } },
 		DataTransferItem: class { constructor(readonly value: object) { } },
 		EventEmitter: class { readonly event = () => ({ dispose() { } }); fire() { } dispose() { } },
 		env: { language: 'zh-cn' }, ViewColumn: { Active: 1, Beside: 2 }, ColorThemeKind: { Light: 1, HighContrastLight: 4 },
 		Uri: { joinPath(uri: { fsPath: string }, ...parts: string[]) { return { fsPath: path.join(uri.fsPath, ...parts) }; } },
 		window: {
-			createTreeView(_id: string, options: { treeDataProvider: typeof treeProvider }) { treeProvider = options.treeDataProvider; return tree; },
 			activeColorTheme: { kind: 2 },
 			createWebviewPanel(viewType: string) { const panel = new MockPanel(viewType); panels.push(panel); return panel; },
 			onDidChangeActiveColorTheme() { return { dispose() { } }; },
@@ -75,27 +76,30 @@ async function createHost(folder: string) {
 			async showOpenDialog() { return importUri ? [{ fsPath: importUri }] : undefined; },
 			async showSaveDialog(options: { defaultUri: { fsPath: string } }) { saveUris.push(options.defaultUri.fsPath); await exportDelay; return { fsPath: path.join(folder, 'export.excalidraw') }; },
 		},
-		workspace: { fs: { readFile: (uri: { fsPath: string }) => fs.readFile(uri.fsPath), writeFile: (uri: { fsPath: string }, bytes: Buffer) => fs.writeFile(uri.fsPath, bytes) } },
+		workspace: {
+			fs: { readFile: (uri: { fsPath: string }) => fs.readFile(uri.fsPath), writeFile: (uri: { fsPath: string }, bytes: Buffer) => fs.writeFile(uri.fsPath, bytes) },
+		},
 		commands: {
 			registerCommand(id: string, run: (value?: unknown) => unknown) { commands.set(id, run); return { dispose() { } }; },
-			async executeCommand(id: string, ...args: unknown[]) {
-				if (id.startsWith('_workbench.treeView.editItem.')) { editRequests.push(args); return names.shift(); }
+			async executeCommand(id: string) {
+				if (id === '_shortestpath.editDraft') { return names.shift(); }
+				if (id === '_shortestpath.updateDrafts') { return; }
 				modeChanges.push(id); if (id === 'shortestpath.mode.draw') { commands.get('shortestpath.draw.open')!(); }
 				return undefined;
 			},
 		},
 	};
-	const treeExports: { DrawingTree?: new (read: () => Promise<object>) => { refresh(): void; dispose(): void } } = {};
-	vm.runInNewContext(await fs.readFile(path.resolve(__dirname, '../drawingTree.js'), 'utf8'), { exports: treeExports, module: { set exports(value: object) { Object.defineProperties(treeExports, Object.getOwnPropertyDescriptors(value)); } }, require: (id: string) => id === 'vscode' ? vscode : require(id) });
 	const exports: { activate?: (context: object) => void; deactivate?: () => Promise<void> } = {};
 	vm.runInNewContext(await fs.readFile(path.resolve(__dirname, '../extension.js'), 'utf8'), {
 		exports, module: { set exports(value: object) { Object.assign(exports, value); } }, Buffer, console,
-		require(id: string): unknown { return id === 'vscode' ? vscode : id === './drawingTree' ? treeExports : require(id.startsWith('./') ? path.resolve(__dirname, '..', id) : id); },
+		require(id: string): unknown {
+			return id === 'vscode' ? vscode : require(id.startsWith('./') ? path.resolve(__dirname, '..', id) : id);
+		},
 	});
 	exports.activate!({ subscriptions: [], storageUri: { fsPath: folder }, globalStorageUri: { fsPath: '/unused-global' }, extensionUri: { fsPath: '/extension' } });
 	await commands.get('shortestpath.draw.open')!();
 	const page = panels[0];
-	return { page, panels, commands, tree, children: () => treeProvider.getChildren(), drag: (source: DrawingEntry[], transfer: Map<string, { value: object }>) => treeProvider.handleDrag(source, transfer), drop: (target: DrawingEntry | undefined, transfer: Map<string, { value: object }>) => treeProvider.handleDrop(target, transfer), modeChanges, editRequests, revealed, errors, confirmations, saveUris, names, destinations, setImportUri: (uri: string) => { importUri = uri; }, delayExport: (delay: Promise<void>) => { exportDelay = delay; }, flush: exports.deactivate! };
+	return { page, panels, commands, children: () => commands.get('shortestpath.draw.entries')!() as Promise<DrawingEntry[]>, modeChanges, errors, confirmations, saveUris, names, destinations, setImportUri: (uri: string) => { importUri = uri; }, delayExport: (delay: Promise<void>) => { exportDelay = delay; }, flush: exports.deactivate! };
 }
 
 
@@ -118,7 +122,7 @@ test('does not overwrite damaged storage, rejects saves before initialization an
 test('persists an already received final save when the panel closes behind a pending native dialog', async t => {
 	const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'shortestpath-draw-host-'));
 	t.after(() => fs.rm(folder, { recursive: true, force: true }));
-	const host = await createHost(folder);
+	const host = await createHostWithDraft(folder);
 	await host.page.receive({ type: 'ready' });
 	let release!: () => void;
 	host.delayExport(new Promise<void>(resolve => { release = resolve; }));
@@ -135,7 +139,7 @@ test('persists an already received final save when the panel closes behind a pen
 test('canceling clear/import preserves the scene; confirmed replacement and native export keep user content', async t => {
 	const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'shortestpath-draw-host-'));
 	t.after(() => fs.rm(folder, { recursive: true, force: true }));
-	const host = await createHost(folder);
+	const host = await createHostWithDraft(folder);
 	await host.page.receive({ type: 'ready' });
 	await host.page.receive({ type: 'clear', snapshot: draft('kept') });
 	assert.deepEqual(await activeDrawing(folder), draft('kept'));
@@ -160,7 +164,7 @@ test('canceling clear/import preserves the scene; confirmed replacement and nati
 test('drawing tabs save independently, reuse files and close deleted documents', async t => {
 	const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'shortestpath-draw-host-'));
 	t.after(() => fs.rm(folder, { recursive: true, force: true }));
-	const host = await createHost(folder);
+	const host = await createHostWithDraft(folder);
 	await host.page.receive({ type: 'ready' });
 	await host.page.receive({ type: 'save', snapshot: draft('original'), revision: 1, fileId: 'draft' });
 	host.names.push('Folder');
@@ -207,7 +211,7 @@ test('drawing tabs save independently, reuse files and close deleted documents',
 test('native drawing actions target the selected file and wait for its canvas instead of acting on another tab', async t => {
 	const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'shortestpath-draw-actions-'));
 	t.after(() => fs.rm(folder, { recursive: true, force: true }));
-	const host = await createHost(folder);
+	const host = await createHostWithDraft(folder);
 	await host.page.receive({ type: 'ready' });
 	await host.page.receive({ type: 'canvasReady', fileId: 'draft' });
 	const files = new DrawingFiles(path.join(folder, 'sketchpad'), 'Untitled');
@@ -245,35 +249,26 @@ test('native drawing actions target the selected file and wait for its canvas in
 });
 
 
-test('native tree drag moves drawings and folders, ignores external drops and prevents descendant cycles', async t => {
+test('draft explorer moves persist across reloads and reject descendant cycles', async t => {
 	const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'shortestpath-draw-drag-'));
 	t.after(() => fs.rm(folder, { recursive: true, force: true }));
 	const storage = new DrawingFiles(path.join(folder, 'sketchpad'), 'Untitled');
 	await storage.load();
+	await storage.create('', 'Untitled', 'file');
 	await storage.create('', 'Folder', 'folder');
 	const target = storage.state().entries.find(entry => entry.name === 'Folder')!;
 	await storage.create(target.id, 'Nested', 'folder');
 	const nested = storage.state().entries.find(entry => entry.name === 'Nested')!;
 	const drawing = storage.state().entries.find(entry => entry.kind === 'file')!;
 	const host = await createHost(folder);
-	await host.children();
-	const transfer = new Map<string, { value: object }>();
-	host.drag([drawing], transfer);
-	await host.drop(target, transfer);
-	host.drag([target], transfer);
-	await host.drop(nested, transfer);
-	await host.drop(undefined, new Map());
-	const foreignHost = await createHost(path.join(folder, 'other-workspace'));
-	await foreignHost.children();
-	const foreignTransfer = new Map<string, { value: object }>();
-	foreignHost.drag([{ id: drawing.id, parent: '', name: 'Untitled', kind: 'file' }], foreignTransfer);
-	await host.drop(nested, foreignTransfer);
+	const move = host.commands.get('shortestpath.draw.moveEntry')!;
+	await move(drawing.id, target.id);
+	await move(target.id, nested.id);
 	const restored = new DrawingFiles(path.join(folder, 'sketchpad'), 'Untitled');
 	await restored.load();
-	assert.deepEqual(restored.state().entries.map(({ name, parent }) => ({ name, parent })), [
-		{ name: 'Untitled', parent: target.id }, { name: 'Folder', parent: '' }, { name: 'Nested', parent: target.id },
-	]);
-	host.drag([drawing], transfer);
-	await host.drop(undefined, transfer);
-	assert.equal(JSON.parse(await fs.readFile(path.join(folder, 'sketchpad/files.json'), 'utf8')).entries.find((entry: DrawingEntry) => entry.id === drawing.id).parent, '');
+	assert.deepEqual(Object.fromEntries(restored.state().entries.map(item => [item.name, item.parent])), {
+		Untitled: target.id, Folder: '', Nested: target.id,
+	});
+	await move(drawing.id, '');
+	assert.equal(await fs.readFile(path.join(folder, 'sketchpad', 'Untitled', 'notes.md'), 'utf8'), '');
 });

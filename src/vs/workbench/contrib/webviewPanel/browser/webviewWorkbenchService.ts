@@ -37,7 +37,7 @@ export interface WebviewOpenHandler {
 	readonly onDidChange: Event<void>;
 	getActiveWebview(): WebviewInput | undefined;
 	getViewState(webview: WebviewInput): { visible: boolean; active: boolean } | undefined;
-	shouldOpenEditor(webview: WebviewInput, preserveFocus: boolean): boolean;
+	shouldOpenEditor(webview: WebviewInput, preserveFocus: boolean, sourceEditor?: URI): boolean;
 }
 
 export const IWebviewWorkbenchService = createDecorator<IWebviewWorkbenchService>('webviewEditorService');
@@ -331,7 +331,7 @@ export class WebviewEditorService extends Disposable implements IWebviewWorkbenc
 		const webview = this._webviewService.createWebviewOverlay(webviewInitInfo);
 		const webviewInput = this._instantiationService.createInstance(WebviewInput, { viewType, name: title, providedId: webviewInitInfo.providedViewType, iconPath }, webview);
 		for (const handler of this.openHandlers) {
-			if (!handler.shouldOpenEditor(webviewInput, !!showOptions.preserveFocus)) { return webviewInput; }
+			if (!handler.shouldOpenEditor(webviewInput, !!showOptions.preserveFocus, showOptions.sourceEditor)) { return webviewInput; }
 		}
 		const source = showOptions.sourceEditor && this.textEditorService.createTextEditor({ resource: showOptions.sourceEditor });
 		const existing = source && this._editorService.findEditors(source.resource!).find(editor => editor.editor === source);

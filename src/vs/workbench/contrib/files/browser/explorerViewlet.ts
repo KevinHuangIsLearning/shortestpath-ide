@@ -4,7 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/explorerviewlet.css';
-import { localize, localize2 } from '../../../../nls.js';
+import { getNLSLanguage, localize, localize2 } from '../../../../nls.js';
+import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
+import { ExplorerService } from './explorerService.js';
+import { IExplorerService } from './files.js';
 import { mark } from '../../../../base/common/performance.js';
 import { VIEWLET_ID, VIEW_ID, IFilesConfiguration, ExplorerViewletVisibleContext } from '../common/files.js';
 import { IViewletViewOptions } from '../../../browser/parts/views/viewsViewlet.js';
@@ -284,6 +287,35 @@ const openFolderViaWorkspaceButton = `[${openFolder}](command:${OpenFolderViaWor
 const openRecentButton = `[${openRecent}](command:${OpenRecentAction.ID})`;
 
 const viewsRegistry = Registry.as<IViewsRegistry>(Extensions.ViewsRegistry);
+
+// A separate model keeps draft focus, editing and selection out of file commands.
+class DraftExplorerContainer extends ViewPaneContainer {
+	override create(parent: HTMLElement): void {
+		super.create(parent);
+		parent.classList.add('explorer-viewlet');
+	}
+
+	protected override createView(descriptor: IViewDescriptor, options: IViewletViewOptions): ViewPane {
+		if (descriptor.id !== 'shortestpath.draw.files') { return super.createView(descriptor, options); }
+		const services = this._register(this.instantiationService.createChild(new ServiceCollection(
+			[IExplorerService, new SyncDescriptor(ExplorerService)]
+		)));
+		return services.createInstance(ExplorerView, { ...options, drafts: true });
+	}
+}
+
+const draftContainerId = 'workbench.view.extension.shortestpath-draw';
+// allow-any-unicode-next-line
+const draftTitle = getNLSLanguage()?.startsWith('zh') ? localize2('shortestpath.drafts.zh', '速记') : localize2('shortestpath.drafts', 'Notes');
+const draftContainer = viewContainerRegistry.registerViewContainer({
+	id: draftContainerId, title: draftTitle, icon: Codicon.pencil,
+	ctorDescriptor: new SyncDescriptor(DraftExplorerContainer, [draftContainerId, { mergeViewWithContainerWhenSingleView: true }]),
+	hideIfEmpty: true, alwaysUseContainerInfo: true,
+}, ViewContainerLocation.Sidebar);
+viewsRegistry.registerViews([{
+	id: 'shortestpath.draw.files', name: draftTitle, ctorDescriptor: new SyncDescriptor(ExplorerView),
+	canMoveView: false, canToggleVisibility: false, focusCommand: { id: 'shortestpath.draw.files.focus' },
+}], draftContainer);
 viewsRegistry.registerViewWelcomeContent(EmptyView.ID, {
 	content: localize({ key: 'noWorkspaceHelp', comment: ['Please do not translate the word "command", it is part of our internal syntax which must not change'] },
 		"You have not yet added a folder to the workspace.\n{0}", addRootFolderButton),

@@ -17,6 +17,8 @@
 		}
 	},
 	"activationEvents": [
+		"onCommand:shortestpath.draw.entries",
+		"onCommand:shortestpath.draw.website",
 		"onCommand:shortestpath.draw.open",
 		"onCommand:shortestpath.draw.restoreTabs",
 		"onWebviewPanel:shortestpath.draw",
@@ -90,14 +92,6 @@
 				"icon": "$(pencil)"
 			}
 		],
-		"views": {
-			"shortestpath-draw": [
-				{
-					"id": "shortestpath.draw.files",
-					"name": "%view.files%"
-				}
-			]
-		},
 		"menus": {
 			"view/title": [
 				{
@@ -109,48 +103,6 @@
 					"command": "shortestpath.draw.newFolder",
 					"when": "view == shortestpath.draw.files",
 					"group": "navigation@2"
-				}
-			],
-			"view/item/context": [
-				{
-					"command": "shortestpath.draw.newFile",
-					"when": "view == shortestpath.draw.files",
-					"group": "1_manage@1"
-				},
-				{
-					"command": "shortestpath.draw.newFolder",
-					"when": "view == shortestpath.draw.files",
-					"group": "1_manage@2"
-				},
-				{
-					"command": "shortestpath.draw.rename",
-					"when": "view == shortestpath.draw.files",
-					"group": "1_manage@3"
-				},
-				{
-					"command": "shortestpath.draw.move",
-					"when": "view == shortestpath.draw.files",
-					"group": "1_manage@4"
-				},
-				{
-					"command": "shortestpath.draw.delete",
-					"when": "view == shortestpath.draw.files",
-					"group": "1_manage@5"
-				},
-				{
-					"command": "shortestpath.draw.clear",
-					"when": "view == shortestpath.draw.files && viewItem == file",
-					"group": "2_drawing@1"
-				},
-				{
-					"command": "shortestpath.draw.import",
-					"when": "view == shortestpath.draw.files && viewItem == file",
-					"group": "2_drawing@2"
-				},
-				{
-					"command": "shortestpath.draw.export",
-					"when": "view == shortestpath.draw.files && viewItem == file",
-					"group": "2_drawing@3"
 				}
 			],
 			"editor/title": [
@@ -167,6 +119,10 @@
 			],
 			"commandPalette": [
 				{
+					"command": "shortestpath.draw.open",
+					"when": "false"
+				},
+				{
 					"command": "shortestpath.draw.clear",
 					"when": "activeWebviewPanelId == shortestpath.draw || activeWebviewPanelId == shortestpath.draw.companion"
 				},
@@ -188,16 +144,13 @@
 				}
 			]
 		},
-		"viewsContainers": {
-			"activitybar": [
-				{
-					"id": "shortestpath-draw",
-					"title": "%view.files%",
-					"icon": "$(pencil)"
-				}
-			]
-		},
 		"keybindings": [
+			{
+				"command": "shortestpath.draw.delete",
+				"key": "delete",
+				"mac": "cmd+backspace",
+				"when": "focusedView == shortestpath.draw.files && !inputFocus"
+			},
 			{
 				"command": "shortestpath.draw.rename",
 				"key": "f2",

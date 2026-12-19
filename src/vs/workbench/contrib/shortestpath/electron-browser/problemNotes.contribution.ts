@@ -17,19 +17,20 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { BrowserViewStorageScope } from '../../../../platform/browserView/common/browserView.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ConfigurationScope, Extensions, IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { FileOperation, IFileService } from '../../../../platform/files/common/files.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { IStorageService, StorageScope, StorageTarget, WillSaveStateReason } from '../../../../platform/storage/common/storage.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { IEditorGroupsService, IEmbeddedEditorPart } from '../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { BrowserEditorInput } from '../../browserView/common/browserEditorInput.js';
 import { IBrowserViewWorkbenchService } from '../../browserView/common/browserView.js';
 import { BrowserInlineAddressContext } from '../../browserView/electron-browser/widgets/browserUrlBarWidget.js';
@@ -39,6 +40,7 @@ import { isRestorableBrowserUrl } from '../common/shortestPathMode.js';
 
 const websiteSetting = 'shortestpath.problemNotes.defaultWebsite';
 const websiteStoragePrefix = 'shortestpath.problemNotes.website:';
+const lastTabKey = 'shortestpath.problemNotes.lastTab';
 const resizeHandleInset = 6;
 const chinese = getNLSLanguage()?.startsWith('zh');
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
@@ -66,26 +68,39 @@ function parseWebsite(value: string): string | undefined {
 
 type NotesTab = 'markdown' | 'drawing' | 'website';
 
+interface NotesWebsite {
+	readonly container: HTMLElement;
+	readonly part: IEmbeddedEditorPart;
+	readonly store: DisposableStore;
+	readonly owners: Set<WebviewInput>;
+	key: string;
+}
+
 interface NotesEntry {
 	readonly input: WebviewInput;
 	readonly store: DisposableStore;
 	resource: URI;
 	source?: EditorInput;
-	width: number;
-	height: number;
-	position?: { left: number; top: number };
-	maximized: boolean;
-	tab: NotesTab;
 	webviewReady?: boolean;
-	website?: { container: HTMLElement; part: IEmbeddedEditorPart };
+	website?: NotesWebsite;
+	fileId?: string;
 	layout?: () => void;
 }
 
-/** Hosts one note overlay per source tab without replacing the source editor. */
-class ProblemNotesContribution extends Disposable {
+/** One workbench window with a retained document for each open source. */
+export class ProblemNotesContribution extends Disposable {
 	static readonly ID = 'shortestpath.problemNotes';
 	private readonly changed = this._register(new Emitter<void>());
 	private readonly entries = new Map<string, NotesEntry>();
+	private readonly websites = new Map<string, NotesWebsite>();
+	private readonly draftTabs = new WeakMap<WebviewInput, NotesTab>();
+	private readonly opening = new Set<string>();
+	private opened = false;
+	private tab: NotesTab = 'markdown';
+	private maximized = false;
+	private width = 540;
+	private height = 480;
+	private position?: { left: number; top: number };
 	private readonly surface = this._register(new DisposableStore());
 	private current?: EditorInput;
 	private claimed?: WebviewInput;
@@ -98,15 +113,37 @@ class ProblemNotesContribution extends Disposable {
 		return this.uriIdentity.extUri.getComparisonKey(resource);
 	}
 
-	private websiteKey(entry: NotesEntry): string {
-		return websiteStoragePrefix + this.key(entry.resource);
+	private lastTab(): NotesTab {
+		return this.storage.get(lastTabKey, StorageScope.WORKSPACE) === 'drawing' ? 'drawing' : 'markdown';
 	}
 
-	private saveWebsite(entry: NotesEntry): void {
-		const input = entry.website?.part.activeGroup.activeEditor;
-		if (input instanceof BrowserEditorInput) {
-			const url = input.model?.url ?? '';
-			this.storage.store(this.websiteKey(entry), isRestorableBrowserUrl(url) ? url : '', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	private rememberTab(tab: NotesTab): void {
+		if (tab !== 'website') { this.storage.store(lastTabKey, tab, StorageScope.WORKSPACE, StorageTarget.MACHINE); }
+	}
+
+	private readonly deletedWebsites = new WeakSet<NotesWebsite>();
+
+	private async websiteFile(key: string, action: 'read' | 'save' | 'reset', url?: string): Promise<string | undefined> {
+		const identity = key.slice(websiteStoragePrefix.length);
+		const draft = identity.startsWith('draft:');
+		const target = draft ? identity.slice('draft:'.length) : URI.parse(identity).fsPath;
+		const legacy = this.storage.get(key, StorageScope.WORKSPACE);
+		const value = action === 'read' ? legacy : url;
+		const safe = value && !isRestorableBrowserUrl(value) ? '' : value;
+		const result = await this.commands.executeCommand<string | undefined>(
+			draft ? 'shortestpath.draw.website' : 'judger.noteWebsite', target, action, safe
+		);
+		if (legacy !== undefined && (action === 'reset' || result !== undefined)) {
+			this.storage.remove(key, StorageScope.WORKSPACE);
+		}
+		return result;
+	}
+
+	private async migrateWebsites(): Promise<void> {
+		for (const key of this.storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)) {
+			if (key.startsWith(websiteStoragePrefix + 'file:') || key.startsWith(websiteStoragePrefix + 'draft:')) {
+				await this.websiteFile(key, 'read').catch(onUnexpectedError);
+			}
 		}
 	}
 
@@ -127,9 +164,25 @@ class ProblemNotesContribution extends Disposable {
 		entry.store.add(listener);
 	}
 
-	private close(input: EditorInput): void {
-		const entry = this.entry(input);
-		if (!entry) { return; }
+	private open(resource: URI): void {
+		const key = this.key(resource);
+		this.opened = true;
+		if (this.entries.has(key)) { this.refresh(true); return; }
+		if (this.opening.has(key)) { return; }
+		this.opening.add(key);
+		void this.commands.executeCommand('judger.openProblemNotes', resource.fsPath)
+			.catch(onUnexpectedError).finally(() => this.opening.delete(key));
+	}
+
+	private close(): void {
+		this.opened = false;
+		this.maximized = false;
+		this.tab = this.lastTab();
+		for (const entry of [...this.entries.values()]) { this.closeDocument(entry); }
+		this.refresh(true);
+	}
+
+	private closeDocument(entry: NotesEntry): void {
 		if (!entry.webviewReady) {
 			entry.input.dispose();
 			return;
@@ -140,8 +193,8 @@ class ProblemNotesContribution extends Disposable {
 	}
 
 	private showNotesTab(entry: NotesEntry): void {
-		if (entry.webviewReady && entry.tab !== 'website') {
-			void entry.input.webview.postMessage({ type: 'showNotesTab', tab: entry.tab }).catch(onUnexpectedError);
+		if (entry.webviewReady && this.tab !== 'website' && this.claimed === entry.input) {
+			void entry.input.webview.postMessage({ type: 'showNotesTab', tab: this.tab }).catch(onUnexpectedError);
 		}
 	}
 
@@ -157,13 +210,22 @@ class ProblemNotesContribution extends Disposable {
 		@ICodeEditorService private readonly codeEditors: ICodeEditorService,
 		@IFileService fileService: IFileService,
 		@IUriIdentityService private readonly uriIdentity: IUriIdentityService,
+		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
 	) {
 		super();
-		this._register(this.storage.onWillSaveState(event => {
-			if (event.reason === WillSaveStateReason.SHUTDOWN) {
-				for (const entry of this.entries.values()) { this.saveWebsite(entry); }
-			}
+		this.tab = this.lastTab();
+		const modeObserver = new mainWindow.MutationObserver(() => this.refresh(true));
+		this._register(CommandsRegistry.registerCommand('_shortestpath.clearProblemNoteWebsite', (_, sourcePath: string) => {
+			const identity = this.key(URI.file(sourcePath));
+			const key = websiteStoragePrefix + identity;
+			const website = this.websites.get(key);
+			if (website) { this.deletedWebsites.add(website); }
+			this.storage.remove(key, StorageScope.WORKSPACE);
+			if (this.entries.get(identity) && this.entries.get(identity) === this.entry(this.current)) { this.opened = false; }
 		}));
+		modeObserver.observe(layoutService.mainContainer, { attributes: true, attributeFilter: ['data-shortestpath-mode'] });
+		this._register({ dispose: () => modeObserver.disconnect() });
+		this._register(CommandsRegistry.registerCommand('_shortestpath.migrateNoteWebsites', () => this.migrateWebsites()));
 		this._register({
 			dispose: () => {
 				for (const entry of this.entries.values()) {
@@ -171,6 +233,8 @@ class ProblemNotesContribution extends Disposable {
 					entry.input.dispose();
 				}
 				this.entries.clear();
+				for (const website of this.websites.values()) { website.store.dispose(); }
+				this.websites.clear();
 			}
 		});
 		this._register(webviews.registerOpenHandler({
@@ -182,15 +246,26 @@ class ProblemNotesContribution extends Disposable {
 				const visible = entry === this.entry(this.current) && !!this.anchor;
 				return { visible, active: visible };
 			},
-			shouldOpenEditor: input => {
+			shouldOpenEditor: (input, _preserveFocus, resource) => {
 				if (input.webview.providedViewType !== 'shortestpath.problemNotes') { return true; }
-				const source = this.editors.activeEditor;
-				if (!source?.resource || source.resource.scheme !== 'file') { input.dispose(); return false; }
+				if (!resource) {
+					const existing = [...this.entries.values()].find(entry => entry.input === input);
+					if (existing) { this.open(existing.resource); }
+					else { queueMicrotask(() => input.dispose()); }
+					return false;
+				}
+				const source = this.editors.editors.find(editor => editor.resource && this.uriIdentity.extUri.isEqual(editor.resource, resource));
+				if (!source?.resource || (!this.opened && this.opening.has(this.key(resource)))) { queueMicrotask(() => input.dispose()); return false; }
+				this.opened = true;
 				this.entry(source)?.input.dispose();
 				const store = new DisposableStore();
-				const entry: NotesEntry = { input, store, resource: source.resource, width: 540, height: 480, maximized: false, tab: 'markdown' };
+				const entry: NotesEntry = { input, store, resource: source.resource };
 				this.entries.set(this.key(entry.resource), entry);
 				store.add(input.webview.onMessage(({ message }) => {
+					if (message?.type === 'draftSelection') {
+						entry.fileId = typeof message.fileId === 'string' ? message.fileId : undefined;
+						entry.website = undefined;
+					}
 					if (message?.type === 'ready') {
 						entry.webviewReady = true;
 						this.showNotesTab(entry);
@@ -198,7 +273,6 @@ class ProblemNotesContribution extends Disposable {
 				}));
 				store.add(input.webview.onFatalError(() => { entry.webviewReady = false; }));
 				store.add(input.onWillDispose(() => {
-					this.saveWebsite(entry);
 					const wasCurrent = entry === this.entry(this.current);
 					this.entries.delete(this.key(entry.resource));
 					if (wasCurrent) { this.clearSurface(); }
@@ -206,13 +280,23 @@ class ProblemNotesContribution extends Disposable {
 					if (wasCurrent) { this.refresh(); }
 				}));
 				this.bindSource(entry, source);
-				this.refresh(true);
+				if (this.entry(this.current) === entry) { this.refresh(true); }
 				return false;
 			}
 		}));
 		this._register(fileService.onDidRunOperation(event => {
 			if (!event.isOperation(FileOperation.MOVE)) { return; }
 			const extUri = this.uriIdentity.extUri;
+			for (const [key, website] of [...this.websites]) {
+				if (!key.startsWith(websiteStoragePrefix + 'file:')) { continue; }
+				const source = URI.parse(key.slice(websiteStoragePrefix.length));
+				if (!extUri.isEqualOrParent(source, event.resource)) { continue; }
+				const relative = extUri.relativePath(event.resource, source);
+				const target = relative ? extUri.joinPath(event.target.resource, relative) : event.target.resource;
+				this.websites.delete(key);
+				website.key = websiteStoragePrefix + this.key(target);
+				this.websites.set(website.key, website);
+			}
 			for (const [key, entry] of [...this.entries]) {
 				if (!extUri.isEqualOrParent(entry.resource, event.resource)) { continue; }
 				const relative = extUri.relativePath(event.resource, entry.resource);
@@ -235,6 +319,89 @@ class ProblemNotesContribution extends Disposable {
 		this.refresh();
 	}
 
+	createDraftControls(container: HTMLElement, groupId: number): DisposableStore {
+		const store = new DisposableStore();
+		const current = store.add(new DisposableStore());
+		const controls = new Map<NotesTab, HTMLButtonElement>();
+		let select: ((tab: NotesTab) => void) | undefined;
+		let website: NotesWebsite | undefined;
+		const button = (icon: ThemeIcon, label: string, run: () => void) => {
+			const element = append(container, $('button.shortestpath-draft-control', { type: 'button', title: label, 'aria-label': label })) as HTMLButtonElement;
+			append(element, $('span' + ThemeIcon.asCSSSelector(icon)));
+			store.add(addDisposableListener(element, EventType.CLICK, run));
+			return element;
+		};
+		controls.set('markdown', button(Codicon.markdown, 'Markdown', () => select?.('markdown')));
+		// allow-any-unicode-next-line
+		controls.set('drawing', button(Codicon.pencil, chinese ? '画图' : localize('problemNotes.drawing', "Drawing"), () => select?.('drawing')));
+		// allow-any-unicode-next-line
+		controls.set('website', button(Codicon.globe, chinese ? '网页' : localize('problemNotes.website', "Website"), () => select?.('website')));
+		// allow-any-unicode-next-line
+		const settings = button(Codicon.settingsGear, chinese ? '设置速记默认网页' : localize('problemNotes.defaultWebsiteButton', "Set Default Notes Website"), () => void this.setDefaultWebsite().catch(onUnexpectedError));
+		// allow-any-unicode-next-line
+		const reset = button(Codicon.discard, chinese ? '重置速记网页' : localize('problemNotes.resetWebsite', "Reset Notes Website"), () => void this.resetWebsite(website).catch(onUnexpectedError));
+		queueMicrotask(() => {
+			const group = this.editorGroups.getGroup(groupId);
+			if (!group || store.isDisposed) { return; }
+			const update = () => {
+				current.clear();
+				select = undefined;
+				website = undefined;
+				const input = group.activeEditor;
+				container.style.display = input ? '' : 'none';
+				if (!(input instanceof WebviewInput)) { return; }
+				const overlay = input.webview.container;
+				const host = $('.shortestpath-draft-website');
+				let tab = this.draftTabs.get(input) ?? this.lastTab();
+				const hide = () => {
+					if (website?.container.parentElement === host) { website.part.setVisible(false); }
+					host.remove();
+				};
+				current.add({ dispose: hide });
+				const layout = () => {
+					if (tab !== 'website' || this.layoutService.mainContainer.dataset.shortestpathMode !== 'draw' || input.isDisposed()) {
+						hide();
+						return;
+					}
+					let state: { sourcePath?: string; fileId?: string };
+					try { state = JSON.parse(input.webview.state ?? '{}'); } catch { return; }
+					const identity = state?.sourcePath ? this.key(URI.file(state.sourcePath)) : state?.fileId ? 'draft:' + state.fileId : undefined;
+					if (!identity) { return; }
+					if (host.parentElement !== overlay) { overlay.appendChild(host); }
+					if (website?.container.parentElement !== host || website.key !== websiteStoragePrefix + identity) {
+						website = this.ensureWebsite(input, identity, host);
+					}
+					const bounds = host.getBoundingClientRect();
+					website.part.layout(bounds.width, bounds.height, bounds.top, bounds.left);
+					website.part.setVisible(bounds.width > 0 && bounds.height > 0);
+				};
+				const render = () => {
+					for (const [type, control] of controls) { control.setAttribute('aria-pressed', String(type === tab)); }
+					settings.hidden = reset.hidden = tab !== 'website';
+					if (tab !== 'website') { void input.webview.postMessage({ type: 'showNotesTab', tab }).catch(onUnexpectedError); }
+					layout();
+				};
+				select = next => {
+					tab = next;
+					this.draftTabs.set(input, next);
+					this.rememberTab(next);
+					render();
+				};
+				current.add(input.webview.onDidUpdateState(layout));
+				current.add(input.webview.onMessage(({ message }) => { if (message?.type === 'ready') { render(); } }));
+				const resize = new mainWindow.ResizeObserver(layout);
+				resize.observe(overlay);
+				const mode = new mainWindow.MutationObserver(layout);
+				mode.observe(this.layoutService.mainContainer, { attributes: true, attributeFilter: ['data-shortestpath-mode'] });
+				current.add({ dispose: () => { resize.disconnect(); mode.disconnect(); } });
+				render();
+			};
+			store.add(group.onDidActiveEditorChange(update));
+			update();
+		});
+		return store;
+	}
+
 	private async setDefaultWebsite(): Promise<void> {
 		const value = await this.quickInput.input({
 			// allow-any-unicode-next-line
@@ -249,38 +416,72 @@ class ProblemNotesContribution extends Disposable {
 		if (value !== undefined) { await this.configuration.updateValue(websiteSetting, parseWebsite(value) ?? '', ConfigurationTarget.USER); }
 	}
 
-	private ensureWebsite(entry: NotesEntry, container: HTMLElement): void {
-		entry.website ??= (() => {
-			const part = entry.store.add(this.editorGroups.createEmbeddedEditorPart(container));
-			entry.store.add(part.enforcePartOptions({ showTabs: 'none', enablePreview: false, editorActionsLocation: 'hidden' }));
+	private ensureWebsite(input: WebviewInput, identity: string, host: HTMLElement): NotesWebsite {
+		const key = websiteStoragePrefix + identity;
+		let website = this.websites.get(key);
+		if (!website) {
+			const store = new DisposableStore();
+			const container = append(host, $('.shortestpath-website-content'));
+			const part = store.add(this.editorGroups.createEmbeddedEditorPart(container));
+			store.add(part.enforcePartOptions({ showTabs: 'none', enablePreview: false, editorActionsLocation: 'hidden' }));
 			BrowserInlineAddressContext.bindTo(part.activeGroup.scopedContextKeyService).set(true);
 			part.activeGroup.lock(true);
-			return { container, part };
-		})();
-		const group = entry.website.part.activeGroup;
-		if (group.activeEditor) { return; }
-		void this.editors.openEditor(this.createWebsite(entry), { pinned: true, preserveFocus: true }, group).catch(onUnexpectedError);
+			website = { container, part, key, store, owners: new Set() };
+			this.websites.set(key, website);
+		}
+		if (!website.owners.has(input)) {
+			const owned = website;
+			owned.owners.add(input);
+			owned.store.add(input.onWillDispose(() => {
+				owned.owners.delete(input);
+				if (owned.owners.size) { return; }
+				this.websites.delete(owned.key);
+				owned.store.dispose();
+				owned.container.remove();
+			}));
+		}
+		if (website.container.parentElement !== host) { host.replaceChildren(website.container); }
+		const group = website.part.activeGroup;
+		if (!group.activeEditor) {
+			void this.editors.openEditor(this.createWebsite(website), { pinned: true, preserveFocus: true }, group).catch(onUnexpectedError);
+		}
+		return website;
 	}
 
-	private createWebsite(entry: NotesEntry): BrowserEditorInput {
-		const saved = this.storage.get(this.websiteKey(entry), StorageScope.WORKSPACE);
+	private createWebsite(entry: NotesWebsite): BrowserEditorInput {
 		const configured = this.configuration.getValue<string>(websiteSetting);
-		const url = saved ?? (typeof configured === 'string' ? parseWebsite(configured) : undefined);
+		const fallback = typeof configured === 'string' ? parseWebsite(configured) : undefined;
 		const input = entry.store.add(this.browsers.getOrCreateLazy({ id: generateUuid() }, {
 			owner: { type: 'user' }, session: { scope: BrowserViewStorageScope.Global },
 		}));
-		if (url) {
-			// The model starts empty so closing mid-navigation cannot save the launch URL.
-			entry.store.add(input.onceModelResolves(() => input.navigate(url)));
-		}
+		const saved = this.websiteFile(entry.key, 'read').catch(error => {
+			onUnexpectedError(error);
+			return undefined;
+		});
+		entry.store.add(input.onceModelResolves(model => {
+			let navigated = false;
+			entry.store.add(model.onDidNavigate(event => {
+				if (input.isDisposed() || this.deletedWebsites.has(entry) || entry.part.activeGroup.activeEditor !== input) { return; }
+				navigated = true;
+				const url = isRestorableBrowserUrl(event.url) ? event.url : '';
+				void this.websiteFile(entry.key, url === fallback ? 'reset' : 'save', url).catch(onUnexpectedError);
+			}));
+			void saved.then(value => {
+				if (navigated || input.isDisposed() || this.deletedWebsites.has(entry)) { return; }
+				const url = value ?? fallback;
+				if (url && isRestorableBrowserUrl(url)) { return input.navigate(url); }
+				return undefined;
+			}).catch(onUnexpectedError);
+		}));
 		return input;
 	}
 
-	private async resetWebsite(entry: NotesEntry): Promise<void> {
-		const group = entry.website?.part.activeGroup;
+	private async resetWebsite(entry: NotesWebsite | undefined): Promise<void> {
+		if (!entry) { return; }
+		const group = entry.part.activeGroup;
 		const editor = group?.activeEditor;
 		if (!group || !(editor instanceof BrowserEditorInput)) { return; }
-		this.storage.remove(this.websiteKey(entry), StorageScope.WORKSPACE);
+		await this.websiteFile(entry.key, 'reset');
 		await group.replaceEditors([{ editor, replacement: this.createWebsite(entry), options: { pinned: true, preserveFocus: true } }]);
 	}
 
@@ -301,9 +502,19 @@ class ProblemNotesContribution extends Disposable {
 
 	private refresh(force = false): void {
 		// The website can become the active editor while the source still owns the Notes window.
-		if (this.entry(this.current)?.website?.part.groups.includes(this.editorGroups.activeGroup)) { return; }
-		const input = this.editors.activeEditor;
-		const pane = this.editors.activeEditorPane;
+		const mode = this.layoutService.mainContainer.dataset.shortestpathMode;
+		if (mode && mode !== 'solve') {
+			this.clearSurface();
+			this.current = undefined;
+			this.changed.fire();
+			return;
+		}
+		const embedded = this.entry(this.current)?.website?.part.groups.includes(this.editorGroups.activeGroup);
+		if (embedded && !force) { return; }
+		// The draft editor group can still own focus while the solve surface returns.
+		const group = this.editorGroups.mainPart.activeGroup;
+		const input = embedded ? this.current : group.activeEditor ?? undefined;
+		const pane = embedded ? this.editors.visibleEditorPanes.find(pane => pane.input === input) : group.activeEditorPane;
 		const container = pane instanceof EditorPane ? pane.getContainer() : undefined;
 		// Active-webview updates must not replace live buttons between press and release.
 		if (!force && input === this.current && container === this.host && this.root?.isConnected) { return; }
@@ -320,9 +531,9 @@ class ProblemNotesContribution extends Disposable {
 		if (!sourceEditor || !codeNode) { this.changed.fire(); return; }
 		container.classList.add('shortestpath-notes-host');
 		this.surface.add({ dispose: () => container.classList.remove('shortestpath-notes-host') });
-		const root = this.root = append(container, $('.shortestpath-notes-surface'));
-		this.surface.add({ dispose: () => root.remove() });
-		const button = append(root, $('button.shortestpath-notes-entry')) as HTMLButtonElement;
+		const launcher = this.root = append(container, $('.shortestpath-notes-surface'));
+		this.surface.add({ dispose: () => launcher.remove() });
+		const button = append(launcher, $('button.shortestpath-notes-entry')) as HTMLButtonElement;
 		button.type = 'button';
 		// allow-any-unicode-next-line
 		const label = getNLSLanguage()?.startsWith('zh') ? '速记' : localize('problemNotes.open', "Notes");
@@ -333,11 +544,10 @@ class ProblemNotesContribution extends Disposable {
 		const layout = () => {
 			const hostBounds = container.getBoundingClientRect();
 			const codeBounds = codeNode.getBoundingClientRect();
-			const maximized = this.entry(input)?.maximized;
-			root.style.left = `${maximized ? 0 : codeBounds.left - hostBounds.left}px`;
-			root.style.top = `${maximized ? 0 : codeBounds.top - hostBounds.top}px`;
-			root.style.width = `${maximized ? container.clientWidth : codeBounds.width}px`;
-			root.style.height = `${maximized ? container.clientHeight : codeBounds.height}px`;
+			launcher.style.left = `${codeBounds.left - hostBounds.left}px`;
+			launcher.style.top = `${codeBounds.top - hostBounds.top}px`;
+			launcher.style.width = `${codeBounds.width}px`;
+			launcher.style.height = `${codeBounds.height}px`;
 			const info = sourceEditor.getLayoutInfo();
 			const saved = this.buttonPositions.get(input);
 			const left = saved?.left ?? (info.minimap.minimapWidth >= 30
@@ -371,8 +581,8 @@ class ProblemNotesContribution extends Disposable {
 				if (!moved && Math.hypot(dx, dy) < 4) { return; }
 				moved = true;
 				this.buttonPositions.set(input, {
-					left: Math.max(0, Math.min(left + dx, root.clientWidth - 30)),
-					top: Math.max(0, Math.min(top + dy, root.clientHeight - 30)),
+					left: Math.max(0, Math.min(left + dx, launcher.clientWidth - 30)),
+					top: Math.max(0, Math.min(top + dy, launcher.clientHeight - 30)),
 				});
 				layout();
 			}));
@@ -387,14 +597,17 @@ class ProblemNotesContribution extends Disposable {
 			event.preventDefault();
 			event.stopPropagation();
 			if (Date.now() < ignoreClickUntil) { return; }
-			const entry = this.entry(input);
-			if (entry) { this.close(input); }
-			else { void this.commands.executeCommand('judger.openProblemNotes', input.resource!.fsPath); }
+			if (this.opened && this.entry(input)) { this.close(); }
+			else { this.open(input.resource!); }
 		}));
 		const entry = this.entry(input);
-		if (entry) {
+		if (this.opened && !entry) { this.open(input.resource); }
+		if (this.opened && entry) {
 			this.bindSource(entry, input);
+			const root = append(this.layoutService.mainContainer, $('.shortestpath-notes-surface'));
+			root.style.inset = '0';
 			const frame = append(root, $('.shortestpath-notes-frame'));
+			this.surface.add({ dispose: () => { frame.remove(); root.remove(); } });
 			const toolbar = append(frame, $('.shortestpath-notes-toolbar'));
 			append(toolbar, $('.shortestpath-notes-drag')).textContent = label;
 			const addButton = (icon: ThemeIcon, title: string, run: () => void) => {
@@ -403,11 +616,11 @@ class ProblemNotesContribution extends Disposable {
 				return control;
 			};
 			const notesContainer = append(frame, $('.shortestpath-notes-webview'));
-			const browserContainer = append(frame, entry.website?.container ?? $('.shortestpath-notes-browser'));
+			const browserContainer = append(frame, $('.shortestpath-notes-browser'));
 			const updateContentLayout = () => {
 				// Clipping the overlay at the frame would put it behind the frame's own stacking context.
 				if (this.anchor) { entry.input.webview.setAnchorElement(this.anchor); }
-				if (entry.tab === 'website' && entry.website) {
+				if (this.tab === 'website' && entry.website) {
 					const bounds = browserContainer.getBoundingClientRect();
 					entry.website.part.layout(bounds.width, bounds.height, bounds.top, bounds.left);
 					entry.website.part.setVisible(bounds.width > 0 && bounds.height > 0);
@@ -415,10 +628,16 @@ class ProblemNotesContribution extends Disposable {
 			};
 			const layoutPanel = () => {
 				layout();
-				frame.classList.toggle('maximized', entry.maximized);
-				frame.style.width = entry.maximized ? '100%' : `${entry.width}px`;
-				frame.style.height = entry.maximized ? '100%' : `${entry.height}px`;
-				const position = !entry.maximized ? entry.position : undefined;
+				root.style.top = `${this.layoutService.getContainer(mainWindow, Parts.TITLEBAR_PART)?.offsetHeight ?? 0}px`;
+				frame.classList.toggle('maximized', this.maximized);
+				frame.style.width = this.maximized ? '100%' : `${this.width}px`;
+				frame.style.height = this.maximized ? '100%' : `${this.height}px`;
+				if (!this.maximized && !this.position) {
+					const bounds = codeNode.getBoundingClientRect();
+					const origin = root.getBoundingClientRect();
+					this.position = { left: bounds.right - origin.left - frame.offsetWidth - 12, top: bounds.bottom - origin.top - frame.offsetHeight - 48 };
+				}
+				const position = !this.maximized ? this.position : undefined;
 				frame.style.left = position ? `${Math.max(resizeHandleInset, Math.min(position.left, root.clientWidth - frame.offsetWidth - resizeHandleInset))}px` : '';
 				frame.style.top = position ? `${Math.max(resizeHandleInset, Math.min(position.top, root.clientHeight - frame.offsetHeight - resizeHandleInset))}px` : '';
 				frame.classList.toggle('positioned', !!position);
@@ -426,17 +645,17 @@ class ProblemNotesContribution extends Disposable {
 			};
 			const contentButtons = new Map<NotesTab, HTMLButtonElement>();
 			const updateContent = () => {
-				for (const [tab, control] of contentButtons) { control.setAttribute('aria-pressed', String(entry.tab === tab)); }
-				const showWebsite = entry.tab === 'website';
+				for (const [tab, control] of contentButtons) { control.setAttribute('aria-pressed', String(this.tab === tab)); }
+				const showWebsite = this.tab === 'website';
 				notesContainer.hidden = showWebsite;
 				browserContainer.hidden = !showWebsite;
 				resetButton.hidden = !showWebsite;
 				if (showWebsite) {
 					this.claimed?.webview.release(this);
 					this.claimed = this.anchor = undefined;
-					this.ensureWebsite(entry, browserContainer);
+					entry.website = this.ensureWebsite(entry.input, entry.fileId ? 'draft:' + entry.fileId : this.key(entry.resource), browserContainer);
 				} else {
-					entry.website?.part.setVisible(false);
+					if (entry.website?.container.parentElement === browserContainer) { entry.website.part.setVisible(false); }
 					entry.input.claim(this, mainWindow, undefined);
 					this.claimed = entry.input;
 					this.anchor = notesContainer;
@@ -450,8 +669,9 @@ class ProblemNotesContribution extends Disposable {
 				control.textContent = title;
 				contentButtons.set(tab, control);
 				this.surface.add(addDisposableListener(control, EventType.CLICK, () => {
-					if (entry.tab === tab) { return; }
-					entry.tab = tab;
+					if (this.tab === tab) { return; }
+					this.tab = tab;
+					this.rememberTab(tab);
 					updateContent();
 				}));
 			};
@@ -463,31 +683,32 @@ class ProblemNotesContribution extends Disposable {
 			// allow-any-unicode-next-line
 			addButton(Codicon.settingsGear, chinese ? '设置速记默认网页' : localize('problemNotes.defaultWebsiteButton', "Set Default Notes Website"), () => { void this.setDefaultWebsite().catch(onUnexpectedError); });
 			// allow-any-unicode-next-line
-			const resetButton = addButton(Codicon.discard, chinese ? '重置速记网页' : localize('problemNotes.resetWebsite', "Reset Notes Website"), () => { void this.resetWebsite(entry).catch(onUnexpectedError); });
+			const resetButton = addButton(Codicon.discard, chinese ? '重置速记网页' : localize('problemNotes.resetWebsite', "Reset Notes Website"), () => { void this.resetWebsite(entry.website).catch(onUnexpectedError); });
 			// allow-any-unicode-next-line
 			addButton(Codicon.screenFull, chinese ? '切换速记最大化' : localize('problemNotes.maximize', "Toggle Notes Maximization"), () => {
-				entry.maximized = !entry.maximized;
+				this.maximized = !this.maximized;
 				layoutPanel();
 			});
 			// allow-any-unicode-next-line
-			addButton(Codicon.close, chinese ? '关闭速记' : localize('problemNotes.close', "Close Notes"), () => this.close(input));
+			addButton(Codicon.close, chinese ? '关闭速记' : localize('problemNotes.close', "Close Notes"), () => this.close());
 			entry.layout = layoutPanel;
 			this.surface.add({
 				dispose: () => {
 					if (entry.layout === layoutPanel) { entry.layout = undefined; }
-					if (!entry.input.isDisposed()) { entry.website?.part.setVisible(false); }
+					if (!entry.input.isDisposed() && entry.website?.container.parentElement === browserContainer) { entry.website.part.setVisible(false); }
 				}
 			});
 			updateContent();
+			this.surface.add(this.layoutService.onDidLayoutMainContainer(layoutPanel));
 			const observer = new mainWindow.ResizeObserver(updateContentLayout);
 			observer.observe(frame);
 			this.surface.add({ dispose: () => observer.disconnect() });
 			this.surface.add(addDisposableListener(toolbar, 'pointerdown', (event: PointerEvent) => {
-				if (event.button !== 0 || entry.maximized || event.target instanceof mainWindow.HTMLButtonElement) { return; }
+				if (event.button !== 0 || this.maximized || event.target instanceof mainWindow.HTMLButtonElement) { return; }
 				const left = frame.offsetLeft;
 				const top = frame.offsetTop;
 				this.trackFrameDrag(toolbar, event, (dx, dy) => {
-					entry.position = {
+					this.position = {
 						left: Math.max(0, Math.min(left + dx, root.clientWidth - frame.offsetWidth)),
 						top: Math.max(0, Math.min(top + dy, root.clientHeight - frame.offsetHeight)),
 					};
@@ -500,23 +721,23 @@ class ProblemNotesContribution extends Disposable {
 			] as const) {
 				const handle = append(frame, $(`.shortestpath-notes-resize.${direction}`));
 				this.surface.add(addDisposableListener(handle, 'pointerdown', (event: PointerEvent) => {
-					if (event.button !== 0 || entry.maximized) { return; }
+					if (event.button !== 0 || this.maximized) { return; }
 					const start = { left: frame.offsetLeft, top: frame.offsetTop, width: frame.offsetWidth, height: frame.offsetHeight };
 					this.trackFrameDrag(handle, event, (dx, dy) => {
 						const position = { left: start.left, top: start.top };
 						if (horizontal) {
 							const availableWidth = horizontal < 0 ? start.left + start.width : root.clientWidth - start.left;
 							const maxWidth = Math.max(0, Math.min(root.clientWidth - 24, availableWidth - resizeHandleInset));
-							entry.width = Math.min(Math.max(Math.min(240, start.width), start.width + horizontal * dx), maxWidth);
-							if (horizontal < 0) { position.left += start.width - entry.width; }
+							this.width = Math.min(Math.max(Math.min(240, start.width), start.width + horizontal * dx), maxWidth);
+							if (horizontal < 0) { position.left += start.width - this.width; }
 						}
 						if (vertical) {
 							const availableHeight = vertical < 0 ? start.top + start.height : root.clientHeight - start.top;
 							const maxHeight = Math.max(0, Math.min(root.clientHeight - 60, availableHeight - resizeHandleInset));
-							entry.height = Math.min(Math.max(Math.min(180, start.height), start.height + vertical * dy), maxHeight);
-							if (vertical < 0) { position.top += start.height - entry.height; }
+							this.height = Math.min(Math.max(Math.min(180, start.height), start.height + vertical * dy), maxHeight);
+							if (vertical < 0) { position.top += start.height - this.height; }
 						}
-						entry.position = position;
+						this.position = position;
 						layoutPanel();
 					});
 				}));

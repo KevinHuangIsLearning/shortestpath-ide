@@ -147,7 +147,6 @@ export class PaneCompositeBar extends Disposable {
 	private static readonly extensionsViewContainerId = 'workbench.view.extensions';
 	private static readonly cphViewContainerId = 'workbench.view.extension.cph-judge-view-container';
 	private static readonly drawingContextKey = 'shortestpath.drawMode';
-	private static readonly drawingViewContainerId = 'workbench.view.extension.shortestpath-draw';
 	private static readonly integratedLocalTestsContextKey = 'shortestpath.oj.integratedLocalTests';
 
 	private static readonly shortestPathDefaultActivityContainers = new Set([
@@ -598,8 +597,8 @@ export class PaneCompositeBar extends Disposable {
 
 	private isHiddenByDrawingMode(id: string): boolean {
 		if (!this.isShortestPathActivityBar) { return false; }
-		return this.contextKeyService.getContextKeyValue(PaneCompositeBar.drawingContextKey) === true
-			? id !== PaneCompositeBar.drawingViewContainerId : id === PaneCompositeBar.drawingViewContainerId;
+		const drawing = id === 'workbench.view.extension.shortestpath-draw';
+		return (this.contextKeyService.getContextKeyValue(PaneCompositeBar.drawingContextKey) === true) !== drawing;
 	}
 
 	private shouldBeHidden(viewContainerOrId: string | ViewContainer, cachedViewContainer?: ICachedViewContainer): boolean {

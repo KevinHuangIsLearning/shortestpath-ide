@@ -16,6 +16,9 @@
         "Other"
     ],
     "activationEvents": [
+        "onCommand:judger.deleteProblemNotes",
+        "onCommand:judger.problemNotePresence",
+        "onCommand:judger.noteWebsite",
         "*"
     ],
     "sponsor": {
