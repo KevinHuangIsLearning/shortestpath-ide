@@ -12,6 +12,7 @@ import { IContextKeyService } from '../../contextkey/common/contextkey.js';
 import { InstantiationType, registerSingleton } from '../../instantiation/common/extensions.js';
 import { bindContextKey, observableConfigValue } from '../../observable/common/platformObservableUtils.js';
 import { COPILOT_SANDBOX_ALLOW_BYPASS_KEY, COPILOT_SANDBOX_ENABLED_KEY, IManagedSettingsService } from '../../policy/common/copilotManagedSettings.js';
+import { IProductService } from '../../product/common/productService.js';
 import { AGENT_HOST_ENABLED_CONTEXT_KEY, IAgentHostEnablementService } from '../common/agentHostEnablementService.js';
 
 export class AgentHostEnablementService extends Disposable implements IAgentHostEnablementService {
@@ -47,8 +48,10 @@ class BrowserAgentHostEnablementService extends AgentHostEnablementService {
 		@IConfigurationService configurationService: IConfigurationService,
 		@IContextKeyService contextKeyService: IContextKeyService,
 		@IManagedSettingsService managedSettingsService: IManagedSettingsService,
+		@IProductService productService: IProductService,
 	) {
-		super(!isWeb, configurationService, contextKeyService, managedSettingsService);
+		// ShortestPath omits the SDK and does not start the main-process AgentHostProcessManager.
+		super(!isWeb && !productService.shortestPathVersion, configurationService, contextKeyService, managedSettingsService);
 	}
 }
 

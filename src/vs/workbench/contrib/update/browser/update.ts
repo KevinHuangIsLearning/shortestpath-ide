@@ -16,7 +16,7 @@ import { IUpdateService, State as UpdateState, StateType } from '../../../../pla
 import { INotificationService, NotificationPriority, Severity } from '../../../../platform/notification/common/notification.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IBrowserWorkbenchEnvironmentService } from '../../../services/environment/browser/environmentService.js';
-import { ReleaseNotesManager } from './releaseNotesEditor.js';
+import type { ReleaseNotesManager } from './releaseNotesEditor.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { RawContextKey, IContextKey, IContextKeyService, ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -40,9 +40,10 @@ export const MAJOR_MINOR_UPDATE_AVAILABLE = new RawContextKey<boolean>('majorMin
 
 let releaseNotesManager: ReleaseNotesManager | undefined = undefined;
 
-export function showReleaseNotesInEditor(instantiationService: IInstantiationService, version: string, useCurrentFile: boolean, source: ReleaseNotesSource = 'other') {
+export async function showReleaseNotesInEditor(instantiationService: IInstantiationService, version: string, useCurrentFile: boolean, source: ReleaseNotesSource = 'other') {
 	if (!releaseNotesManager) {
-		releaseNotesManager = instantiationService.createInstance(ReleaseNotesManager);
+		const { ReleaseNotesManager } = await import('./releaseNotesEditor.js');
+		releaseNotesManager ??= instantiationService.createInstance(ReleaseNotesManager);
 	}
 
 	return releaseNotesManager.show(version, useCurrentFile, source);

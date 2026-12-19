@@ -152,7 +152,7 @@ const enum WebviewIndex {
 
 export class McpServerEditor extends EditorPane {
 
-	static readonly ID: string = 'workbench.editor.mcpServer';
+	static readonly ID: string = McpServerEditorInput.EditorID;
 
 	private readonly _scopedContextKeyService = this._register(new MutableDisposable<IScopedContextKeyService>());
 	private template: IExtensionEditorTemplate | undefined;

@@ -28,6 +28,7 @@ import { ILifecycleMainService } from '../../lifecycle/electron-main/lifecycleMa
 import { ILogService } from '../../log/common/log.js';
 import { IProductService } from '../../product/common/productService.js';
 import { IIPCObjectUrl, IProtocolMainService } from '../../protocol/electron-main/protocol.js';
+import { ICSSDevelopmentService } from '../../cssDev/node/cssDevService.js';
 import { resolveMarketplaceHeaders } from '../../externalServices/common/marketplace.js';
 import { IApplicationStorageMainService, IStorageMainService } from '../../storage/electron-main/storageMainService.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
@@ -456,7 +457,7 @@ export abstract class BaseWindow extends Disposable implements IBaseWindow {
 	}
 
 	focus(options?: { mode: FocusMode }): void {
-		if (isHiddenWindowMode(this.environmentMainService)) {
+		if (isHiddenWindowMode(this.environmentMainService) || (isMacintosh && this.win?.isFocusable() === false)) {
 			return; // focusing would show the window and activate the application
 		}
 
@@ -818,7 +819,7 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 
 	private customZoomLevel: number | undefined = undefined;
 
-	private readonly configObjectUrl: IIPCObjectUrl<INativeWindowConfiguration>;
+	private readonly configObjectUrl: IIPCObjectUrl<INativeWindowConfiguration | Promise<INativeWindowConfiguration>>;
 	private pendingLoadConfig: INativeWindowConfiguration | undefined;
 	private wasLoaded = false;
 
@@ -855,6 +856,7 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 		@ILifecycleMainService private readonly lifecycleMainService: ILifecycleMainService,
 		@IProductService private readonly productService: IProductService,
 		@IProtocolMainService protocolMainService: IProtocolMainService,
+		@ICSSDevelopmentService private readonly cssDevelopmentService: ICSSDevelopmentService,
 		@IWindowsMainService private readonly windowsMainService: IWindowsMainService,
 		@IFolderLocationsMainService private readonly folderLocationsMainService: IFolderLocationsMainService,
 		@IStateService stateService: IStateService,
@@ -864,7 +866,7 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 
 		//#region create browser window
 		{
-			this.configObjectUrl = this._register(protocolMainService.createIPCObjectUrl<INativeWindowConfiguration>());
+			this.configObjectUrl = this._register(protocolMainService.createIPCObjectUrl<INativeWindowConfiguration | Promise<INativeWindowConfiguration>>());
 
 			// Load window state
 			const [state, hasMultipleDisplays] = this.restoreWindowState(config.state);
@@ -891,7 +893,13 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 				options.backgroundColor = '#00000000';
 				options.visualEffectState = 'active';
 			}
-			if (config.minimized) {
+			// The isolated performance harness controls its own renderer over CDP.
+			// Never activate the user's desktop when showing its secondary display.
+			const backgroundBenchmark = isMacintosh && process.env['SPIDE_BACKGROUND_BENCHMARK'] === '1';
+			if (backgroundBenchmark) {
+				options.focusable = false;
+			}
+			if (config.minimized || backgroundBenchmark) {
 				options.show = false; // a window that is created visible takes focus
 			}
 			const iconPath = config.isSessionsWindow && isWindows ? join(this.environmentMainService.appRoot, 'resources/win32/sessions.ico') : undefined;
@@ -915,6 +923,9 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 
 			// Apply some state after window creation
 			this.applyState(this.windowState, hasMultipleDisplays, config.minimized);
+			if (backgroundBenchmark && !config.minimized && !isHiddenWindowMode(this.environmentMainService)) {
+				this._win.showInactive();
+			}
 
 			this._lastFocusTime = Date.now(); // since we show directly, we need to set the last focus time too
 		}
@@ -1432,7 +1443,7 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 
 		// Make window visible if it did not open in N seconds because this indicates an error
 		// Only do this when running out of sources and not when running tests
-		if (!this.environmentMainService.isBuilt && !this.environmentMainService.extensionTestsLocationURI) {
+		if (!this.environmentMainService.isBuilt && !this.environmentMainService.extensionTestsLocationURI && !isHiddenWindowMode(this.environmentMainService)) {
 			this._register(new RunOnceScheduler(() => {
 				if (this._win && !this._win.isVisible() && !this._win.isMinimized()) {
 					this._win.show();
@@ -1499,8 +1510,19 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 		mark('code/willOpenNewWindow');
 		configuration.perfMarks = getMarks();
 
-		// Update in config object URL for usage in renderer
-		this.configObjectUrl.update(configuration);
+		// In development, overlap CSS discovery with loading the renderer. The
+		// IPC handler awaits the configuration before the preload can use it.
+		if (this.cssDevelopmentService.isEnabled) {
+			const ready = this.cssDevelopmentService.getCssModules().then(cssModules => {
+				configuration.cssModules = cssModules;
+				return configuration;
+			});
+			// The window may close before the preload asks for its configuration.
+			void ready.catch(error => this.logService.error(error));
+			this.configObjectUrl.update(ready);
+		} else {
+			this.configObjectUrl.update(configuration);
+		}
 	}
 
 	async reload(cli?: NativeParsedArgs): Promise<void> {

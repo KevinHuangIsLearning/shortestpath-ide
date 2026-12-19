@@ -69,6 +69,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - run: rustup target add wasm32-unknown-unknown
       - name: Build bundled OI extensions
         shell: pwsh
         run: npm run compile-oi-extensions
@@ -95,11 +96,19 @@ jobs:
             throw "The bundled clangd archive was not downloaded correctly."
           }
 
+      - name: Precompile Windows Judger runner
+        shell: cmd
+        run: |
+          call "%vs2022_install%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          node extensions/shortestpath.judger/scripts/build-native-runner.mts
+
       - name: Package ShortestPath IDE
         shell: pwsh
         run: npm run gulp vscode-win32-x64-min
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify packaged Judger runner
+        run: node extensions/shortestpath.judger/scripts/build-native-runner.mts --verify ../VSCode-win32-x64/resources/app/extensions/shortestpath.judger/dist
 
       - name: Prepare Inno updater
         shell: pwsh

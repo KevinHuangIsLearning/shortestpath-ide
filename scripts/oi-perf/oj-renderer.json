@@ -1,0 +1,22 @@
+{
+	"launch": "direct",
+	"packaged": false,
+	"revision": "ecdf05654246504c3c25deb9d6c1171ae19fedee",
+	"changes": "Judger WASM and focus fix, OJ renderer split, snapshot cleanup and embedded samples",
+	"version": "1.150.0",
+	"cpu": "Apple M5",
+	"ramGiB": 24,
+	"compiler": "g++-16 (Homebrew GCC 16.2.0) 16.2.0",
+	"startupMs": 1976,
+	"idle": { "rssMiB": 2508, "processes": 10 },
+	"refocused": false,
+	"editMs": [23, 30, 34, 31, 31, 31, 31, 32, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 32, 33, 31, 31, 31, 31, 13, 31, 31, 32, 35],
+	"editP50": 31,
+	"editP95": 34,
+	"judgeMs": 649,
+	"afterJudge": { "rssMiB": 2465, "processes": 10 },
+	"ojEntryBytes": { "before": 2701378, "after": 272768 },
+	"markdownRendererBytes": 2426610,
+	"parseAndSanitize30SnapshotsMs": { "before": 6.696, "after": 3.293 },
+	"renderIntegratedStatementWith1MiBSampleMs": { "before": 0.230, "after": 0.052 }
+}

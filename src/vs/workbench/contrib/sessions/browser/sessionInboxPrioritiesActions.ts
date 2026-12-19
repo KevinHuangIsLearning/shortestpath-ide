@@ -18,7 +18,7 @@ import { SESSIONS_LIST_INBOX_ENABLED_SETTING, SESSIONS_LIST_INBOX_PRIORITIES_HIN
 import { EDIT_INBOX_PRIORITIES_COMMAND_ID, getInboxPrioritiesFile, HIDE_INBOX_PRIORITIES_HINT_COMMAND_ID, ISessionInboxDecisionsService } from '../common/sessionInboxDecisions.js';
 import { Menus } from './menus.js';
 import { SessionsGrouping } from './views/sessionsListCommon.js';
-import { ChatViewSessionsListTitleContext, SessionsViewGroupingContext } from './views/sessionsView.js';
+import { ChatViewSessionsListTitleContext, SessionsViewGroupingContext } from './views/sessionsViewContext.js';
 
 const prioritiesAvailable = ContextKeyExpr.and(
 	ChatContextKeys.enabled,

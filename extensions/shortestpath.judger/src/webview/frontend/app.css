@@ -888,6 +888,12 @@ textarea::placeholder {
 	margin-top: 2px;
 }
 
+.textarea-container > textarea {
+	field-sizing: content;
+	/* Match the previous integer scrollHeight per row, plus padding and borders. */
+	max-height: calc(10 * round(1lh, 1px) + 14px);
+}
+
 .textarea-container.expected-output-container.hidden {
 	display: none;
 }

@@ -1328,7 +1328,7 @@ export class SessionWorkspaceEditorWidget extends Disposable {
 /** The Workspace editor, which opens in a modal that fits its content: see {@link SessionWorkspaceEditorWidget}. */
 export class SessionWorkspaceEditor extends EditorPane {
 
-	static readonly ID = 'sessions.editor.workspace';
+	static readonly ID = SessionWorkspaceEditorInput.EditorID;
 
 	private readonly _onDidChangePreferredContentSize = this._register(new Emitter<void>());
 	readonly onDidChangePreferredContentSize = this._onDidChangePreferredContentSize.event;

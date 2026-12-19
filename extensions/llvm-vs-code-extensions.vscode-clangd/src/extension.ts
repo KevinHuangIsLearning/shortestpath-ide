@@ -3,10 +3,24 @@ import * as vscode from 'vscode';
 import {ClangdExtension} from '../api/vscode-clangd';
 
 import {ClangdExtensionImpl} from './api';
-import {ClangdContext} from './clangd-context';
+import type {ClangdContext} from './clangd-context';
 import {get, update} from './config';
 
 let apiInstance: ClangdExtensionImpl|undefined;
+
+async function prepareCompilerDefaults(outputChannel: vscode.OutputChannel) {
+  if (vscode.workspace.getConfiguration('clangd', null)
+          .inspect<string[]>('fallbackFlags')?.globalValue?.length)
+    return;
+  const setup = vscode.extensions.getExtension('shortestpath.shortestpath-setup');
+  if (setup && !setup.isActive) {
+    try {
+      await setup.activate();
+    } catch (error) {
+      outputChannel.appendLine(`Unable to initialize ShortestPath compiler defaults: ${error}`);
+    }
+  }
+}
 
 /**
  *  This method is called when the extension is activated. The extension is
@@ -54,6 +68,7 @@ export async function activate(context: vscode.ExtensionContext):
         }
         if (clangdContext)
           clangdContext.dispose();
+        const {ClangdContext} = await import('./clangd-context');
         clangdContext = await ClangdContext.create(context.globalStoragePath,
                                                    outputChannel);
         if (clangdContext)
@@ -74,20 +89,11 @@ export async function activate(context: vscode.ExtensionContext):
   let shouldCheck = false;
 
   if (vscode.workspace.getConfiguration('clangd').get<boolean>('enable')) {
-    // A new IDE profile gets its compiler flags from Setup. Wait for those
-    // flags before opening the first language server, so Setup does not have
-    // to stop it while it is still parsing the current file.
-    if (!vscode.workspace.getConfiguration('clangd', null)
-             .inspect<string[]>('fallbackFlags')?.globalValue?.length) {
-      const setup = vscode.extensions.getExtension('shortestpath.shortestpath-setup');
-      if (setup && !setup.isActive) {
-        try {
-          await setup.activate();
-        } catch (error) {
-          outputChannel.appendLine(`Unable to initialize ShortestPath compiler defaults: ${error}`);
-        }
-      }
-    }
+    // Request Setup before initializing the language client and installer.
+    // The first server must still see the final compiler flags.
+    const [, {ClangdContext}] = await Promise.all([
+      prepareCompilerDefaults(outputChannel), import('./clangd-context')
+    ]);
     clangdContext =
         await ClangdContext.create(context.globalStoragePath, outputChannel);
     if (clangdContext)

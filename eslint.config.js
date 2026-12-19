@@ -279,6 +279,12 @@ export default [
 			'scripts/test/download-github-release.test.mjs',
 			'scripts/test/publish-gitcode-release.test.mjs',
 			'scripts/check-workbench-services.mts',
+			'scripts/oi-perf/*.mts',
+			'scripts/oi-perf/*.cts',
+			'src/vs/base/node/languagePackMessages.ts',
+			'src/vs/workbench/contrib/issue/electron-browser/issueReporterInstances.ts',
+			'src/vs/workbench/contrib/sessions/browser/editorWindow/editorWindowSessionControls.ts',
+			'src/vs/workbench/contrib/sessions/providers/agentsView/browser/composerControlsLoader.ts',
 		],
 		rules: {
 			'header/header': [
@@ -318,6 +324,7 @@ export default [
 	{
 		files: [
 			'src/vs/workbench/contrib/shortestpath/**/shortestPathNewTabInput*.ts',
+			'src/vs/platform/cssDev/electron-browser/cssImportMap.ts',
 			'src/vs/workbench/contrib/terminalContrib/chatAgentTools/browser/tools/terminalCommandPreparation.ts',
 		],
 		rules: {

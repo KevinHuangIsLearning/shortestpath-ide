@@ -6,7 +6,8 @@
 // Service implementation that manages remote agent host connections from
 // entries supplied by registered connection factories.
 
-import { Emitter, Event } from '../../../base/common/event.js';
+import { CancellationToken } from '../../../base/common/cancellation.js';
+import { AsyncEmitter, Emitter, Event, IWaitUntil } from '../../../base/common/event.js';
 import { localize } from '../../../nls.js';
 import { CancellationError, isCancellationError } from '../../../base/common/errors.js';
 import { toErrorMessage } from '../../../base/common/errorMessage.js';
@@ -138,6 +139,8 @@ export class RemoteAgentHostService extends Disposable implements IRemoteAgentHo
 	readonly onDidChangeDisplayName = this._onDidChangeDisplayName.event;
 	private readonly _onDidChangePendingConnections = this._register(new Emitter<void>());
 	readonly onDidChangePendingConnections = this._onDidChangePendingConnections.event;
+	private readonly _onWillConnect = this._register(new AsyncEmitter<IWaitUntil>());
+	readonly onWillConnect = this._onWillConnect.event;
 
 	private readonly _entries = new Map<string, IConnectionEntry>();
 	private readonly _connectionFactories = new Map<RemoteAgentHostEntryType, IRemoteAgentHostConnectionFactory>();
@@ -754,6 +757,10 @@ export class RemoteAgentHostService extends Disposable implements IRemoteAgentHo
 		this._onDidChangePendingConnections.fire();
 		void (async () => {
 			try {
+				if (this._onWillConnect.hasListeners()) {
+					await this._onWillConnect.fireAsync({}, CancellationToken.None);
+				}
+				// _createAndConnect rechecks this attempt after asynchronous preparation.
 				await this._createAndConnect(entryToCreate, address, options, attempt);
 			} catch (err) {
 				this._logService.error(`[RemoteAgentHost] Unexpected error connecting to ${address}`, err);

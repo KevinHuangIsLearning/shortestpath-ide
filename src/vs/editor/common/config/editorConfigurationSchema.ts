@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { IJSONSchemaSnippet } from '../../../base/common/jsonSchema.js';
+import { isNative } from '../../../base/common/platform.js';
 import { diffEditorDefaultOptions } from './diffEditor.js';
 import { editorOptionsRegistry } from './editorOptions.js';
 import { EDITOR_MODEL_DEFAULTS } from '../core/misc/textModelDefaults.js';
@@ -99,7 +100,7 @@ const editorConfiguration: IConfigurationNode = {
 		},
 		'editor.textMateWebAssembly': {
 			type: 'boolean',
-			default: false,
+			default: isNative,
 			scope: ConfigurationScope.WINDOW,
 			description: nls.localize('editor.textMateWebAssembly', "Controls whether TextMate grammars are tokenized by the WebAssembly build of the Rust port of vscode-textmate instead of its JavaScript implementation. Requires a window reload."),
 			tags: ['experimental'],

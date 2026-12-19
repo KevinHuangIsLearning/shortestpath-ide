@@ -233,6 +233,7 @@ import '../workbench/contrib/speech/browser/speech.contribution.js';
 
 // Chat
 import '../workbench/contrib/chat/browser/chat.shared.contribution.js';
+import '../workbench/contrib/chat/browser/chat.sessionsUi.contribution.js';
 import '../workbench/contrib/chat/browser/chat.ui.contribution.js';
 //import '../workbench/contrib/inlineChat/browser/inlineChat.contribution.js';
 import '../workbench/contrib/mcp/browser/mcp.contribution.js';

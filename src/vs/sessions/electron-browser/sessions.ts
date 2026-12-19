@@ -5,6 +5,8 @@
 
 /* eslint-disable no-restricted-globals */
 
+import { setupCSSImportMaps } from '../../platform/cssDev/electron-browser/cssImportMap.js';
+
 (async function () {
 
 	// Add a perf entry right from the top
@@ -116,7 +118,7 @@
 		globalThis._VSCODE_PRODUCT_JSON = { ...configuration.product };
 
 		// Dev only: CSS import map tricks
-		setupCSSImportMaps<T>(configuration, baseUrl);
+		setupCSSImportMaps(configuration.cssModules, baseUrl);
 
 		// ESM Import - load the sessions workbench main module
 		try {
@@ -269,51 +271,6 @@
 		}
 
 		return uri.replace(/#/g, '%23');
-	}
-
-	function setupCSSImportMaps<T extends ISandboxConfiguration>(configuration: T, baseUrl: URL) {
-
-		// DEV ---------------------------------------------------------------------------------------
-		// DEV: This is for development and enables loading CSS via import-statements via import-maps.
-		// DEV: For each CSS modules that we have we defined an entry in the import map that maps to
-		// DEV: a blob URL that loads the CSS via a dynamic @import-rule.
-		// DEV ---------------------------------------------------------------------------------------
-
-		if (globalThis._VSCODE_DISABLE_CSS_IMPORT_MAP) {
-			return; // disabled in certain development setups
-		}
-
-		if (Array.isArray(configuration.cssModules) && configuration.cssModules.length > 0) {
-			performance.mark('code/willAddCssLoader');
-
-			globalThis._VSCODE_CSS_LOAD = function (url) {
-				const link = document.createElement('link');
-				link.setAttribute('rel', 'stylesheet');
-				link.setAttribute('type', 'text/css');
-				link.setAttribute('href', url);
-
-				window.document.head.appendChild(link);
-			};
-
-			const importMap: { imports: Record<string, string> } = { imports: {} };
-			for (const cssModule of configuration.cssModules) {
-				const cssUrl = new URL(cssModule, baseUrl).href;
-				const jsSrc = `globalThis._VSCODE_CSS_LOAD('${cssUrl}');\n`;
-				const blob = new Blob([jsSrc], { type: 'application/javascript' });
-				importMap.imports[cssUrl] = URL.createObjectURL(blob);
-			}
-
-			const ttp = window.trustedTypes?.createPolicy('vscode-bootstrapImportMap', { createScript(value) { return value; }, });
-			const importMapSrc = JSON.stringify(importMap, undefined, 2);
-			const importMapScript = document.createElement('script');
-			importMapScript.type = 'importmap';
-			importMapScript.setAttribute('nonce', '0c6a828f1297');
-			// @ts-expect-error
-			importMapScript.textContent = ttp?.createScript(importMapSrc) ?? importMapSrc;
-			window.document.head.appendChild(importMapScript);
-
-			performance.mark('code/didAddCssLoader');
-		}
 	}
 
 	//#endregion

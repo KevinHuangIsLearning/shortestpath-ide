@@ -402,7 +402,7 @@ export const compileFile = async (
     );
     flags.push(...(options.additionalArgs ?? []));
     const isCFamily = ['c', 'cpp', 'cc', 'cxx'].includes(language.name);
-    const content = isCFamily ? expandLocalHeaders(srcPath) : fs.readFileSync(srcPath, 'utf8');
+    const content = isCFamily ? expandLocalHeaders(srcPath) : '';
     const usesProblemExecution = !options.outputPath || options.useProblemExecutionSettings;
     const freopenDetected = isCFamily && /\bfreopen\s*\(/.test(content);
     if (usesProblemExecution) {
@@ -424,8 +424,12 @@ export const compileFile = async (
     // In auto mode prefer recompilation over ever running a stale binary.
     const cacheSafe = isCFamily && !/^\s*#\s*(include|include_next|import)\b/m.test(content)
         && !flags.some(flag => /^-(I|isystem|iquote|include|imacros|F)/.test(flag));
-    const fingerprint = crypto.createHash('sha256').update(content).update(JSON.stringify([language.compiler, flags])).digest('hex');
-    if (hasBinary && (mode === 'reuse' || mode === 'auto' && cacheSafe && compiledFingerprints.get(binary) === fingerprint)) {
+    // Stress runs, checkers and self-tests use temporary output paths that
+    // disappear with their run. Only retain fingerprints we can reuse.
+    const fingerprint = cacheSafe && !options.outputPath
+        ? crypto.createHash('sha256').update(content).update(JSON.stringify([language.compiler, flags])).digest('hex')
+        : undefined;
+    if (hasBinary && (mode === 'reuse' || mode === 'auto' && fingerprint !== undefined && compiledFingerprints.get(binary) === fingerprint)) {
         if (!silent) { getJudgeViewProvider().extensionToJudgeViewMessage({ command: 'compiling-stop' }); }
         return true;
     }
@@ -554,7 +558,7 @@ export const compileFile = async (
         const success = await result && !options.isCancelled?.();
         if (success) {
             if (stagedDirectory) { await fs.promises.rename(compileArtifact, artifact); }
-            compiledFingerprints.set(binary, fingerprint);
+            if (fingerprint !== undefined) { compiledFingerprints.set(binary, fingerprint); }
         } else {
             await fs.promises.rm(artifact, { force: true });
             await fs.promises.rm(`${artifact}.dSYM`, { recursive: true, force: true });

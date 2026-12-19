@@ -63,7 +63,7 @@ import { AbstractChatView, ChatViewKind, IChatViewBackgroundReplica, IChatViewOp
 import { IsPhoneLayoutContext, SessionUsesExperimentalComposerLayoutContext } from '../../common/contextkeys.js';
 import { ChatInteractivity, getChatHarness, getSessionStatusMessage, IChat, isActiveSessionStatus, ISession, SessionStatus } from '../../../../services/sessions/common/session.js';
 import { SessionStatusIcon } from '../sessionStatusIcon.js';
-import { IChatViewFactory } from '../chatViewFactory.js';
+import { BaseChatViewFactory } from '../chatViewFactory.js';
 import { NewChatWidget } from './newChatWidget.js';
 import { NewChatInSessionWidget } from './newChatInSessionWidget.js';
 import { SessionInputBanners } from '../sessionInputBanners/sessionInputBanners.js';
@@ -1746,29 +1746,6 @@ export function findInitialTranscriptContextEntry(requests: readonly { readonly 
 		: findTranscriptContextEntry(requests);
 }
 
-/** Shared chat-view construction; each entry selects its presentation options. */
-export abstract class ChatViewFactory implements IChatViewFactory {
-
-	declare readonly _serviceBrand: undefined;
-	protected abstract readonly viewOptions: INewSessionViewOptions;
-
-	get inputEditorOptions(): IChatViewOptions['inputEditorOptions'] {
-		return this.viewOptions.inputEditorOptions;
-	}
-
-	get newSessionInput(): IChatViewOptions['newSessionInput'] {
-		return this.viewOptions.newSessionInput;
-	}
-
-	get newSessionPresentation(): INewSessionViewOptions['newSessionPresentation'] {
-		return this.viewOptions.newSessionPresentation;
-	}
-
-	createNewChatView(isNewChatInSession: boolean, options: IChatViewOptions, instantiationService: IInstantiationService): AbstractChatView {
-		return instantiationService.createInstance(NewChatView, isNewChatInSession, { ...this.viewOptions, ...options });
-	}
-
-	createChatView(instantiationService: IInstantiationService, options: IChatViewOptions = {}): AbstractChatView {
-		return instantiationService.createInstance(ChatView, { ...this.viewOptions, ...options });
-	}
+export abstract class ChatViewFactory extends BaseChatViewFactory {
+	protected override readonly views = { ChatView, NewChatView };
 }

@@ -12,7 +12,7 @@ import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { Disposable, DisposableStore, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { Emitter } from '../../../../base/common/event.js';
+import { getIssueReporters, getLiveIssueReporter, notifyIssueReporterChange, registerIssueReporter } from './issueReporterInstances.js';
 import { localize } from '../../../../nls.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
@@ -37,7 +37,6 @@ import { ChatMessageRole, ILanguageModelsService } from '../../chat/common/langu
 import { IChatUtilityModelService } from '../../chat/common/chatUtilityModelService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IUpdateService, StateType } from '../../../../platform/update/common/update.js';
-import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
@@ -48,9 +47,6 @@ import { IWorkbenchLayoutService } from '../../../services/layout/browser/layout
 import { StopWatch } from '../../../../base/common/stopwatch.js';
 import { IScreenshotToolService, ScreenshotToolEntryPoint, ScreenshotToolOutcome, ScreenshotToolResult } from '../../screenshotTool/browser/screenshotTool.js';
 
-/** True while a report is open, including a dedicated window or an inactive editor tab. */
-export const IssueReporterOpenContext = new RawContextKey<boolean>('issueReporterOpen', false);
-
 export interface IIssueReporterHost {
 	reveal(): Promise<void>;
 	close(): void;
@@ -58,18 +54,7 @@ export interface IIssueReporterHost {
 }
 
 export class IssueReporterController extends Disposable {
-	private static readonly liveInstances = new Set<IssueReporterController>();
-	private static readonly _onDidChangeInstances = new Emitter<void>();
-	static readonly onDidChangeInstances = this._onDidChangeInstances.event;
-
-	static getAnyLiveInstance(): IssueReporterController | undefined {
-		for (const inst of IssueReporterController.liveInstances) {
-			if (inst.wizard && inst.wizardInput && inst.wizard.getPanel().contains(inst.wizardInput.descriptionInput)) {
-				return inst;
-			}
-		}
-		return undefined;
-	}
+	static readonly getAnyLiveInstance = getLiveIssueReporter;
 
 	private wizard: IssueReporterOverlay | undefined;
 	private wizardInput: IssueReporterEditorInput | undefined;
@@ -108,11 +93,7 @@ export class IssueReporterController extends Disposable {
 		@IScreenshotToolService private readonly screenshotToolService: IScreenshotToolService,
 	) {
 		super();
-		IssueReporterController.liveInstances.add(this);
-		this._register(toDisposable(() => {
-			IssueReporterController.liveInstances.delete(this);
-			IssueReporterController._onDidChangeInstances.fire();
-		}));
+		this._register(registerIssueReporter(this));
 	}
 
 	getWizard(): IssueReporterOverlay | undefined {
@@ -140,7 +121,7 @@ export class IssueReporterController extends Disposable {
 			return;
 		}
 
-		for (const controller of IssueReporterController.liveInstances) {
+		for (const controller of getIssueReporters()) {
 			if (controller !== this && controller.wizardInput === input) {
 				controller.destroyWizard();
 			}
@@ -207,7 +188,7 @@ export class IssueReporterController extends Disposable {
 		}));
 
 		this.wizard.show();
-		IssueReporterController._onDidChangeInstances.fire();
+		notifyIssueReporterChange();
 
 		// Restore attachments mirrored onto the input before a move, and keep the
 		// input in sync as attachments change so they survive the wizard being
@@ -597,7 +578,7 @@ export class IssueReporterController extends Disposable {
 		this.wizard = undefined;
 		this.wizardInput = undefined;
 		clearNode(this.container);
-		IssueReporterController._onDidChangeInstances.fire();
+		notifyIssueReporterChange();
 	}
 
 	private startRecording(): Promise<void> {

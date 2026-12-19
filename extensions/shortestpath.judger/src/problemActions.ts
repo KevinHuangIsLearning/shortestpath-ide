@@ -41,7 +41,9 @@ export async function copyProblem(problem: Problem, target: string): Promise<Pro
     }
 }
 
-export async function problemActions(problem: Problem, recentProblems: Problem[] = []): Promise<Partial<Problem> | 'clear' | undefined> {
+export type RecentProblem = Pick<Problem, 'srcPath' | 'name'>;
+
+export async function problemActions(problem: Problem, recentProblems: RecentProblem[] = []): Promise<Partial<Problem> | 'clear' | undefined> {
     const fields = ['name', 'url', 'timeLimit', 'memoryLimit', 'compilerCommand', 'compilerArgs', 'interpreterCommand', 'interpreterArgs'] as const;
     const labels = [
         localize('judger.problem.name', 'Problem name'), localize('judger.problem.url', 'Problem URL'),

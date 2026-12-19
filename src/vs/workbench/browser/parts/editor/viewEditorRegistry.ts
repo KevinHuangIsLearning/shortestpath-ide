@@ -99,6 +99,9 @@ export interface IViewEditorDescriptor {
 	 */
 	readonly providesTitle?: boolean;
 
+	/** Loads optional view dependencies before the synchronous construction of a new view. */
+	prepareView?(instantiationService: IInstantiationService): Promise<void> | undefined;
+
 	/**
 	 * Creates the view for the input. The instantiation service opens
 	 * other editors in the main part of the window the view shows in.

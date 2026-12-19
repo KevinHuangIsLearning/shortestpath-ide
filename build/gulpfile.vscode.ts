@@ -8,14 +8,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { through, merge, mapStreamSync } from './lib/streams.ts';
 import vfs from 'vinyl-fs';
-import type File from 'vinyl';
+import { Readable } from 'stream';
+import File from 'vinyl';
 import electron from '@vscode/gulp-electron';
 import * as util from './lib/util.ts';
 import { getVersion } from './lib/getVersion.ts';
 import { readISODate, writeISODate } from './lib/date.ts';
 import * as task from './lib/gulp/task.ts';
 import { inlineMeta } from './lib/inlineMeta.ts';
-import { computeNLSMetadataHash } from './lib/nlsMetadata.ts';
+import { computeNLSMetadataHash, prepareBundledMessages } from './lib/nlsMetadata.ts';
 import packageJson from '../package.json' with { type: 'json' };
 import product from '../product.json' with { type: 'json' };
 import * as crypto from 'crypto';
@@ -37,7 +38,7 @@ import { promisify } from 'util';
 import globCallback from 'glob';
 import rceditCallback from 'rcedit';
 import { spawnTsgo } from './lib/tsgo.ts';
-import { runEsbuildTranspile, runEsbuildBundle, getBootstrapEntryPointsForTarget, desktopWorkbenchChunks } from './lib/esbuild.ts';
+import { runEsbuildTranspile, runEsbuildBundle, getBootstrapEntryPointsForTarget } from './lib/esbuild.ts';
 import { generateNodeCompileCache, shouldGenerateNodeCompileCache } from './lib/nodeCompileCache.ts';
 
 
@@ -143,18 +144,21 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 			throw new Error(`Missing native bindings: ${missingNativeBindings.join(', ')}. Run \`npm rebuild @vscode/policy-watcher @vscode/spdlog @vscode/sqlite3 native-keymap --foreground-scripts\` before packaging.`);
 		}
 
+		// The desktop entry re-exports the shared workbench. Cover both in the integrity check.
+		const htmlPath = path.join(out, 'vs/code/electron-browser/workbench/workbench.html');
+		const html = fs.readFileSync(htmlPath, 'utf8');
+		const preloads = Array.from(html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g),
+			([, href]) => path.relative(out, path.resolve(path.dirname(htmlPath), href)).replaceAll('\\', '/'));
 		const checksums = computeChecksums(out, [
 			'vs/base/parts/sandbox/electron-browser/preload.js',
-			'vs/workbench/workbench.desktop.main.js',
+			...(preloads.length ? preloads : ['vs/workbench/workbench.desktop.main.js']),
 			'vs/workbench/workbench.desktop.main.css',
 			'vs/workbench/api/node/extensionHostProcess.js',
 			'vs/code/electron-browser/workbench/workbench.html',
 			'vs/code/electron-browser/workbench/workbench.js'
 		]);
 
-		const workbenchChunksPath = `${out}/${desktopWorkbenchChunks}`;
-		const hasWorkbenchChunks = fs.existsSync(workbenchChunksPath);
-		const src = gulp.src(hasWorkbenchChunks ? [`${out}/**`, `!${workbenchChunksPath}`, `!${workbenchChunksPath}/**`] : `${out}/**`, { base: '.' })
+		const src = gulp.src(`${out}/**`, { base: '.' })
 			.pipe(rename(function (path) { path.dirname = path.dirname!.replace(new RegExp('^' + out), 'out'); }))
 			.pipe(util.setExecutableBit(['**/*.sh']));
 
@@ -176,13 +180,11 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 		const sourceFilterPattern = stripSourceMapsInPackagingTasks
 			? ['**', '!**/*.map']
 			: ['**'];
-		const sourceStreams = [src, extensions, shortestPathOnboarding];
-		if (hasWorkbenchChunks) {
-			// Electron serves archive members at the same paths used by the unpacked build.
-			sourceStreams.push(gulp.src(`${workbenchChunksPath}/**`, { base: '.' })
-				.pipe(filter(sourceFilterPattern, { dot: true }))
-				.pipe(createAsar(path.resolve(workbenchChunksPath), [], [], [], `out/${desktopWorkbenchChunks}`)));
-		}
+		const metadataPath = path.join(import.meta.dirname, '..', out);
+		const nlsMetadataHash = computeNLSMetadataHash(metadataPath, commit);
+		const messages = prepareBundledMessages(metadataPath, nlsMetadataHash, '.build/extensions');
+		const sourceStreams = [src, extensions, shortestPathOnboarding, Readable.from(messages.map(({ name, contents }) =>
+			new File({ path: path.join('out', name), contents })))];
 		const sources = merge(...sourceStreams)
 			.pipe(filter(sourceFilterPattern, { dot: true }));
 
@@ -212,7 +214,7 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 		const productJsonStream = gulp.src(['product.json'], { base: '.' })
 			.pipe(jsonEditor((json: Record<string, unknown>) => {
 				json.commit = commit;
-				json.nlsMetadataHash = computeNLSMetadataHash(path.join(import.meta.dirname, '..', out), commit);
+				json.nlsMetadataHash = nlsMetadataHash;
 				json.date = readISODate(out);
 				json.checksums = checksums;
 				json.version = version;

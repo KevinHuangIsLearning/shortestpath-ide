@@ -125,7 +125,7 @@ interface ICleanupBatchEntry {
 
 export class SessionWorktreeCleanupEditor extends EditorPane {
 
-	static readonly ID = 'sessions.editor.sessionWorktreeCleanup';
+	static readonly ID = SessionWorktreeCleanupEditorInput.EDITOR_ID;
 
 	private readonly editorDisposables = this._register(new DisposableStore());
 	private readonly loadDisposables = this._register(new DisposableStore());

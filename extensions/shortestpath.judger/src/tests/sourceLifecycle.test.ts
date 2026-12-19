@@ -35,6 +35,14 @@ test('deleted source removes the problem directory and legacy backups but preser
 	expect(fs.readFileSync(path.join(root, 'external.out'), 'utf8')).toBe('external');
 	expect((await readDashboard([root])).records).toHaveLength(1);
 });
+test('a source deleted after the scan is still removed from the problem list', async () => {
+	const source = path.join(root, 'late.cpp');
+	const directory = fixture(source);
+	const { records } = await readDashboard([root], undefined, true);
+	fs.unlinkSync(source);
+	expect(reconcileSourceRecords(records, [root], [], storage).deleted).toEqual([source]);
+	expect(fs.existsSync(directory)).toBe(false);
+});
 test('directory rename moves the problem directory and keeps timing, tests and external paths', async () => {
 	const source = path.join(root, 'old/a.cpp'), directory = fixture(source);
 	const records = (await readDashboard([root], undefined, true)).records;

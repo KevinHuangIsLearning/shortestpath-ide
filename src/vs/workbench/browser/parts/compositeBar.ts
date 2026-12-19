@@ -334,8 +334,10 @@ export class CompositeBar extends Widget implements ICompositeBar {
 		this.compositeSwitcherBar?.focus(index);
 	}
 
-	recomputeSizes(): void {
-		this.computeSizes(this.model.visibleItems);
+	recomputeSizes(changedId?: string): void {
+		// A label change affects only its own tab. Also pick up sizes invalidated while hidden.
+		const items = this.model.visibleItems;
+		this.computeSizes(changedId === undefined ? items : items.filter(item => item.id === changedId || !this.compositeSizeInBar.has(item.id)));
 		this.updateCompositeSwitcher();
 	}
 
@@ -508,12 +510,15 @@ export class CompositeBar extends Widget implements ICompositeBar {
 	}
 
 	private computeSizes(items: ICompositeBarModelItem[]): void {
+		if (!items.length) {
+			return;
+		}
 		const size = this.options.compositeSize;
 		if (size) {
 			items.forEach(composite => this.compositeSizeInBar.set(composite.id, size));
 		} else {
 			const compositeSwitcherBar = this.compositeSwitcherBar;
-			if (compositeSwitcherBar && compositeSwitcherBar.getContainer().getClientRects().length > 0 && this.dimension && this.dimension.height !== 0 && this.dimension.width !== 0) {
+			if (compositeSwitcherBar && this.dimension && this.dimension.height !== 0 && this.dimension.width !== 0 && compositeSwitcherBar.getContainer().getClientRects().length > 0) {
 
 				// Compute sizes only if visible. Otherwise the size measurment would be computed wrongly.
 				const currentItemsLength = compositeSwitcherBar.viewItems.length;

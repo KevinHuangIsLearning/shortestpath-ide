@@ -24,13 +24,16 @@ export default async (problem: Problem) => {
             if (!testsById.has(testCase.id)) { testsById.set(testCase.id, testCase); }
         }
         if (!didCompile) {
-            for (const test of problem.tests) {
-                if (test.disabled) { continue; }
+            // One compilation, one notification. Keep the executed snapshots so
+            // edits made while the compiler was running still invalidate results.
+            const tests = problem.tests.filter(test => !test.disabled).map(test => testsById.get(test.id) ?? test);
+            if (tests.length) {
                 getJudgeViewProvider().extensionToJudgeViewMessage({
-                    command: 'run-single-result',
-                    problem,
-                    testcase: testsById.get(test.id),
-                    result: { id: test.id, pass: false, verdict: wasKillRequested() ? 'STOP' : 'CE', stdout: '', stderr: '', code: 1, signal: null, time: 0, timeOut: false },
+                    command: 'run-all-compile-failed',
+                    srcPath: problem.srcPath,
+                    name: problem.name,
+                    tests,
+                    result: { pass: false, verdict: wasKillRequested() ? 'STOP' : 'CE', stdout: '', stderr: '', code: 1, signal: null, time: 0, timeOut: false },
                 });
             }
             return false;

@@ -20,9 +20,8 @@ import { CHAT_ATTACH_CONTEXT_ACTION_ID } from '../../../chat/common/constants.js
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { ChatContextKeys } from '../../../chat/common/actions/chatContextKeys.js';
 import { Menus } from '../menus.js';
-import { getLabeledPickerResponsiveItems } from './newChatComposerInput.js';
+import { getLabeledPickerResponsiveItems, SeparateSessionControlsContext, SharedChatInputComposerBusyContext } from './newChatComposerInput.js';
 import { createNewSessionControlToolbar } from './newSessionConfigToolbars.js';
-import { SeparateSessionControlsContext, SharedChatInputComposerBusyContext } from './sharedChatInputComposer.js';
 
 const COMPOSER_INITIALIZING_ACTION_ID = 'sessions.newChatComposer.initializing';
 const COMPOSER_SENDING_ACTION_ID = 'sessions.newChatComposer.sending';

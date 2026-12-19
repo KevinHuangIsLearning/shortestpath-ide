@@ -25,6 +25,16 @@
 		"vscode:prepublish": "npm run compile"
 	},
 	"contributes": {
+		"jsonValidation": [
+			{
+				"fileMatch": "%APP_SETTINGS_HOME%/settings.json",
+				"url": "vscode://schemas/settings/user"
+			},
+			{
+				"fileMatch": "%APP_SETTINGS_HOME%/profiles/*/settings.json",
+				"url": "vscode://schemas/settings/profile"
+			}
+		],
 		"configuration": {
 			"title": "%configuration.title%",
 			"properties": {

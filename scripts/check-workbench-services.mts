@@ -37,7 +37,7 @@ for (const [file, source] of modules) {
 		if (ts.isCallExpression(node)) {
 			const name = node.expression.getText(source);
 			const token = node.arguments[0];
-			if ((name === 'registerSingleton' || name === 'serviceCollection.set') && token && ts.isIdentifier(token)) {
+			if ((name === 'registerSingleton' || name === 'registerEditorWindowSessionsSingleton' || name === 'serviceCollection.set') && token && ts.isIdentifier(token)) {
 				const files = services.get(token.text) ?? new Set<string>();
 				files.add(file); services.set(token.text, files);
 			}

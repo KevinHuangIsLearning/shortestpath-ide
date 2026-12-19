@@ -121,8 +121,8 @@ function doFindGroup(input: EditorInputWithOptions | IUntypedEditorInput, prefer
 	let group: Promise<IEditorGroup> | IEditorGroup | undefined;
 	const editor = isEditorInputWithOptions(input) ? input.editor : input;
 	const options = input.options;
-	const defaultGroups = editorGroupService.getGroups(GroupsOrder.MOST_RECENTLY_ACTIVE).filter(group => !editorGroupService.getPart(group).excludeFromDefaultRouting);
-	const activeGroup = editorGroupService.getPart(editorGroupService.activeGroup).excludeFromDefaultRouting ? editorGroupService.mainPart.activeGroup : editorGroupService.activeGroup;
+	let defaultGroups: IEditorGroup[] | undefined;
+	const getDefaultGroups = () => defaultGroups ??= groupsContainer.getGroups(GroupsOrder.MOST_RECENTLY_ACTIVE).filter(group => !editorGroupService.getPart(group).excludeFromDefaultRouting);
 
 	// Group: Force modal if the editor requires it
 	if (requiresModalEditorPart(editor, configurationService.getValue<UseModalEditorMode>(USE_MODAL_EDITOR_SETTING))) {
@@ -183,11 +183,9 @@ function doFindGroup(input: EditorInputWithOptions | IUntypedEditorInput, prefer
 
 	// Group: Unspecified without a specific index to open
 	else if (!options || typeof options.index !== 'number') {
-		const groupsByLastActive = defaultGroups;
-
 		// Respect option to reveal an editor if it is already visible in any group
 		if (options?.revealIfVisible) {
-			for (const lastActiveGroup of groupsByLastActive) {
+			for (const lastActiveGroup of getDefaultGroups()) {
 				if (isActive(lastActiveGroup, editor)) {
 					group = lastActiveGroup;
 					break;
@@ -204,7 +202,7 @@ function doFindGroup(input: EditorInputWithOptions | IUntypedEditorInput, prefer
 				let groupWithInputActive: IEditorGroup | undefined = undefined;
 				let groupWithInputOpened: IEditorGroup | undefined = undefined;
 
-				for (const group of groupsByLastActive) {
+				for (const group of getDefaultGroups()) {
 					if (isOpened(group, editor)) {
 						if (!groupWithInputOpened) {
 							groupWithInputOpened = group;
@@ -235,15 +233,18 @@ function doFindGroup(input: EditorInputWithOptions | IUntypedEditorInput, prefer
 	// Fallback to active group if target not valid but avoid
 	// locked editor groups unless editor is already opened there
 	if (!group) {
-		let candidateGroup = activeGroup;
+		const activeGroup = groupsContainer.activeGroup;
+		let candidateGroup = editorGroupService.getPart(activeGroup).excludeFromDefaultRouting
+			? editorGroupService.mainPart.activeGroup
+			: handOffFromSelfTitledEditorFor(editor, activeGroup, editorGroupService);
 
 		// Locked group: find the next non-locked group
 		// going up the neigbours of the group or create
 		// a new group otherwise. A group that hands off
 		// its editors does so here too.
 		if (isGroupLockedForEditor(candidateGroup, editor)) {
-			for (const group of defaultGroups) {
-				if (isGroupLockedForEditor(group, editor)) {
+			for (const group of getDefaultGroups()) {
+				if (isGroupLockedForEditor(group, editor) || handOffFromSelfTitledEditorFor(editor, group, editorGroupService) !== group) {
 					continue;
 				}
 

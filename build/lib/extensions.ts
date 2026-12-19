@@ -49,7 +49,7 @@ export const excludedForOIDistribution = new Set([
 // them (they use independent toolchains and output layouts).
 export const prebuiltOIDistributionExtensions = new Set([
 	'MS-CEINTL.vscode-language-pack-zh-hans',
-	'adpyke.codesnap',
+	'aadityanarayan.code-snap',
 	'danielpinto8zz6.c-cpp-compile-run',
 	'shortestpath.judger',
 	'shortestpath.draw',
@@ -193,16 +193,21 @@ function findPackageFolder(fromFolder: string, packageName: string): string {
 function fromLocalNormal(extensionPath: string): Stream {
 	const vsce = require('@vscode/vsce') as typeof import('@vscode/vsce');
 	const result = through();
+	const extensionName = path.basename(extensionPath);
+	// OI extensions bundle their dependencies in compile-oi-extensions. Code Snap's
+	// webview instead loads a browser script from its local npm installation.
+	const codeSnap = extensionName === 'aadityanarayan.code-snap';
+	const bundled = prebuiltOIDistributionExtensions.has(extensionName) || extensionName === 'shortestpath.oj';
 
 	// The extension is packaged as is, without its dependencies: pnpm can hoist them out of the
 	// extension's folder, where vsce doesn't look for them.
 	const packageJson = JSON.parse(fs.readFileSync(path.join(extensionPath, 'package.json'), 'utf8'));
 	const dependencies = [...Object.keys(packageJson.dependencies ?? {}), ...Object.keys(packageJson.optionalDependencies ?? {})];
-	if (dependencies.length > 0) {
+	if (dependencies.length > 0 && !bundled) {
 		throw new Error(`Extension ${path.basename(extensionPath)} has production dependencies (${dependencies.join(', ')}) but is packaged without bundling, so they would be missing. Bundle it with esbuild.mts (and esbuild.browser.mts for the web), or package its dependencies explicitly (packagedDependenciesByExtension in build/lib/extensions.ts).`);
 	}
 
-	vsce.listFiles({ cwd: extensionPath, packageManager: vsce.PackageManager.None })
+	vsce.listFiles({ cwd: extensionPath, packageManager: codeSnap ? vsce.PackageManager.Npm : vsce.PackageManager.None })
 		.then(fileNames => Readable.from(toVinylFiles(extensionPath, fileNames.map(fileName => ({ path: fileName, localPath: path.join(extensionPath, fileName) })))).pipe(result))
 		.catch(err => result.emit('error', err));
 

@@ -97,7 +97,10 @@ npm install -g pnpm@12.16.0
 pnpm install --frozen-lockfile
 npm run install-oi-extensions
 
+curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path --target wasm32-unknown-unknown
+export PATH="$HOME/.cargo/bin:$PATH"
 npm run compile-oi-extensions
+node extensions/shortestpath.judger/scripts/build-native-runner.mts
 npm run gulp vscode-linux-x64-min
 
 app="../VSCode-linux-x64"
@@ -106,11 +109,14 @@ test -f "$app/shortestpath" || {
 	exit 1
 }
 
+node extensions/shortestpath.judger/scripts/build-native-runner.mts --verify "$app/resources/app/extensions/shortestpath.judger/dist"
 for entry in \
 	"shortestpath.judger/dist/extension.js" \
+	"shortestpath.judger/dist/output_comparison.wasm" \
 	"usernamehw.errorlens/dist/extension.js" \
 	"shortestpath.setup/out/extension.js" \
 	"shortestpath.oj/dist/extension.js" \
+	"shortestpath.oj/dist/markdownRenderer.js" \
 	"shortestpath.oj/out/protectedReader.bundle.js" \
 	"shortestpath.draw/dist/extension.js" \
 	"shortestpath.draw/dist/webview.js" \
@@ -120,7 +126,8 @@ for entry in \
 	"shortestpath.ojbetter/resources/vendor/atcoder-better.user.js.txt" \
 	"shortestpath.ojbetter/resources/vendor/codeforces-better.user.js.txt" \
 	"danielpinto8zz6.c-cpp-compile-run/dist/extension.js" \
-	"llvm-vs-code-extensions.vscode-clangd/out/bundle.js"; do
+	"llvm-vs-code-extensions.vscode-clangd/out/bundle.js" \
+	"llvm-vs-code-extensions.vscode-clangd/out/installer.js"; do
 	test -f "$app/resources/app/extensions/$entry" || {
 		echo "Required extension entry file was not packaged: $entry" >&2
 		exit 1

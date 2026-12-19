@@ -10,9 +10,14 @@ import { expandLocalHeaders } from './localHeaders';
 /** Read unsaved editor contents before falling back to files on disk. */
 export function sourceFreopenTargets(sourcePath: string, documents: readonly { fileName: string; getText(): string }[]): FreopenTarget[] {
 	if (!/\.(c|cc|cpp|cxx)$/i.test(sourcePath)) { return []; }
-	const read = (file: string) => documents.find(document => path.resolve(document.fileName) === path.resolve(file))?.getText() ?? fs.readFileSync(file, 'utf8');
+	const read = (file: string) => {
+		const resolved = path.resolve(file);
+		return documents.find(document => path.resolve(document.fileName) === resolved)?.getText() ?? fs.readFileSync(file, 'utf8');
+	};
 	try {
 		const source = read(sourcePath);
+		// Without a quoted include, no local header can supply a call.
+		if (!source.includes('"')) { return freopenTargets(source); }
 		try { return freopenTargets(expandLocalHeaders(sourcePath, source, read)); }
 		catch { return freopenTargets(source); }
 	} catch { return []; }
@@ -25,6 +30,7 @@ export interface FreopenTarget {
 
 /** Read call arguments without treating nested expressions or comments as filenames. */
 export function freopenTargets(source: string): FreopenTarget[] {
+	if (!source.includes('freopen')) { return []; }
 	const content = source.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, text => text.startsWith('//') || text.startsWith('/*') ? ' ' : text);
 	const targets: FreopenTarget[] = [];
 	for (const match of content.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\bfreopen\s*\(/g)) {

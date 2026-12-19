@@ -5,9 +5,11 @@
 
 import * as fs from 'fs';
 import { constants, enableCompileCache, flushCompileCache, getCompileCacheDir } from 'node:module';
+// The cache probe runs before mainImpl. Importing the workbench path helpers
+// here bundles their platform, string and localization dependencies twice.
+// eslint-disable-next-line local/code-import-patterns
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { getHeapCodeStatistics } from 'node:v8';
-import { isEqualOrParent } from '../common/extpath.js';
-import { join } from '../common/path.js';
 
 declare module 'node:module' {
 	interface EnableCompileCacheOptions {
@@ -89,7 +91,7 @@ export function enableNodeCompileCache(kind: NodeCompileCacheKind): boolean {
 
 	const activeDirectory = getCompileCacheDir() ?? result.directory;
 	const isEnabled = result.status === constants.compileCacheStatus.ENABLED || result.status === constants.compileCacheStatus.ALREADY_ENABLED;
-	const isPackagedCacheEnabled = Boolean(isEnabled && activeDirectory && isEqualOrParent(activeDirectory, cacheDirectory, process.platform === 'win32'));
+	const isPackagedCacheEnabled = Boolean(isEnabled && activeDirectory && isCacheDirectory(cacheDirectory, activeDirectory));
 	const status = result.status === constants.compileCacheStatus.ENABLED
 		? 'enabled'
 		: result.status === constants.compileCacheStatus.ALREADY_ENABLED
@@ -119,6 +121,13 @@ export function enableNodeCompileCache(kind: NodeCompileCacheKind): boolean {
 
 	process.env['VSCODE_NODE_COMPILE_CACHE_KIND'] = kind;
 	return isGeneratingCache;
+}
+
+function isCacheDirectory(configured: string, active: string): boolean {
+	// Node may return the cache root or its versioned subdirectory. On Windows
+	// an absolute relative() result means the two paths are on different drives.
+	const child = relative(configured, active);
+	return !isAbsolute(child) && child !== '..' && !child.startsWith(`..${sep}`);
 }
 
 export function logNodeCompileCacheStatus(log: (message: string) => void = console.log): void {

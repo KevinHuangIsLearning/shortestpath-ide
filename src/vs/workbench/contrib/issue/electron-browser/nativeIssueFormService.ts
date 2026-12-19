@@ -35,7 +35,7 @@ import { ResultKind } from '../../../../platform/keybinding/common/keybindingRes
 import { applyZoom, zoomIn, zoomOut } from '../../../../platform/window/electron-browser/window.js';
 import { IIssueFormService, IssueReporterData, IssueReporterLayout, issueReporterLayoutSettingId } from '../common/issue.js';
 import { IssueReporter } from './issueReporterService.js';
-import { IssueReporterController } from './issueReporterController.js';
+import type { IssueReporterController } from './issueReporterController.js';
 import { localize } from '../../../../nls.js';
 import { logSettingExperimentTrigger } from '../../../../platform/telemetry/common/experimentTrigger.js';
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
@@ -262,6 +262,10 @@ export class NativeIssueFormService extends IssueFormService implements IIssueFo
 				return;
 			}
 			window.add(beforeUnloadListener);
+			const { IssueReporterController } = await import('./issueReporterController.js');
+			if (window.isDisposed) {
+				return;
+			}
 			void auxiliaryWindow.whenStylesHaveLoaded.then(() => {
 				if (!window.isDisposed) {
 					window.auxiliaryWindow.container.style.removeProperty('opacity');

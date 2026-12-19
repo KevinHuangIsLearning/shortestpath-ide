@@ -4,12 +4,15 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../../../nls.js';
+import { onUnexpectedError } from '../../../../../base/common/errors.js';
+import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { PolicyCategory } from '../../../../../base/common/policy.js';
 import { AgentHostOpenOnWebAndMobileSettingId } from '../../../../../platform/agentHost/common/agentService.js';
 import { CloudSandboxAutoConnectOnOpenSettingId, CloudSandboxPortForwardingEnabledSettingId, CloudSandboxSessionFeedEnabledSettingId, ICloudSandboxAgentHostService, ICloudSandboxApiService, ICloudSandboxDraftPreparationService } from '../../../../../platform/agentHost/common/cloudSandboxAgentHost.js';
-import { RemoteAgentHostsEnabledSettingId, WorkspaceRemoteAgentHostsSettingId } from '../../../../../platform/agentHost/common/remoteAgentHostService.js';
+import { IRemoteAgentHostService, RemoteAgentHostsEnabledSettingId, WorkspaceRemoteAgentHostsSettingId } from '../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { AgentHostConfigurationSyncScope, ConfigurationScope, Extensions as ConfigurationExtensions, IConfigurationRegistry } from '../../../../../platform/configuration/common/configurationRegistry.js';
 import { InstantiationType, registerSingleton } from '../../../../../platform/instantiation/common/extensions.js';
+import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../../platform/registry/common/platform.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../../common/contributions.js';
 import { CloudSandboxAgentHostService } from './cloudSandboxAgentHostService.js';
@@ -19,7 +22,13 @@ import { CloudSandboxModelCatalogService, ICloudSandboxModelCatalogService } fro
 import { CloudSandboxTelemetryService, ICloudSandboxTelemetryService } from './cloudSandboxTelemetry.js';
 import { EditorCloudSandboxContribution } from './editorCloudSandboxContribution.js';
 import { EditorExtensionRemoteAgentHostsContribution } from './editorExtensionRemoteAgentHosts.js';
-import { RemoteAgentHostContribution } from './remoteAgentHostChatContribution.js';
+import './remoteAgentHostActivation.js';
+// Keep services and commands available before loading the per-connection handlers.
+import '../agentSessions/agentHost/agentHostLocalModelSupport.js';
+import '../agentSessions/agentHost/agentHostSessionWorkingDirectorySynchronizer.js';
+import '../agentSessions/agentHost/agentHostShellInitSynchronizer.js';
+import '../agentSessions/agentHost/agentHostChatInputState.js';
+import '../agentSessions/agentHost/customizationInstallationConfigurationService.js';
 import './missionControlEnvironmentActions.js';
 import { AgentHostDefaultCloneDirectorySettingId, AgentHostRemoteConnectionsSettingId, GitHubEnvironmentsEnabledSettingId, IMissionControlAvailabilityService, IMissionControlEnvironmentService, IMissionControlSharingService, IRemoteGitHubEnvironmentSharingService, MissionControlUseLocalCredentialsConfigKey, MissionControlUseLocalCredentialsSettingId } from '../../../../../platform/agentHost/common/missionControlEnvironment.js';
 import { MissionControlEnvironmentService } from './missionControlEnvironmentService.js';
@@ -49,7 +58,33 @@ registerSingleton(IMissionControlAvailabilityService, MissionControlAvailability
 registerSingleton(IRemoteAgentHostConnectionCustomizationService, RemoteAgentHostConnectionCustomizationService, InstantiationType.Delayed);
 registerSingleton(IAgentHostAdvertisedAuthenticationResolver, RemoteAgentHostAuthenticationResolver, InstantiationType.Delayed);
 
-registerWorkbenchContribution2(RemoteAgentHostContribution.ID, RemoteAgentHostContribution, WorkbenchPhase.AfterRestored);
+class RemoteAgentHostChatLoader extends Disposable {
+	static readonly ID = 'workbench.contrib.remoteAgentHostContribution';
+
+	constructor(
+		@IRemoteAgentHostService hosts: IRemoteAgentHostService,
+		@IInstantiationService instantiationService: IInstantiationService,
+	) {
+		super();
+		let pending: Promise<void> | undefined;
+		const load = () => pending ??= import('./remoteAgentHostChatContribution.js').then(({ RemoteAgentHostContribution }) => {
+			if (!this._store.isDisposed) {
+				this._register(instantiationService.createInstance(RemoteAgentHostContribution));
+				listener.dispose();
+			}
+		}).catch(error => {
+			pending = undefined;
+			throw error;
+		});
+		const listener = this._register(hosts.onWillConnect(event => event.waitUntil(load())));
+		// An earlier contribution may already have started a connection during restore.
+		if (hosts.connections.length || hosts.pendingConnections.length) {
+			void load().catch(onUnexpectedError);
+		}
+	}
+}
+
+registerWorkbenchContribution2(RemoteAgentHostChatLoader.ID, RemoteAgentHostChatLoader, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(EditorCloudSandboxContribution.ID, EditorCloudSandboxContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(EditorExtensionRemoteAgentHostsContribution.ID, EditorExtensionRemoteAgentHostsContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(MissionControlContribution.ID, MissionControlContribution, WorkbenchPhase.AfterRestored);

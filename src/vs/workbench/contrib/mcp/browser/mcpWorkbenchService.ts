@@ -1331,7 +1331,10 @@ export class MCPContextsInitialisation extends Disposable implements IWorkbenchC
 		this._register(mcpGalleryManifestService.onDidChangeMcpGalleryManifestStatus(status => mcpServersGalleryStatus.set(status)));
 
 		const hasInstalledMcpServersContextKey = HasInstalledMcpServersContext.bindTo(contextKeyService);
-		mcpWorkbenchService.queryLocal().finally(() => {
+		// The workbench service already starts a query during construction.
+		// A second query here would invalidate the first one's generation.
+		mcpWorkbenchService.whenInitialLocalMcpServersLoaded.then(() => {
+			if (this._store.isDisposed) { return; }
 			hasInstalledMcpServersContextKey.set(mcpWorkbenchService.local.length > 0);
 			this._register(mcpWorkbenchService.onChange(() => hasInstalledMcpServersContextKey.set(mcpWorkbenchService.local.length > 0)));
 		});

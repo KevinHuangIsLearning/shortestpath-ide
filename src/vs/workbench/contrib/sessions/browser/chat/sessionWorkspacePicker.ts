@@ -76,7 +76,7 @@ import { ADDITIONAL_FOLDER_CONTEXT_ID_PREFIX, ADDITIONAL_REPOSITORY_CONTEXT_ID_P
 import { getSessionsTelemetryProviderId, SessionWorkspaceActionSource } from '../../common/sessionsTelemetry.js';
 import { registerPickerKeybindingPresentation } from './newChatPickerKeybinding.js';
 import { getNoWorkspaceChoicePresentation } from './noWorkspaceChoice.js';
-import { createSessionPickerToolbar } from './sessionPickerToolbar.js';
+import { createSessionPickerToolbar, WORKSPACE_PICKER_LIST_OPTIONS } from './sessionPickerToolbar.js';
 import { getEnvironmentWorkspaceProvider, ISessionCreationEnvironment, resolveEnvironmentWorkspace } from './sessionEnvironmentPicker.js';
 
 export type { IResolvedFolderWorkspace } from './sessionWorkspaceFallback.js';
@@ -98,16 +98,6 @@ const FILTER_THRESHOLD = 10;
  * picker's chip at one.
  */
 const WORKSPACE_PICKER_WORKTREE_ICON = Codicon.worktree;
-
-/** How workspace picker rows are laid out: the folder name, then its location as a description that truncates first. */
-export const WORKSPACE_PICKER_LIST_OPTIONS = {
-	className: 'sessions-new-chat-picker-list',
-	useFullHeight: true,
-	reserveSubmenuSpace: false,
-	inlineDescription: true,
-	showGroupTitleOnFirstItem: true,
-	hideDefaultKeybindingTooltip: true,
-} as const satisfies IActionListOptions;
 
 /**
  * How the rows of a picker restricted to a window's folders are laid out: as the Agents window's isolation picker lays out

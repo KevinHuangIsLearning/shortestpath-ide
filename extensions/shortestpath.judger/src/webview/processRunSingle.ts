@@ -28,7 +28,8 @@ export const runSingleAndSave = async (
 	if (!skipTelemetry) {
 		globalThis.reporter.sendTelemetryEvent(telmetry.RUN_TESTCASE);
 	}
-	globalThis.logger.log('Run and save started', problem, id);
+	// Run All already logged the complete problem once for the batch.
+	globalThis.logger.log('Run and save started', skipCompile ? problem.srcPath : problem, id);
 	if (problem.interactive && !problem.interactorPath?.trim()) {
 		void vscode.window.showErrorMessage(localize('judger.interactor.required', 'Set an interactor path before running this interactive problem.'));
 		return;
@@ -87,7 +88,10 @@ export const runSingleAndSave = async (
 		const expectedOutput = testCase.outputPath ? await fs.promises.readFile(testCase.outputPath, 'utf8') : testCase.output;
 		const fileBacked = !!(testCase.inputPath || testCase.outputPath);
 		checkCancelled();
-		getJudgeViewProvider().extensionToJudgeViewMessage({ command: 'running', id, srcPath });
+		// Run All already announced this case before loading its input files.
+		if (!skipCompile) {
+			getJudgeViewProvider().extensionToJudgeViewMessage({ command: 'running', id, srcPath });
+		}
 		const result = await executeAndJudgeTestCase(language, binPath, {
 			checkCancelled,
 			artifacts,

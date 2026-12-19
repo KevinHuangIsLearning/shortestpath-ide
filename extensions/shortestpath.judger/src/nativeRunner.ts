@@ -5,7 +5,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import crypto from 'crypto';
+import { nativeRunnerName } from './nativeRunnerName';
 import { ChildProcessWithoutNullStreams } from 'child_process';
 import * as vscode from 'vscode';
 import { Run } from './types';
@@ -16,17 +16,19 @@ import localize from './i18n';
 type RunnerWaiter = { report: (message: string) => void; checkCancelled?: () => void };
 type RunnerBuildState = { waiters: Set<RunnerWaiter>; output: string };
 const runnerBuilds = new Map<string, { promise: Promise<string>; state: RunnerBuildState }>();
+let unavailableRunner: string | undefined;
 
 /** Publish only complete runner binaries and share cold builds between testcases. */
 export async function prepareNativeRunner(report: (message: string) => void = () => { }, buildPlatform: NodeJS.Platform = process.platform, checkCancelled?: () => void): Promise<string> {
 	checkCancelled?.();
 	const root = globalThis.extensionContext.extensionPath;
 	const source = path.join(root, 'dist/static/tools/runner.cpp');
-	const hash = crypto.createHash('sha256').update(fs.readFileSync(source)).digest('hex').slice(0, 16);
+	const name = nativeRunnerName(source, buildPlatform);
+	const bundled = path.join(root, 'dist/native', name);
+	if (bundled !== unavailableRunner && fs.existsSync(bundled)) { return bundled; }
 	const cache = path.join(globalThis.extensionContext.globalStorageUri.fsPath, 'native');
 	fs.mkdirSync(cache, { recursive: true });
-	// v2 excludes binaries published by the former non-staged build path.
-	const executable = path.join(cache, `runner-v2-${buildPlatform}-${process.arch}-${hash}${buildPlatform === 'win32' ? '.exe' : ''}`);
+	const executable = path.join(cache, name);
 	const waiter: RunnerWaiter = { report, checkCancelled };
 	let pending = runnerBuilds.get(executable);
 	if (!pending && fs.existsSync(executable)) { return executable; }
@@ -115,8 +117,8 @@ export async function runNative(
 		);
 		if (inputPath) { paths[0] = inputPath; } else { fs.writeFileSync(paths[0], input); }
 		checkCancelled?.();
-		const wrapper = await runTool(
-			executable,
+		const invoke = (runner: string) => runTool(
+			runner,
 			[
 				program,
 				...paths,
@@ -134,6 +136,15 @@ export async function runNative(
 			'',
 			cwd,
 		);
+		let wrapper = await invoke(executable);
+		// Only retry a failed spawn. Never run a contestant program twice if
+		// the helper started and reported an execution error.
+		if (wrapper.signal === 'SPAWN_ERROR' && path.dirname(executable) === path.join(globalThis.extensionContext.extensionPath, 'dist/native')) {
+			unavailableRunner = executable;
+			const fallback = await prepareNativeRunner(undefined, process.platform, checkCancelled);
+			checkCancelled?.();
+			wrapper = await invoke(fallback);
+		}
 		if (wrapper.code !== 0 || wrapper.signal || !fs.existsSync(paths[3])) {
 			return { ...wrapper, code: wrapper.code || 1 };
 		}
@@ -146,10 +157,10 @@ export async function runNative(
 		};
 		let outputLimitExceeded = false;
 		const read = (file: string) => {
-			if (!fs.existsSync(file)) {
+			const size = fs.statSync(file, { throwIfNoEntry: false })?.size;
+			if (!size) {
 				return '';
 			}
-			const size = fs.statSync(file).size;
 			if (size > maxOutputSize) {
 				outputLimitExceeded = true;
 			}

@@ -8,7 +8,7 @@ import { coalesce } from '../../../base/common/arrays.js';
 import { onUnexpectedError } from '../../../base/common/errors.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
-import { COI } from '../../../base/common/network.js';
+import { COI, FileAccess } from '../../../base/common/network.js';
 import { IWebWorker, IWebWorkerClient, Message, WebWorkerClient } from '../../../base/common/worker/webWorker.js';
 import { getNLSLanguage, getNLSMessages } from '../../../nls.js';
 import { WebWorkerDescriptor } from './webWorkerDescriptor.js';
@@ -80,7 +80,39 @@ export function createBlobWorker(blobUrl: string, options?: WorkerOptions): Work
 	return new Worker(ttPolicy ? ttPolicy.createScriptURL(blobUrl) as unknown as string : blobUrl, { ...options, type: 'module' });
 }
 
+// Only the packaged desktop workbench knows which messages each worker uses.
+function getWorkerNlsIndices(workerScriptUrl: string): number[] | undefined {
+	const metadata = globalThis.document?.body?.dataset.workerNls;
+	if (!metadata || !globalThis._VSCODE_FILE_ROOT) { return undefined; }
+	const root = FileAccess.asBrowserUri('').toString(true).replace(/\/?$/, '/');
+	if (!workerScriptUrl.startsWith(root)) { return undefined; }
+	try {
+		const indices: unknown = JSON.parse(metadata)[workerScriptUrl.slice(root.length)];
+		return Array.isArray(indices) && indices.every(Number.isInteger) ? indices : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function getWorkerNlsExpression(workerScriptUrl: string): string {
+	const messages = getNLSMessages();
+	const indices = getWorkerNlsIndices(workerScriptUrl);
+	if (!messages || !indices) { return JSON.stringify(messages); }
+	if (indices.length === 0) { return '[]'; }
+
+	// Preserve global indices without serializing thousands of holes.
+	const selected: Record<number, string> = {};
+	for (const index of indices) {
+		if (typeof messages[index] !== 'string') {
+			return JSON.stringify(messages);
+		}
+		selected[index] = messages[index];
+	}
+	return `Object.assign([], ${JSON.stringify(selected)})`;
+}
+
 function getWorkerBootstrapUrl(label: string, workerScriptUrl: string, workerLoadingFailedErrorMessage: string | undefined): string {
+	const nlsExpression = getWorkerNlsExpression(workerScriptUrl);
 	if (/^((http:)|(https:)|(file:))/.test(workerScriptUrl) && workerScriptUrl.substring(0, globalThis.origin.length) !== globalThis.origin) {
 		// this is the cross-origin case
 		// i.e. the webpage is running at a different origin than where the scripts are loaded from
@@ -105,7 +137,7 @@ function getWorkerBootstrapUrl(label: string, workerScriptUrl: string, workerLoa
 	// terminating characters (such as ' or ").
 	const blob = new Blob([coalesce([
 		`/*${label}*/`,
-		`globalThis._VSCODE_NLS_MESSAGES = ${JSON.stringify(getNLSMessages())};`,
+		`globalThis._VSCODE_NLS_MESSAGES = ${nlsExpression};`,
 		`globalThis._VSCODE_NLS_LANGUAGE = ${JSON.stringify(getNLSLanguage())};`,
 		`globalThis._VSCODE_FILE_ROOT = ${JSON.stringify(globalThis._VSCODE_FILE_ROOT)};`,
 		`globalThis._VSCODE_PRODUCT_JSON = ${JSON.stringify(globalThis._VSCODE_PRODUCT_JSON)};`,

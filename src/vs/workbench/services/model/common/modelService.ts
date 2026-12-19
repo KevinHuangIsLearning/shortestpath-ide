@@ -3,7 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
+import { ILanguageSelection } from '../../../../editor/common/languages/language.js';
+import { ITextModelCreationOptions } from '../../../../editor/common/model.js';
 import { IModelService } from '../../../../editor/common/services/model.js';
 import { ModelService } from '../../../../editor/common/services/modelService.js';
 import { ITextResourcePropertiesService } from '../../../../editor/common/services/textResourceConfiguration.js';
@@ -22,6 +25,16 @@ export class WorkbenchModelService extends ModelService {
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
 		super(configurationService, resourcePropertiesService, undoRedoService, instantiationService);
+	}
+
+	override getCreationOptions(language: string | ILanguageSelection, resource: URI | undefined, isForSimpleWidget: boolean): ITextModelCreationOptions {
+		const options = super.getCreationOptions(language, resource, isForSimpleWidget);
+		// Configuration writes resolve a temporary model even in a C++-only window.
+		// Don't start the JSON server until the user opens the settings editor.
+		if (resource?.scheme === Schemas.vscodeUserData && resource.path.endsWith('/settings.json')) {
+			return { ...options, deferRichLanguageFeatures: true };
+		}
+		return options;
 	}
 
 	protected override _schemaShouldMaintainUndoRedoElements(resource: URI) {

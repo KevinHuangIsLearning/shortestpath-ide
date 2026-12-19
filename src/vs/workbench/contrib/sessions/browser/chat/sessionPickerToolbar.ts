@@ -8,9 +8,27 @@ import { IManagedHoverContent } from '../../../../../base/browser/ui/hover/hover
 import { IHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Action } from '../../../../../base/common/actions.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import type { IActionListOptions } from '../../../../../platform/actionWidget/browser/actionList.js';
 import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { localize } from '../../../../../nls.js';
+
+// Shared by the composer and the inbox, which renders its own pickers.
+export const ENVIRONMENT_PICKER_LIST_OPTIONS = {
+	className: 'sessions-new-chat-picker-list',
+	minWidth: 240,
+	hideDefaultKeybindingTooltip: true,
+} as const satisfies IActionListOptions;
+
+/** How workspace picker rows are laid out: the folder name, then its location as a description that truncates first. */
+export const WORKSPACE_PICKER_LIST_OPTIONS = {
+	className: 'sessions-new-chat-picker-list',
+	useFullHeight: true,
+	reserveSubmenuSpace: false,
+	inlineDescription: true,
+	showGroupTitleOnFirstItem: true,
+	hideDefaultKeybindingTooltip: true,
+} as const satisfies IActionListOptions;
 
 class SessionPickerActionViewItem extends ActionViewItem {
 	tooltipProvider: (() => string) | undefined;

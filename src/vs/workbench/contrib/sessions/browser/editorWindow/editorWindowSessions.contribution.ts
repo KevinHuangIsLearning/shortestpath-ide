@@ -15,6 +15,7 @@ import { ISessionsHostLayoutService } from '../../../../services/sessions/browse
 import { ISessionSectionOrderService, SessionSectionOrderService } from '../../../../services/sessions/browser/sessionSectionOrderService.js';
 import { ISessionChangesStatsCache, SessionChangesStatsCache } from '../../../../services/sessions/common/sessionChangesStatsCache.js';
 import { IAgentsViewProvidersService } from '../agentsView/agentsViewProviders.js';
+import { loadComposerControls } from '../../providers/agentsView/browser/composerControlsLoader.js';
 import '../automations/automations.contribution.js';
 import { AutomationTools } from '../automations/automationTools.js';
 import { AgentHostFilterService } from '../agentHostFilterService.js';
@@ -61,7 +62,7 @@ import '../sessionInboxPrioritiesActions.js';
 import '../workspaceEditor/sessionWorkspaceEditor.contribution.js';
 import { FocusedSessionHostService, SessionHostService } from '../sessionHostService.js';
 import { ISessionWorktreeCleanupService, SessionWorktreeCleanupService } from '../sessionInputBanners/sessionWorktreeCleanupService.js';
-import { SessionWorktreeCleanupEditor } from '../sessionInputBanners/sessionWorktreeCleanupEditor.js';
+import { SessionWorktreeCleanupEditorInput } from '../sessionInputBanners/sessionWorktreeCleanupEditorInput.js';
 import { ISessionsListModelService, SessionsListModelService } from '../sessionsListModelService.js';
 import { ISessionInboxDecisionsService } from '../../common/sessionInboxDecisions.js';
 import { SessionInboxDecisionsService } from '../sessionInboxDecisionsService.js';
@@ -72,7 +73,8 @@ import { IChatWindowService } from '../../../chatWindow/browser/chatWindow.js';
 import { NullChatWindowService } from '../../../chatWindow/browser/nullChatWindowService.js';
 import { EditorWindowMainSessionHost, EditorWindowShownChatService, IEditorWindowShownChatService } from '../agentsView/editorWindowMainSessionHost.js';
 import { IChatViewFactory } from '../chatViewFactory.js';
-import { DefaultChatViewFactory } from '../chat/defaultChatViewFactory.js';
+import { DesktopChatViewFactory } from '../chat/desktopChatViewFactory.js';
+import '../chat/newSessionWorktreeSendChoice.js';
 // The chat background's commands, for the chat part's chats, which show over it
 import '../chatBackgroundActions.js';
 // The commands that the pull request and issue pills of its chats open them with
@@ -115,7 +117,7 @@ registerWorkbenchContribution2(EditorWindowAutomationToolsContribution.ID, Edito
 
 // The sessions services of an editor window, for the sessions features it can host. Every one is created only as it is
 // first used, and nothing in the window uses them until such a feature does.
-registerWorkbenchContribution2(EditorWindowWorktreeCleanup.ID, EditorWindowWorktreeCleanup, { editorTypeId: SessionWorktreeCleanupEditor.ID });
+registerWorkbenchContribution2(EditorWindowWorktreeCleanup.ID, EditorWindowWorktreeCleanup, { editorTypeId: SessionWorktreeCleanupEditorInput.EDITOR_ID });
 // Mounts the focused chat's folders while the window is in Agents mode; does nothing in other editor windows
 registerWorkbenchContribution2(WorkspaceFolderManagementContribution.ID, WorkspaceFolderManagementContribution, WorkbenchPhase.AfterRestored);
 // Remembers the chats the window starts in Agents mode, which its sessions list shows by default
@@ -176,7 +178,25 @@ registerEditorWindowSessionsSingleton(IEditorWindowShownChatService, EditorWindo
 // Not delayed: hosts are compared by identity, which a delayed proxy would not keep. It does nothing until a feature binds what it shows
 registerEditorWindowSessionsSingleton(ISessionHost, EditorWindowMainSessionHost, InstantiationType.Eager);
 // As the Agents window's, so that its chats show over the chat background the user picked
-registerEditorWindowSessionsSingleton(IChatViewFactory, DefaultChatViewFactory, InstantiationType.Delayed);
+class EditorWindowChatViewFactory extends DesktopChatViewFactory {
+	private _views: typeof import('../chat/chatView.js') | undefined;
+
+	prepare(): Promise<void> | undefined {
+		if (!this._views) {
+			return Promise.all([import('../chat/chatView.js'), loadComposerControls()]).then(([views]) => { this._views = views; });
+		}
+		return undefined;
+	}
+
+	protected override get views() {
+		if (!this._views) {
+			throw new Error('Session editor views have not been prepared.');
+		}
+		return this._views;
+	}
+}
+
+registerEditorWindowSessionsSingleton(IChatViewFactory, EditorWindowChatViewFactory, InstantiationType.Delayed);
 registerEditorWindowSessionsSingleton(INewChatVoiceTargetService, NewChatVoiceTargetService, InstantiationType.Delayed);
 registerEditorWindowSessionsSingleton(ISessionChatPillsDebugService, SessionChatPillsDebugService, InstantiationType.Delayed);
 registerEditorWindowSessionsSingleton(ISessionArchiveNudgeService, SessionArchiveNudgeService, InstantiationType.Delayed);

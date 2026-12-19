@@ -19,7 +19,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IMenuService, MenuId } from '../../../../platform/actions/common/actions.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { EditorCommandsContextActionRunner, EditorTabsControl } from './editorTabsControl.js';
 import { EditorAddTabControl } from './editorAddTabControl.js';
 import { clearConnectedTabClipping, IConnectedTabBounds, updateConnectedTabClipping } from './connectedTabClipping.js';
@@ -343,14 +343,19 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 	}
 
 	private openNewTabPage(): void {
-		// A group can be removed while handling its final tab close. Ignore this
-		// delayed callback instead of trying to reactivate a stale group.
-		if (this.groupsView.excludeFromDefaultRouting || !isCurrentEditorGroup(this.groupsView, this.groupView)) {
+		const command = 'shortestpath.action.openNewTab';
+		if (this.groupsView.excludeFromDefaultRouting || !CommandsRegistry.getCommand(command)) {
+			return;
+		}
+
+		// While a part closes it can still contain the group after the window has
+		// unregistered it. activateGroup resolves numeric IDs through editorPartsView.
+		if (!isCurrentEditorGroup(this.groupsView, this.groupView) || !isCurrentEditorGroup(this.editorPartsView, this.groupView)) {
 			return;
 		}
 
 		this.groupsView.activateGroup(this.groupView.id);
-		void this.commandService.executeCommand('shortestpath.action.openNewTab');
+		void this.commandService.executeCommand(command);
 	}
 
 	private get tabCount(): number {

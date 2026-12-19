@@ -80,14 +80,14 @@ type WebViewMessage = LocalTestSavedMessage | SourceChangedMessage | UpdateMessa
 			}
 			return css;
 		};
-		const css = await loadCss(frontend.style);
 		const script = document.createElement('script');
 		script.src = frontend.script;
-		await new Promise<void>((resolve, reject) => {
+		const scriptReady = new Promise<void>((resolve, reject) => {
 			script.addEventListener('load', () => resolve(), { once: true });
 			script.addEventListener('error', () => reject(new Error('Failed to load Judger frontend')), { once: true });
 			document.head.append(script);
 		}).finally(() => script.remove());
+		const [css] = await Promise.all([loadCss(frontend.style), scriptReady]);
 		const mount = (window as JudgerWindow).mountEmbeddedJudger;
 		if (!mount) { throw new Error('Judger frontend did not register its mount function'); }
 		const codicons = document.createElement('link');

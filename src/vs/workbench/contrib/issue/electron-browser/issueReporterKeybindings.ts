@@ -10,15 +10,18 @@ import { Event } from '../../../../base/common/event.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { ResultKind } from '../../../../platform/keybinding/common/keybindingResolver.js';
 import { KeybindingsRegistry, KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IssueReporterEditorInput } from '../browser/issueReporterEditorInput.js';
-import { IssueReporterController, IssueReporterOpenContext } from './issueReporterController.js';
-import { IssueReporterOverlay } from '../browser/issueReporterOverlay.js';
+import { getLiveIssueReporter, onDidChangeInstances } from './issueReporterInstances.js';
+import type { IssueReporterOverlay } from '../browser/issueReporterOverlay.js';
+
+/** True while a report is open, including a dedicated window or an inactive editor tab. */
+const IssueReporterOpenContext = new RawContextKey<boolean>('issueReporterOpen', false);
 
 export const ISSUE_REPORTER_CAPTURE_SCREENSHOT_COMMAND_ID = 'workbench.action.issueReporter.captureScreenshot';
 export const ISSUE_REPORTER_TOGGLE_RECORDING_COMMAND_ID = 'workbench.action.issueReporter.toggleRecording';
@@ -39,11 +42,11 @@ export class IssueReporterOpenStateContribution extends Disposable {
 		super();
 		const ctx = IssueReporterOpenContext.bindTo(contextKeyService);
 		const update = () => {
-			this.issueReporterOpen = !!IssueReporterController.getAnyLiveInstance() || this.editorService.editors.some(e => e instanceof IssueReporterEditorInput);
+			this.issueReporterOpen = !!getLiveIssueReporter() || this.editorService.editors.some(e => e instanceof IssueReporterEditorInput);
 			ctx.set(this.issueReporterOpen);
 		};
 		this._register(this.editorService.onDidEditorsChange(update));
-		this._register(IssueReporterController.onDidChangeInstances(update));
+		this._register(onDidChangeInstances(update));
 		update();
 
 		this._register(Event.runAndSubscribe(dom.onDidRegisterWindow, ({ window, disposables }) => {
@@ -74,7 +77,7 @@ export class IssueReporterOpenStateContribution extends Disposable {
 registerWorkbenchContribution2(IssueReporterOpenStateContribution.ID, IssueReporterOpenStateContribution, WorkbenchPhase.AfterRestored);
 
 function withWizard(fn: (wizard: IssueReporterOverlay) => void): void {
-	const wizard = IssueReporterController.getAnyLiveInstance()?.getWizard();
+	const wizard = getLiveIssueReporter()?.getWizard();
 	if (wizard) {
 		fn(wizard);
 	}

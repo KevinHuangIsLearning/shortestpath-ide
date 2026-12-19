@@ -155,9 +155,10 @@ export async function finalizeNLS(
 export function postProcessNLS(
 	content: string,
 	indexMap: Map<string, number>,
-	preserveEnglish: boolean
+	preserveEnglish: boolean,
+	usedIndices?: Set<number>
 ): { code: string; edits: readonly TextEdit[] } {
-	return replaceInOutput(content, indexMap, preserveEnglish);
+	return replaceInOutput(content, indexMap, preserveEnglish, usedIndices);
 }
 
 // ============================================================================
@@ -313,7 +314,8 @@ function generateNLSSourceMap(
 function replaceInOutput(
 	content: string,
 	indexMap: Map<string, number>,
-	preserveEnglish: boolean
+	preserveEnglish: boolean,
+	usedIndices?: Set<number>
 ): { code: string; edits: readonly TextEdit[] } {
 	// Collect all matches first, then apply from back to front so that byte
 	// offsets remain valid. Each match becomes a TextEdit in terms of the
@@ -334,6 +336,7 @@ function replaceInOutput(
 				index = indexMap.get(placeholder);
 			}
 			if (index !== undefined) {
+				usedIndices?.add(index);
 				pending.push({ start: m.index, end: m.index + m[0].length, replacement: String(index) });
 			}
 		}
@@ -347,6 +350,7 @@ function replaceInOutput(
 			const placeholder = `%%NLS:${inner}%%`;
 			const index = indexMap.get(placeholder);
 			if (index !== undefined) {
+				usedIndices?.add(index);
 				pending.push({ start: m.index, end: m.index + m[0].length, replacement: `${index}${comma}null` });
 			}
 		}
@@ -358,6 +362,7 @@ function replaceInOutput(
 			const placeholder = `%%NLS2:${inner}%%`;
 			const index = indexMap.get(placeholder);
 			if (index !== undefined) {
+				usedIndices?.add(index);
 				pending.push({ start: m.index, end: m.index + m[0].length, replacement: String(index) });
 			}
 		}

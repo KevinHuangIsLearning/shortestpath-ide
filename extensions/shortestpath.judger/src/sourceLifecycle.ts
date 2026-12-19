@@ -56,6 +56,16 @@ export function reconcileSourceRecords(
 	saveLocation?: string,
 	migrateLegacy?: (recordId: string, source: string) => boolean,
 ): { deleted: string[]; renamed: SourceRename[] } {
+	// Recheck sources after the asynchronous scan. A single offline deletion
+	// or rename should not synchronously reopen every other problem. Include
+	// all backups of affected sources and validate them before any mutation.
+	const ordered = records.filter(({ srcPath, recordId }) =>
+		srcPath && recordId && ((renames.length && renamedSource(srcPath, renames)) || missing(srcPath))
+	);
+	if (!ordered.length) {
+		return { deleted: [], renamed: [] };
+	}
+
 	const deleted = new Set<string>(), moved = new Map<string, string>();
 	const storageRoots = [...roots, ...(saveLocation ? [saveLocation] : [])];
 	const rank = (record: DashboardRecord) => {
@@ -63,7 +73,7 @@ export function reconcileSourceRecords(
 		if (path.basename(record.recordId) !== MANIFEST_FILE) { return 1; }
 		return path.dirname(record.recordId) === problemDirectory(record.srcPath) ? 4 : 2;
 	};
-	const ordered = [...records].sort((a, b) => rank(b) - rank(a));
+	ordered.sort((a, b) => rank(b) - rank(a));
 	// Reject stale batches before any deletion or relocation can escape notification.
 	for (const record of ordered) {
 		if (record.recordFingerprint && record.recordId && record.srcPath && owned(record.srcPath, roots) && owned(record.recordId, storageRoots) && fs.existsSync(record.recordId)) {

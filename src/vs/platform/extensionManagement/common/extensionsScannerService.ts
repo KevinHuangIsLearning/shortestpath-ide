@@ -7,7 +7,7 @@ import { coalesce } from '../../../base/common/arrays.js';
 import { ThrottledDelayer } from '../../../base/common/async.js';
 import * as objects from '../../../base/common/objects.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
-import { getErrorMessage } from '../../../base/common/errors.js';
+import { getErrorMessage, onUnexpectedError } from '../../../base/common/errors.js';
 import { getNodeType, parse, ParseError } from '../../../base/common/json.js';
 import { getParseErrorMessage } from '../../../base/common/jsonErrorMessages.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
@@ -99,10 +99,19 @@ interface TranslationBundle {
 	};
 }
 
+function parseMessageBundle<T extends MessageBag | TranslationBundle = MessageBag>(content: string, errors: ParseError[]): T {
+	try {
+		return JSON.parse(content);
+	} catch {
+		// Keep support for comments, trailing commas and detailed parse diagnostics.
+		return parse(content, errors);
+	}
+}
+
 interface LocalizedMessages {
 	values: MessageBag | undefined;
 	default: URI | null;
-	defaultContents?: string | null;
+	defaultContents: string | null;
 }
 
 interface IBuiltInExtensionControl {
@@ -597,6 +606,7 @@ type NlsConfiguration = {
 
 class ExtensionsScanner extends Disposable {
 
+	private readonly pendingReads = new ResourceMap<Promise<string>>();
 	private readonly productQuality: string | undefined;
 	private readonly productBuiltInExtensionsEnabledWithAutoUpdates: Set<string>;
 
@@ -779,11 +789,23 @@ class ExtensionsScanner extends Disposable {
 		return extension;
 	}
 
+	// Concurrent language scans can share I/O, but each localizes its own mutable manifest.
+	private readManifestFile(resource: URI): Promise<string> {
+		let pending = this.pendingReads.get(resource);
+		if (!pending) {
+			pending = this.fileService.readFile(resource)
+				.then(file => file.value.toString())
+				.finally(() => this.pendingReads.delete(resource));
+			this.pendingReads.set(resource, pending);
+		}
+		return pending;
+	}
+
 	private async scanExtensionManifest(extensionLocation: URI): Promise<IScannedExtensionManifest> {
 		const manifestLocation = joinPath(extensionLocation, 'package.json');
 		let content;
 		try {
-			content = (await this.fileService.readFile(manifestLocation)).value.toString();
+			content = await this.readManifestFile(manifestLocation);
 		} catch (error) {
 			if (toFileOperationResult(error) !== FileOperationResult.FILE_NOT_FOUND) {
 				this.logService.error(this.formatMessage(extensionLocation, localize('fileReadFail', "Cannot read file {0}: {1}.", manifestLocation.path, error.message)));
@@ -815,10 +837,7 @@ class ExtensionsScanner extends Disposable {
 		if (localizedMessages) {
 			try {
 				const errors: ParseError[] = [];
-				// resolveOriginalMessageBundle returns null if localizedMessages.default === undefined;
-				const defaults = localizedMessages.defaultContents === undefined
-					? await this.resolveOriginalMessageBundle(localizedMessages.default, errors)
-					: localizedMessages.defaultContents === null ? undefined : parse(localizedMessages.defaultContents, errors);
+				const defaults = localizedMessages.defaultContents === null ? undefined : parseMessageBundle(localizedMessages.defaultContents, errors);
 				if (errors.length > 0) {
 					errors.forEach((error) => {
 						this.logService.error(this.formatMessage(extensionLocation, localize('jsonsParseReportErrors', "Failed to parse {0}: {1}.", localizedMessages.default?.path, getParseErrorMessage(error.error))));
@@ -852,24 +871,24 @@ class ExtensionsScanner extends Disposable {
 		const translationPath = nlsConfiguration.translations[translationId];
 
 		if (translationPath) {
+			// Language packs always need the original messages too. Start both
+			// reads together so concurrent scans can share the same package.nls.json.
+			const defaultContents = this.readManifestFile(defaultPackageNLS).catch(() => null);
+			let values: MessageBag | undefined;
 			try {
 				const translationResource = URI.file(translationPath);
-				const content = (await this.fileService.readFile(translationResource)).value.toString();
+				const content = await this.readManifestFile(translationResource);
 				const errors: ParseError[] = [];
-				const translationBundle: TranslationBundle = parse(content, errors);
+				const translationBundle = parseMessageBundle<TranslationBundle>(content, errors);
 				if (errors.length > 0) {
 					reportErrors(translationResource, errors);
-					return { values: undefined, default: defaultPackageNLS };
 				} else if (getNodeType(translationBundle) !== 'object') {
 					reportInvalidFormat(translationResource);
-					return { values: undefined, default: defaultPackageNLS };
 				} else {
-					const values = translationBundle.contents ? translationBundle.contents.package : undefined;
-					return { values: values, default: defaultPackageNLS };
+					values = translationBundle.contents?.package;
 				}
-			} catch (error) {
-				return { values: undefined, default: defaultPackageNLS };
-			}
+			} catch { /* Fall back to the original messages. */ }
+			return { values, default: defaultPackageNLS, defaultContents: await defaultContents };
 		} else {
 			let messageBundle;
 			try {
@@ -884,7 +903,7 @@ class ExtensionsScanner extends Disposable {
 			const result: LocalizedMessages = { values: undefined, default: original, defaultContents: originalContents };
 			if (contents !== null) {
 				const errors: ParseError[] = [];
-				const messages: MessageBag = parse(contents, errors);
+				const messages = parseMessageBundle(contents, errors);
 				if (errors.length > 0) {
 					reportErrors(localized, errors);
 				} else if (getNodeType(messages) !== 'object') {
@@ -895,21 +914,6 @@ class ExtensionsScanner extends Disposable {
 			}
 			return result;
 		}
-	}
-
-	/**
-	 * Parses original message bundle, returns null if the original message bundle is null.
-	 */
-	private async resolveOriginalMessageBundle(originalMessageBundle: URI | null, errors: ParseError[]): Promise<{ [key: string]: string } | undefined> {
-		if (originalMessageBundle) {
-			try {
-				const originalBundleContent = (await this.fileService.readFile(originalMessageBundle)).value.toString();
-				return parse(originalBundleContent, errors);
-			} catch (error) {
-				/* Ignore Error */
-			}
-		}
-		return;
 	}
 
 	/**
@@ -937,7 +941,7 @@ class ExtensionsScanner extends Disposable {
 
 	private async readMessageBundle(resource: URI): Promise<string | null | undefined> {
 		try {
-			return (await this.fileService.readFile(resource)).value.toString();
+			return await this.readManifestFile(resource);
 		} catch (error) {
 			// Keep an unreadable existing bundle distinct from a missing locale.
 			if (toFileOperationResult(error) !== FileOperationResult.FILE_NOT_FOUND && await this.fileService.exists(resource)) {
@@ -987,7 +991,7 @@ class CachedExtensionsScanner extends ExtensionsScanner {
 			this.logService.debug('Using cached extensions scan result', input.type === ExtensionType.System ? 'system' : 'user', input.location.toString());
 			// Each cache file needs validating on its own, scanning one language says nothing about the others
 			this.pendingValidations.set(cacheFile, input);
-			this.cacheValidatorThrottler.trigger(() => this.validatePendingCaches());
+			this.cacheValidatorThrottler.trigger(() => this.validatePendingCaches()).catch(onUnexpectedError);
 			// The cache was just parsed, so no other caller shares this array.
 			for (const extension of cacheContents.result) {
 				extension.location = URI.revive(extension.location);
@@ -1039,9 +1043,12 @@ class CachedExtensionsScanner extends ExtensionsScanner {
 
 		const actual = cacheContents.result;
 		const expected = await super.scanExtensions(input);
-		// Compare in the on-disk format without duplicating the entire scan in memory.
-		if (Array.isArray(actual) && expected.length === actual.length && expected.every((extension, index) =>
-			objects.equals(JSON.parse(JSON.stringify(extension)), actual[index]))) {
+		// The writer normally preserves property order. Fall back to structural
+		// comparison for reordered keys, keeping temporary copies to one manifest.
+		if (Array.isArray(actual) && expected.length === actual.length && expected.every((extension, index) => {
+			const serialized = JSON.stringify(extension);
+			return serialized === JSON.stringify(actual[index]) || objects.equals(JSON.parse(serialized), actual[index]);
+		})) {
 			// Cache is valid and running with it is perfectly fine...
 			return;
 		}

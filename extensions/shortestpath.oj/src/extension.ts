@@ -221,11 +221,13 @@ type ProblemPanelActions = {
 	loadStress(problem: ImportedProblem): Promise<StressContext>;
 	startStress(problem: ImportedProblem, submissionId: string, rounds: number): Promise<StressTask>;
 	addStressCounterExample(problem: ImportedProblem, task: StressTask, sourcePath?: string): Promise<void>;
-	loadSubmissionHistory(problem: ImportedProblem): Promise<SubmissionHistoryEntry[]>;
+	loadPanelHistory(problem: ImportedProblem): Promise<{
+		submissions: SubmissionHistoryEntry[];
+		editorial: EditorialResult | undefined;
+		previousStatements: ProblemStatementSnapshot[];
+	}>;
 	saveSubmissionHistory(problem: ImportedProblem, submission: SubmissionHistoryEntry): Promise<void>;
-	loadEditorial(problem: ImportedProblem): Promise<EditorialResult | undefined>;
 	saveEditorial(problem: ImportedProblem, editorial: EditorialResult): Promise<void>;
-	loadPreviousStatements(problem: ImportedProblem): Promise<ProblemStatementSnapshot[]>;
 	deletePreviousStatement(problem: ImportedProblem, versionIndex: number): Promise<ProblemStatementSnapshot[]>;
 };
 
@@ -349,11 +351,7 @@ class ShortestPathOjProblemPanel {
 				rating => this.actions.saveRating(state.problem, rating),
 				() => { if (this.state === state) { this.render(); } },
 			);
-			void Promise.all([
-				this.actions.loadSubmissionHistory(problem),
-				this.actions.loadEditorial(problem),
-				this.actions.loadPreviousStatements(problem),
-			]).then(([submissions, editorial, previousStatements]) => {
+			void this.actions.loadPanelHistory(problem).then(({ submissions, editorial, previousStatements }) => {
 				if (this.state !== state || state.problem.ref !== problem.ref) {
 					return;
 				}
@@ -1529,12 +1527,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 			void mutateWorkspaceProblemCache(cache => {
 				cache.problems[problem.ref] ??= problem;
 				touchWorkspaceProblemCache(cache, problem.ref);
-			}, true).catch(error => console.error('Failed to record ShortestPath OJ cache use.', error));
+			}, { write: true, ref: problem.ref }).catch(error => console.error('Failed to record ShortestPath OJ cache use.', error));
 		},
 		stopRecovery: () => recovery.stop(),
 		retryConnection: () => recovery.retry(),
 		sourceChanged: async (problem, previous, sourcePath) => {
-			await mutateWorkspaceProblemCache(cache => { cache.sourcePaths[problem.ref] = sourcePath; }, true);
+			await mutateWorkspaceProblemCache(cache => { cache.sourcePaths[problem.ref] = sourcePath; }, { write: true, ref: problem.ref });
 			if (previous) { await vscode.commands.executeCommand('judger.rebindProblemSource', previous, sourcePath); }
 		},
 		login: () => recovery.login(),
@@ -1587,22 +1585,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 			return result.task;
 		},
 		addStressCounterExample: (problem, task, sourcePath) => addStressCounterExampleToLocalTests(problem, task, sourcePath),
-		loadSubmissionHistory: problem => mutateWorkspaceProblemCache(cache => cache.submissions[problem.ref] ?? [], false),
+		// Cache operations are serialized and each reads the workspace. Load the
+		// three fields from one snapshot without retaining other problems.
+		loadPanelHistory: problem => mutateWorkspaceProblemCache(cache => ({
+			submissions: cache.submissions[problem.ref] ?? [],
+			editorial: cache.editorials[problem.ref],
+			previousStatements: cache.previousStatements[problem.ref] ?? [],
+		}), { write: false }),
 		saveSubmissionHistory: (problem, submission) => mutateWorkspaceProblemCache(cache => {
 			cache.submissions[problem.ref] = mergeSubmissionHistory(cache.submissions[problem.ref] ?? [], submission);
-		}, true),
-		loadEditorial: problem => mutateWorkspaceProblemCache(cache => cache.editorials[problem.ref], false),
+		}, { write: true, ref: problem.ref }),
 		saveEditorial: (problem, editorial) => mutateWorkspaceProblemCache(cache => {
 			if (editorial.state === 'available') {
 				cache.editorials[problem.ref] = editorial;
 			}
-		}, true),
-		loadPreviousStatements: problem => mutateWorkspaceProblemCache(cache => cache.previousStatements[problem.ref] ?? [], false),
+		}, { write: true, ref: problem.ref }),
 		deletePreviousStatement: (problem, versionIndex) => mutateWorkspaceProblemCache(cache => {
 			const versions = cache.previousStatements[problem.ref] ?? [];
 			cache.previousStatements[problem.ref] = versions.filter((_, index) => index !== versionIndex);
 			return cache.previousStatements[problem.ref];
-		}, true),
+		}, { write: true, ref: problem.ref }),
 	}, unknownStressStarts);
 	const contentFromCache = (cache: WorkspaceProblemCache, ref: string | undefined): SolveContent | undefined => {
 		if (!ref || !cache.sourcePaths[ref]) { return undefined; }
@@ -1742,7 +1744,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 					cache.sourcePaths[problem.ref] = cph.sourcePath;
 				}
 				return { action, cph };
-			}, true);
+			}, { write: true, ref: problem.ref });
 			if (!cph.succeeded) {
 				output.appendLine(`ShortestPath Judger did not accept samples for ${problem.ref}.`);
 			}
@@ -1754,7 +1756,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 				if (previous && hasProblemStatementChanged(previous, problem)) { cache.previousStatements[problem.ref] = appendPreviousStatementVersion(cache.previousStatements[problem.ref] ?? [], previous); }
 				cache.problems[problem.ref] = problem;
 				touchWorkspaceProblemCache(cache, problem.ref);
-			}, true);
+			}, { write: true, ref: problem.ref });
 		},
 		async activateProblem(problem, resumed, isCurrent) {
 			const sourcePath = (await readWorkspaceProblemCache(problem.ref)).sourcePaths[problem.ref];
@@ -1790,7 +1792,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 				cache.problems[problemRef] = applyProblemState(problem, state);
 				if (capabilities) { cache.problems[problemRef].capabilities = capabilities; }
 				return true;
-			}, applied => applied);
+			}, { write: true, ref: problemRef, when: applied => applied });
 			if (applied) {
 				panel.updateProblemState(problemRef, state, capabilities);
 			}
@@ -1932,7 +1934,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 				workspaceCacheRecordLocations.get(cache)?.delete(ref);
 				for (const key of hintAnswerCache.keys()) { if (key.startsWith(`${ref}/`)) { hintAnswerCache.delete(key); } }
 			}
-		}, true);
+		}, { write: true });
 	}));
 	context.subscriptions.push(vscode.commands.registerCommand('shortestpath.oj.getTimerForJudger', async (url: string, sourcePath: string) => {
 		const activeTimer = panel.getTimerForJudger(url, sourcePath);
@@ -2080,12 +2082,10 @@ function createEmptyWorkspaceProblemCache(): WorkspaceProblemCache {
 	};
 }
 
-function readWorkspaceProblemCache(access?: string | ((cache: WorkspaceProblemCache) => string | undefined)): Promise<WorkspaceProblemCache> {
-	return mutateWorkspaceProblemCache(cache => {
-		const ref = typeof access === 'function' ? access(cache) : access;
-		if (ref && touchWorkspaceProblemCache(cache, ref)) { workspaceCachesNeedingRewrite.add(cache); }
-		return cache;
-	}, false);
+type WorkspaceProblemAccess = string | ((cache: WorkspaceProblemCache) => string | undefined);
+
+function readWorkspaceProblemCache(access?: WorkspaceProblemAccess): Promise<WorkspaceProblemCache> {
+	return mutateWorkspaceProblemCache(cache => cache, { write: false, access });
 }
 
 async function ensureWorkspaceCacheMigration(directory: vscode.Uri, source: vscode.Uri): Promise<void> {
@@ -2200,8 +2200,10 @@ async function readWorkspaceProblemCacheFiles(directory = getWorkspaceCacheDirec
 					continue;
 				}
 				const originalRecord = JSON.parse(content) as Partial<WorkspaceProblemRecord>;
-				const record = discardLegacyReadingText({ ...originalRecord, editorial: undefined, previousStatements: [] });
-				needsRewrite ||= JSON.stringify(record) !== JSON.stringify(originalRecord);
+				const snapshot = { ...originalRecord, editorial: undefined, previousStatements: [] };
+				const record = discardLegacyReadingText(snapshot);
+				needsRewrite ||= record !== snapshot || originalRecord.editorial !== undefined
+					|| !Array.isArray(originalRecord.previousStatements) || originalRecord.previousStatements.length !== 0;
 				if ((record.version !== 1 && record.version !== workspaceProblemRecordVersion) || !record.problem || typeof record.problem !== 'object') {
 					continue;
 				}
@@ -2352,7 +2354,7 @@ function sanitizeSubmissionHistory(value: unknown): { entries: SubmissionHistory
 	};
 }
 
-async function writeWorkspaceProblemCache(cache: WorkspaceProblemCache, enforceLimit = true, directory = getWorkspaceCacheDirectoryUri()): Promise<void> {
+async function writeWorkspaceProblemCache(cache: WorkspaceProblemCache, enforceLimit = true, directory = getWorkspaceCacheDirectoryUri(), changedRef?: string): Promise<void> {
 	await vscode.workspace.fs.createDirectory(directory);
 	assertUniqueWorkspaceProblemRecordFileNames(Object.keys(cache.problems));
 	const evictions = new Set(enforceLimit ? getWorkspaceProblemCacheEvictions(cache) : []);
@@ -2363,17 +2365,22 @@ async function writeWorkspaceProblemCache(cache: WorkspaceProblemCache, enforceL
 		workspaceCacheSourceContents.set(cache, sourceContent);
 	}
 	const recordContents = workspaceCacheRecordContents.get(cache) ?? new Map<string, string>();
-	const writes = await Promise.allSettled(Object.entries(cache.problems).filter(([ref]) => !evictions.has(ref)).map(async ([problemRef, problem]) => {
+	// Single-record saves and recency updates still maintain the shared index.
+	// Repairs, migrations, eviction and multi-file changes require a full pass.
+	const refs = changedRef && !evictions.size && !workspaceCachesNeedingRewrite.has(cache)
+		? (Object.hasOwn(cache.problems, changedRef) ? [changedRef] : [])
+		: Object.keys(cache.problems).filter(ref => !evictions.has(ref));
+	const writes = await Promise.allSettled(refs.map(async problemRef => {
 		const record: WorkspaceProblemRecord = {
 			version: workspaceProblemRecordVersion,
-			problem,
+			problem: cache.problems[problemRef],
 			sourcePath: cache.sourcePaths[problemRef],
 			submissions: cache.submissions[problemRef] ?? [],
 			editorial: undefined,
 			previousStatements: [],
 			lastUsedAt: cache.lastUsedAt[problemRef] ?? 0,
 		};
-		const persisted = discardLegacyReadingText({ ...record, editorial: undefined, previousStatements: [] });
+		const persisted = discardLegacyReadingText(record);
 		const content = `${JSON.stringify(persisted, undefined, '\t')}\n`;
 		if (recordContents.get(problemRef) !== content) {
 			const location = workspaceCacheRecordLocations.get(cache)?.get(problemRef);
@@ -2397,15 +2404,22 @@ async function writeWorkspaceProblemCache(cache: WorkspaceProblemCache, enforceL
 	workspaceCachesNeedingRewrite.delete(cache);
 }
 
-function mutateWorkspaceProblemCache<T>(mutation: (cache: WorkspaceProblemCache) => T | Promise<T>, alwaysWrite: boolean | ((result: T) => boolean)): Promise<T> {
+function mutateWorkspaceProblemCache<T>(
+	mutation: (cache: WorkspaceProblemCache) => T | Promise<T>,
+	options: { write: false; access?: WorkspaceProblemAccess } | { write: true; ref?: string; when?: (result: T) => boolean },
+): Promise<T> {
 	const operation = workspaceCacheMutationTail.then(async () => {
 		const directory = getWorkspaceCacheDirectoryUri();
 		const source = vscode.Uri.joinPath(vscode.workspace.workspaceFolders![0].uri, workspaceCacheDirectoryName);
 		await ensureWorkspaceCacheMigration(directory, source);
 		const cache = await readWorkspaceProblemCacheFiles(directory);
 		const result = await mutation(cache);
-		if ((typeof alwaysWrite === 'function' ? alwaysWrite(result) : alwaysWrite) || workspaceCachesNeedingRewrite.has(cache) || getWorkspaceProblemCacheEvictions(cache).length > 0) {
-			await writeWorkspaceProblemCache(cache, true, directory);
+		const access = options.write ? undefined : options.access;
+		const ref = typeof access === 'function' ? access(cache) : access;
+		const touched = ref && touchWorkspaceProblemCache(cache, ref) ? ref : undefined;
+		const changed = options.write && (!options.when || options.when(result));
+		if (changed || touched || workspaceCachesNeedingRewrite.has(cache) || getWorkspaceProblemCacheEvictions(cache).length > 0) {
+			await writeWorkspaceProblemCache(cache, true, directory, options.write ? options.ref : touched);
 		}
 		return result;
 	});
@@ -2915,6 +2929,11 @@ function renderStatement(problem: ImportedProblem, previousStatements: ProblemSt
 		.filter((entry): entry is [string, string, MarkdownContent] => entry[2] !== undefined)
 		.map(([key, title, content]) => `<details class="section-collapsible" data-persist-key="statement:${key}" open><summary><h2>${title}</h2></summary><div data-copy-protected data-i18n-ignore>${renderMarkdownContent(content, selected.url)}</div></details>`)
 		.join('');
+	// The embedded Judger supplies its own samples. Avoid building a second copy on every update.
+	if (integrated && statementVersionIndex === 0) {
+		return `${statement}${renderPublicContent(selected)}<details class="samples section-collapsible" data-persist-key="statement:samples" open><summary class="samples-heading"><h2>${localize('样例')}</h2><div id="oj-local-tests-toolbar"></div></summary><div id="oj-local-tests"></div></details>`;
+	}
+	if (selected.publicContent?.interaction) { return statement + renderPublicContent(selected); }
 	const samples = selected.samples
 		.map((sample, index) => {
 			const io = `<article class="sample">
@@ -2936,10 +2955,7 @@ function renderStatement(problem: ImportedProblem, previousStatements: ProblemSt
 			return `${io}${explanation}`;
 		})
 		.join('');
-	if (integrated && statementVersionIndex === 0) {
-		return `${statement}${renderPublicContent(selected)}<details class="samples section-collapsible" data-persist-key="statement:samples" open><summary class="samples-heading"><h2>${localize('样例')}</h2><div id="oj-local-tests-toolbar"></div></summary><div id="oj-local-tests"></div></details>`;
-	}
-	return `${statement}${renderPublicContent(selected)}${!selected.publicContent?.interaction && samples ? `<details class="samples section-collapsible" data-persist-key="statement:samples" open><summary><h2>${localize('样例')}</h2></summary>${samples}</details>` : ''}`;
+	return `${statement}${renderPublicContent(selected)}${samples ? `<details class="samples section-collapsible" data-persist-key="statement:samples" open><summary><h2>${localize('样例')}</h2></summary>${samples}</details>` : ''}`;
 }
 
 function renderStatementVersionControl(previousStatements: ProblemStatementSnapshot[], statementVersionIndex: number): string {

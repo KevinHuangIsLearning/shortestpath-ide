@@ -112,6 +112,7 @@ jobs:
           exec { npm run install-oi-extensions }
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - run: rustup target add wasm32-unknown-unknown
       - name: Build bundled OI extensions
         run: npm run compile-oi-extensions
       - name: Add bundled MinGW Lite compiler
@@ -142,11 +143,18 @@ jobs:
           if (-not (Test-Path -LiteralPath $destination -PathType Leaf) -or (Get-Item -LiteralPath $destination).Length -lt 20MB) {
             throw "The bundled clangd archive was not downloaded correctly."
           }
+      - name: Precompile Windows Judger runner
+        shell: cmd
+        run: |
+          call "%vs2022_install%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          node extensions/shortestpath.judger/scripts/build-native-runner.mts
       - name: Build Windows package
         shell: pwsh
         run: npm run gulp vscode-win32-x64-min
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - name: Verify packaged Judger runner
+        run: node extensions/shortestpath.judger/scripts/build-native-runner.mts --verify ../VSCode-win32-x64/resources/app/extensions/shortestpath.judger/dist
 
       - name: Prepare Inno updater
         shell: pwsh
@@ -183,9 +191,11 @@ jobs:
             -RequirePortableData
           $requiredExtensionEntries = @(
             'resources\app\extensions\shortestpath.judger\dist\extension.js',
+            'resources\app\extensions\shortestpath.judger\dist\output_comparison.wasm',
             'resources\app\extensions\usernamehw.errorlens\dist\extension.js',
             'resources\app\extensions\shortestpath.setup\out\extension.js',
             'resources\app\extensions\shortestpath.oj\dist\extension.js',
+            'resources\app\extensions\shortestpath.oj\dist\markdownRenderer.js',
             'resources\app\extensions\shortestpath.oj\out\protectedReader.bundle.js',
             'resources\app\extensions\shortestpath.draw\dist\extension.js',
             'resources\app\extensions\shortestpath.draw\dist\webview.js',
@@ -195,7 +205,8 @@ jobs:
             'resources\app\extensions\shortestpath.ojbetter\resources\vendor\atcoder-better.user.js.txt',
             'resources\app\extensions\shortestpath.ojbetter\resources\vendor\codeforces-better.user.js.txt',
             'resources\app\extensions\danielpinto8zz6.c-cpp-compile-run\dist\extension.js',
-            'resources\app\extensions\llvm-vs-code-extensions.vscode-clangd\out\bundle.js'
+            'resources\app\extensions\llvm-vs-code-extensions.vscode-clangd\out\bundle.js',
+            'resources\app\extensions\llvm-vs-code-extensions.vscode-clangd\out\installer.js'
           )
           foreach ($entry in $requiredExtensionEntries) {
             $entryPath = Join-Path $destination $entry
@@ -264,8 +275,11 @@ jobs:
           npm run install-oi-extensions
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - run: rustup target add wasm32-unknown-unknown
       - name: Build bundled OI extensions
         run: npm run compile-oi-extensions
+      - name: Precompile macOS Judger runner
+        run: node extensions/shortestpath.judger/scripts/build-native-runner.mts
       - name: Build macOS package
         run: npm run gulp vscode-darwin-arm64-min
         env:
@@ -273,11 +287,14 @@ jobs:
       - name: Archive macOS application
         run: |
           app="../VSCode-darwin-arm64/ShortestPath IDE.app"
+          node extensions/shortestpath.judger/scripts/build-native-runner.mts --verify "$app/Contents/Resources/app/extensions/shortestpath.judger/dist"
           for entry in \
             "shortestpath.judger/dist/extension.js" \
+            "shortestpath.judger/dist/output_comparison.wasm" \
             "usernamehw.errorlens/dist/extension.js" \
             "shortestpath.setup/out/extension.js" \
             "shortestpath.oj/dist/extension.js" \
+            "shortestpath.oj/dist/markdownRenderer.js" \
             "shortestpath.oj/out/protectedReader.bundle.js" \
             "shortestpath.draw/dist/extension.js" \
             "shortestpath.draw/dist/webview.js" \
@@ -287,7 +304,8 @@ jobs:
             "shortestpath.ojbetter/resources/vendor/atcoder-better.user.js.txt" \
             "shortestpath.ojbetter/resources/vendor/codeforces-better.user.js.txt" \
             "danielpinto8zz6.c-cpp-compile-run/dist/extension.js" \
-            "llvm-vs-code-extensions.vscode-clangd/out/bundle.js"; do
+            "llvm-vs-code-extensions.vscode-clangd/out/bundle.js" \
+            "llvm-vs-code-extensions.vscode-clangd/out/installer.js"; do
             test -f "$app/Contents/Resources/app/extensions/$entry" || {
               echo "Required extension entry file was not packaged: $entry" >&2
               exit 1

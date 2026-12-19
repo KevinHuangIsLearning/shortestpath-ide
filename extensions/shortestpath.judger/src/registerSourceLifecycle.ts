@@ -28,7 +28,12 @@ export function registerSourceLifecycle(context: vscode.ExtensionContext, change
 		if (records.some(record => record.sourceMissing) || renames.length) { await prepare?.(); }
 		const result = reconcileSourceRecords(records, folders, [...renames], getProblemDirectory, saveLocation, migrateProblemRecord);
 		renames.length = 0;
-		for (const source of result.deleted) { for (const [key, value] of identities) { if (value === source) { identities.delete(key); } } }
+		if (result.deleted.length) {
+			const deleted = new Set(result.deleted);
+			for (const [key, source] of identities) {
+				if (deleted.has(source)) { identities.delete(key); }
+			}
+		}
 		for (const record of records) { if (record.srcPath && record.sourceAvailable) { remember(record.srcPath); } }
 		for (const rename of result.renamed) { remember(rename.newPath); }
 		if (result.deleted.length || result.renamed.length) { await changed(result); }

@@ -2,9 +2,8 @@ import * as vscode from 'vscode';
 import { getJudgeViewProvider, updateJudgeVisibility } from '../extension';
 import { getProblem, saveProblem } from '../parser';
 import { pauseProblemTimer, resumeProblemTimer } from '../problemTimer';
-import { usesIntegratedTests } from '../integratedTests';
 import { getProblemForDocument, localProblemDraft } from '../utils';
-import { getAutoShowJudgePref, getDefaultOnlineJudge } from '../preferences';
+import { getDefaultOnlineJudge } from '../preferences';
 import { setOnlineJudgeEnv } from '../compiler';
 import { getRefreshSourcePath, JudgeDocument, shouldClearJudgeForActiveDocument } from './judgeLifecycle';
 import { Problem } from '../types';
@@ -81,14 +80,6 @@ const refreshJudgeForSource = (document: JudgeDocument, problemArg: Problem | un
 			problem: undefined,
 		});
 		return;
-	}
-
-	if (
-		!usesIntegratedTests(problem) &&
-		getAutoShowJudgePref() &&
-		getJudgeViewProvider().isViewUninitialized()
-	) {
-		vscode.commands.executeCommand('judger.judgeView.focus');
 	}
 
 	globalThis.logger.log('Sent problem @', Date.now());

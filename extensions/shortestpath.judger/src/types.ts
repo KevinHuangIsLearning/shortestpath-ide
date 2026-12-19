@@ -475,12 +475,15 @@ export type StressStatusCommand = {
     total?: number;
 };
 
+// The testcase panel receives the full diff separately. The dialog needs only its summary.
+export type StressFailureResult = Pick<RunResult, 'stdout' | 'stderr'> & { diff?: Pick<DiffResult, 'summary'> };
+
 export type StressFailureCommand = {
     command: 'stress-failure';
     runId: number;
     iteration: number;
     testcase: TestCase;
-    result: RunResult;
+    result: StressFailureResult;
 };
 
 export type StressFinishedCommand = {
@@ -511,7 +514,7 @@ export type StressSessionState = {
     failure?: {
         iteration: number;
         testcase: TestCase;
-        result: RunResult;
+        result: StressFailureResult;
     };
     finished?: {
         state: 'passed' | 'found' | 'stopped' | 'error';
@@ -538,6 +541,7 @@ export type VSToWebViewMessage =
     | { command: 'testcase-changed'; srcPath: string; action: CaseAction; testcase: TestCase }
     | { command: 'show-json-import'; srcPath: string }
     | { command: 'testcases-imported'; srcPath: string; tests: TestCase[]; replace?: boolean }
+    | { command: 'run-all-compile-failed'; srcPath: string; name: string; tests: TestCase[]; result: Omit<RunResult, 'id'> }
     | ResultCommand
     | RunningCommand
     | CheckingCommand

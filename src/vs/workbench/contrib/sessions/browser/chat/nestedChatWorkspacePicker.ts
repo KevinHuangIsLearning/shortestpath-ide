@@ -28,9 +28,8 @@ import { INestedChatFolderInfo, INestedChatWorkspace, INestedChatWorkspaceSuppor
 import { BranchPicker, IBranchPickerState } from './branchPicker.js';
 import { IsolationPicker } from './isolationPicker.js';
 import { INoWorkspaceChoicePresentation } from './noWorkspaceChoice.js';
-import { createSessionPickerToolbar } from './sessionPickerToolbar.js';
+import { createSessionPickerToolbar, WORKSPACE_PICKER_LIST_OPTIONS } from './sessionPickerToolbar.js';
 import { IComposerRepositoryControls } from './newChatComposerInput.js';
-import { WORKSPACE_PICKER_LIST_OPTIONS } from './sessionWorkspacePicker.js';
 
 // #region --- Model ---
 

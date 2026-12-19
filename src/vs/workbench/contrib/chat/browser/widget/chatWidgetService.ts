@@ -19,7 +19,7 @@ import { IChatService } from '../../common/chatService/chatService.js';
 import { ChatAgentLocation } from '../../common/constants.js';
 import { ChatViewId, ChatViewPaneTarget, IChatWidget, IChatWidgetRevealer, IChatWidgetService, IQuickChatService, isIChatResourceViewContext, isIChatViewViewContext } from '../chat.js';
 import { IChatViewHostService } from '../chatViewHost.js';
-import { ChatEditor, IChatEditorOptions } from '../widgetHosts/editor/chatEditor.js';
+import type { IChatEditorOptions } from '../widgetHosts/editor/chatEditor.js';
 import { ChatEditorInput, isChatEditor } from '../widgetHosts/editor/chatEditorInput.js';
 
 /** How long a chat that was just opened is given to be shown by a widget. */
@@ -216,7 +216,7 @@ export class ChatWidgetService extends Disposable implements IChatWidgetService 
 				}
 			}, target);
 			this.logService.trace(`[ChatWidgetService] openSession done total=${Date.now() - t0}ms uri=${sessionResource.toString()} path=editor`);
-			return pane instanceof ChatEditor ? pane.widget : undefined;
+			return isChatEditor(pane) ? pane.widget : undefined;
 		} finally {
 			modelRef?.dispose();
 		}

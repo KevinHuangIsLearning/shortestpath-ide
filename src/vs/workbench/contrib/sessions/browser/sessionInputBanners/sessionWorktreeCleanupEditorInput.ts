@@ -12,6 +12,7 @@ import { EditorInput } from '../../../../common/editor/editorInput.js';
 export class SessionWorktreeCleanupEditorInput extends EditorInput {
 
 	static readonly ID = 'sessions.input.sessionWorktreeCleanup';
+	static readonly EDITOR_ID = 'sessions.editor.sessionWorktreeCleanup';
 
 	readonly resource = undefined;
 

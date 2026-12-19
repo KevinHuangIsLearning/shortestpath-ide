@@ -20,15 +20,32 @@
 #include <csignal>
 #include <fcntl.h>
 #include <sys/resource.h>
+#include <sys/select.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <libproc.h>
+#include <mach/mach_time.h>
 #else
 #include <time.h>
 #endif
 static volatile sig_atomic_t childPid = 0;
 static void stopChild(int) { if (childPid > 0) kill(-childPid, SIGKILL); }
+
+// Only the parent changes its mask. Block SIGCHLD between wait4 and pselect
+// so even a child that exits during a resource check wakes us immediately.
+static bool prepareExitNotification(sigset_t& waitMask) {
+	struct sigaction action{};
+	action.sa_handler = [](int) {};
+	action.sa_flags = SA_NOCLDSTOP;
+	sigemptyset(&action.sa_mask);
+	sigset_t blocked;
+	sigemptyset(&blocked);
+	sigaddset(&blocked, SIGCHLD);
+	if (sigaction(SIGCHLD, &action, nullptr) != 0 || sigprocmask(SIG_BLOCK, &blocked, &waitMask) != 0) return false;
+	sigdelset(&waitMask, SIGCHLD);
+	return true;
+}
 #endif
 
 // CPU limit and a separate wall watchdog: startup waits must not consume the CPU budget.
@@ -103,6 +120,10 @@ int main(int argc, char** argv) {
 	DWORD exitCode; GetExitCodeProcess(process.hProcess, &exitCode); code = static_cast<int>(exitCode);
 	CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(job); CloseHandle(input); CloseHandle(output); CloseHandle(error);
 #else
+#ifdef __APPLE__
+	mach_timebase_info_data_t timebase{};
+	if (mach_timebase_info(&timebase) != KERN_SUCCESS || timebase.denom == 0) return 3;
+#endif
 	pid_t pid = fork();
 	if (pid < 0) return 3;
 	if (pid == 0) {
@@ -113,6 +134,9 @@ int main(int argc, char** argv) {
 		execl(argv[1], argv[1], static_cast<char*>(nullptr)); _exit(127);
 	}
 	childPid = pid; setpgid(pid, pid); std::signal(SIGTERM, stopChild); std::signal(SIGINT, stopChild);
+	sigset_t waitMask;
+	const bool notifyOnExit = prepareExitNotification(waitMask);
+	const timespec interval{0, 5'000'000};
 	int status = 0; rusage usage{};
 	for (;;) {
 		pid_t result = wait4(pid, &status, WNOHANG, &usage);
@@ -122,10 +146,12 @@ int main(int argc, char** argv) {
 		const auto outSize = std::filesystem::file_size(argv[3], outError);
 		const auto errSize = std::filesystem::file_size(argv[4], errError);
 		if (!outError && !errError && (outSize > maxOutput || errSize > maxOutput)) { stopChild(0); }
-		#ifdef __APPLE__
+#ifdef __APPLE__
 		rusage_info_v2 liveUsage{};
 		if (proc_pid_rusage(pid, RUSAGE_INFO_V2, reinterpret_cast<rusage_info_t*>(&liveUsage)) == 0) {
-			cpu = (liveUsage.ri_user_time + liveUsage.ri_system_time) / 1000000;
+			// proc_pid_rusage reports Mach ticks. wait4 below already returns timevals.
+			const auto ticks = liveUsage.ri_user_time + liveUsage.ri_system_time;
+			cpu = ticks * timebase.numer / timebase.denom / 1000000;
 		}
 #else
 		clockid_t cpuClock; timespec liveUsage{};
@@ -135,7 +161,9 @@ int main(int argc, char** argv) {
 #endif
 		const auto wallMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 		if (exceededLimit(cpu, wallMs, cpuLimit, wallLimit)) { timedOut = true; stopChild(0); }
-		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		if (!notifyOnExit || (pselect(0, nullptr, nullptr, nullptr, &interval, &waitMask) < 0 && errno != EINTR)) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
 	}
 	// Do not leave descendants running after their original parent exits.
 	kill(-pid, SIGKILL); childPid = 0;

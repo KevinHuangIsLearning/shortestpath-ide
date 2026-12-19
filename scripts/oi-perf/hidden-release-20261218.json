@@ -1,0 +1,508 @@
+{
+	"launch": "open",
+	"target": {
+		"hidden": true,
+		"uiState": {
+			"mode": 1,
+			"x": 0,
+			"y": 0,
+			"width": 1440,
+			"height": 900
+		},
+		"actualBounds": {
+			"x": 0,
+			"y": 33,
+			"width": 1440,
+			"height": 900
+		}
+	},
+	"packaged": true,
+	"revision": "2ce10e7a3b7f0c99d6503266a79637b61c5384f3",
+	"version": "1.150.0",
+	"cpu": "Apple M5",
+	"ramGiB": 24,
+	"compiler": "g++-16 (Homebrew GCC 16.2.0) 16.2.0",
+	"startupMs": 1300,
+	"clangd": {
+		"probeStartMs": 1643,
+		"diagnosticMs": 1897,
+		"completionMs": 1917
+	},
+	"traced": false,
+	"probeMarksMs": {
+		"launchReturned": 76,
+		"debugPort": 276,
+		"connected": 449,
+		"workbenchPage": 449,
+		"domReadyObserved": 480,
+		"boundsChecked": 484,
+		"editorObserved": 921,
+		"firstPressDuration": 379
+	},
+	"startupMarksMs": {
+		"timeOrigin": 123,
+		"didStartMain": 220,
+		"willLoadMainBundle": 122,
+		"didLoadMainBundle": 220,
+		"willConfigureCommandlineSwitches": 220,
+		"didConfigureCommandlineSwitches": 221,
+		"willGetUserDataPath": 221,
+		"didGetUserDataPath": 221,
+		"willStartCrashReporter": 221,
+		"didStartCrashReporter": 231,
+		"willRegisterSchemesAsPrivileged": 231,
+		"didRegisterSchemesAsPrivileged": 231,
+		"willRegisterListeners": 231,
+		"didRegisterListeners": 231,
+		"willGetPreferredSystemLanguages": 231,
+		"didGetPreferredSystemLanguages": 232,
+		"willGenerateNls": 232,
+		"willWaitForAppReady": 232,
+		"didWaitForAppReady": 263,
+		"mainAppReady": 263,
+		"willResolveNlsConfiguration": 263,
+		"didGenerateNls": 275,
+		"willBootstrapESM": 275,
+		"willLoadNls": 275,
+		"didResolveNlsConfiguration": 275,
+		"didLoadNls": 278,
+		"didBootstrapESM": 278,
+		"willRunMainBundle": 278,
+		"willCreateMainServices": 293,
+		"registerFilesystem/file": 294,
+		"registerFilesystem/vscode-userdata": 295,
+		"didCreateMainServices": 301,
+		"willInitMainServices": 301,
+		"didRunMainBundle": 304,
+		"didInitMainServices": 311,
+		"willStartMainServer": 311,
+		"didStartMainServer": 312,
+		"willStartCodeApplication": 313,
+		"willResolveStartupShellEnv": 313,
+		"willResolveMachineId": 314,
+		"willInitAppServices": 314,
+		"didResolveMachineId": 331,
+		"didInitAppServices": 331,
+		"willInitChannels": 332,
+		"didInitChannels": 333,
+		"willSetupProtocolUrlHandlers": 333,
+		"didSetupProtocolUrlHandlers": 333,
+		"willOpenFirstWindow": 333,
+		"willCreateCodeWindow": 335,
+		"willRestoreCodeWindowState": 335,
+		"didRestoreCodeWindowState": 335,
+		"willCreateCodeBrowserWindow": 335,
+		"didCreateCodeBrowserWindow": 387,
+		"didCreateCodeWindow": 388,
+		"willOpenNewWindow": 389,
+		"didStartRenderer": 477,
+		"didWaitForWindowConfig": 478,
+		"willLoadWorkbenchMain": 479,
+		"didLoadWorkbenchMain": 632,
+		"willInitStorage": 635,
+		"willInitWorkspaceService": 636,
+		"willInitUserConfiguration": 641,
+		"didInitStorage": 699,
+		"didInitUserConfiguration": 702,
+		"willInitWorkspaceConfiguration": 702,
+		"didInitWorkspaceConfiguration": 707,
+		"didInitWorkspaceService": 707,
+		"willStartWorkbench": 709,
+		"willScanInstalledExtensions": 712,
+		"willCreatePart/workbench.parts.titlebar": 760,
+		"didCreatePart/workbench.parts.titlebar": 769,
+		"willCreatePart/workbench.parts.banner": 769,
+		"didCreatePart/workbench.parts.banner": 769,
+		"willCreatePart/workbench.parts.activitybar": 769,
+		"didCreatePart/workbench.parts.activitybar": 769,
+		"willCreatePart/workbench.parts.sidebar": 769,
+		"didCreatePart/workbench.parts.sidebar": 771,
+		"willCreatePart/workbench.parts.editor": 771,
+		"didCreatePart/workbench.parts.editor": 777,
+		"willCreatePart/workbench.parts.panel": 777,
+		"didCreatePart/workbench.parts.panel": 777,
+		"willCreatePart/workbench.parts.auxiliarybar": 777,
+		"didCreatePart/workbench.parts.auxiliarybar": 778,
+		"willCreatePart/workbench.parts.statusbar": 778,
+		"didCreatePart/workbench.parts.statusbar": 779,
+		"willRestoreEditors": 791,
+		"willLoadExtensions": 792,
+		"willPrepareLocalExtensionHost": 793,
+		"willRestoreViewlet": 795,
+		"didRestoreViewlet": 806,
+		"willResolveTextFileEditorModel": 875,
+		"didPrepareLocalExtensionHost": 835,
+		"didResolveTextFileEditorModel": 882,
+		"didRestoreEditors": 857,
+		"didStartWorkbench": 857,
+		"didScanInstalledExtensions": 950,
+		"willHandleExtensionPoints": 953,
+		"didHandleExtensionPoints": 976,
+		"didLoadExtensions": 977,
+		"didResolveLocalShellEnv": 1175,
+		"willStartLocalExtensionHost": 1175,
+		"didConnectLocalExtensionHost": 1179
+	},
+	"startupPhasesMs": {
+		"requestToMain": 123,
+		"mainToRenderer": 354,
+		"rendererToImport": 2,
+		"workbenchImport": 153,
+		"serviceSetup": 77,
+		"restoreEditors": 148,
+		"restoreToFirstCharacter": 443
+	},
+	"localization": {
+		"language": "zh-cn",
+		"messageCount": 26938,
+		"prepareMs": 43,
+		"waitAfterReadyMs": 12
+	},
+	"extensionMarksMs": {
+		"timeOrigin": 1226,
+		"fork/start": 1245,
+		"didLoadNls": 1248,
+		"willConnectToRenderer": 1319,
+		"didConnectToRenderer": 1319,
+		"didWaitForInitData": 1324,
+		"didCreateServices": 1324,
+		"willWaitForConfig": 1330,
+		"didWaitForConfig": 1334,
+		"didInitAPI": 1344,
+		"didInitProxyResolver": 1347,
+		"ready": 1347,
+		"willLoadExtensionCode/llvm-vs-code-extensions.vscode-clangd": 1367,
+		"didLoadExtensionCode/llvm-vs-code-extensions.vscode-clangd": 1373,
+		"willActivateExtension/llvm-vs-code-extensions.vscode-clangd": 1373,
+		"willLoadExtensionCode/shortestpath.judger": 1418,
+		"didLoadExtensionCode/shortestpath.judger": 1428,
+		"willActivateExtension/shortestpath.judger": 1428,
+		"didActivateExtension/shortestpath.judger": 1448,
+		"willLoadExtensionCode/shortestpath.shortestpath-setup": 1467,
+		"didLoadExtensionCode/shortestpath.shortestpath-setup": 1476,
+		"willActivateExtension/shortestpath.shortestpath-setup": 1476,
+		"didActivateExtension/shortestpath.shortestpath-setup": 1601,
+		"didActivateExtension/llvm-vs-code-extensions.vscode-clangd": 1628,
+		"willLoadExtensionCode/bench.judge": 1632,
+		"didLoadExtensionCode/bench.judge": 1632,
+		"willLoadExtensionCode/shortestpath.shortestpath-ojbetter": 1632,
+		"didLoadExtensionCode/shortestpath.shortestpath-ojbetter": 1633,
+		"willActivateExtension/shortestpath.shortestpath-ojbetter": 1633,
+		"didActivateExtension/shortestpath.shortestpath-ojbetter": 1633,
+		"willActivateExtension/bench.judge": 1633,
+		"didActivateExtension/bench.judge": 1633,
+		"willLoadExtensionCode/usernamehw.errorlens": 1633,
+		"didLoadExtensionCode/usernamehw.errorlens": 1635,
+		"willActivateExtension/usernamehw.errorlens": 1635,
+		"didActivateExtension/usernamehw.errorlens": 1636,
+		"willLoadExtensionCode/shortestpath.shortestpath-oj": 1637,
+		"didLoadExtensionCode/shortestpath.shortestpath-oj": 1641,
+		"willActivateExtension/shortestpath.shortestpath-oj": 1641,
+		"didActivateExtension/shortestpath.shortestpath-oj": 1642
+	},
+	"mainCacheEnabled": false,
+	"textMate": {
+		"wasmRequested": true,
+		"errors": [],
+		"tokenClasses": [
+			"mtk6 ced-1-TextEditorDecorationType1--7d2034f-3 ced-1-TextEditorDecorationType1-3",
+			"mtk6",
+			"mtk3",
+			"mtk8 ced-1-TextEditorDecorationType1-524282cb-3 ced-1-TextEditorDecorationType1-3",
+			"mtk8",
+			"mtk1",
+			"mtk4 detected-link",
+			"mtk7",
+			"mtk10",
+			"mtk1 bracket-highlighting-0",
+			"mtk1 bracket-highlighting-1",
+			"mtk1 bracket-highlighting-2",
+			"mtk4",
+			"mtk5",
+			"mtk9",
+			"mtk7 ced-1-TextEditorDecorationType1--26f2978c-3 ced-1-TextEditorDecorationType1-3",
+			"mtk11 mtki"
+		]
+	},
+	"idle": {
+		"rssMiB": 1684,
+		"processes": 9,
+		"rssMiBByRole": {
+			"main": [
+				238
+			],
+			"gpu-process": [
+				109
+			],
+			"network": [
+				47
+			],
+			"renderer": [
+				560,
+				145
+			],
+			"utility": [
+				127,
+				83
+			],
+			"extensionHost": [
+				164
+			],
+			"clangd": [
+				210
+			]
+		},
+		"details": [
+			{
+				"pid": 22474,
+				"role": "main",
+				"rssMiB": 238,
+				"footprintMiB": 91
+			},
+			{
+				"pid": 22477,
+				"role": "gpu-process",
+				"rssMiB": 109,
+				"footprintMiB": 359
+			},
+			{
+				"pid": 22478,
+				"role": "network",
+				"rssMiB": 47,
+				"footprintMiB": 8
+			},
+			{
+				"pid": 22495,
+				"role": "renderer",
+				"rssMiB": 560,
+				"footprintMiB": 380,
+				"name": "workbench"
+			},
+			{
+				"pid": 22683,
+				"role": "utility",
+				"rssMiB": 127,
+				"footprintMiB": 49,
+				"name": "shared-process"
+			},
+			{
+				"pid": 22685,
+				"role": "utility",
+				"rssMiB": 83,
+				"footprintMiB": 27,
+				"name": "fileWatcher"
+			},
+			{
+				"pid": 22739,
+				"role": "extensionHost",
+				"rssMiB": 164,
+				"footprintMiB": 76,
+				"name": "extensionHost"
+			},
+			{
+				"pid": 22740,
+				"role": "renderer",
+				"rssMiB": 145,
+				"footprintMiB": 53,
+				"name": "webview"
+			},
+			{
+				"pid": 22745,
+				"role": "clangd",
+				"rssMiB": 210,
+				"footprintMiB": 36
+			}
+		],
+		"footprintMiB": 1080
+	},
+	"refocused": false,
+	"editMs": [
+		25,
+		34,
+		15,
+		32,
+		17,
+		32,
+		33,
+		16,
+		32,
+		16,
+		32,
+		15,
+		32,
+		31,
+		16,
+		32,
+		32,
+		16,
+		33,
+		17,
+		32,
+		17,
+		32,
+		16,
+		34,
+		14,
+		33,
+		15,
+		32,
+		16
+	],
+	"editP50": 31,
+	"editP95": 34,
+	"judgeMs": 230,
+	"judgePhasesMs": {
+		"command": 1.243,
+		"compile": 126.612,
+		"prepareRunner": 0.268,
+		"sample0": {
+			"execute": 22.245,
+			"judge": 0.074
+		},
+		"sample1": {
+			"execute": 8.234,
+			"judge": 0.018
+		},
+		"sample2": {
+			"execute": 7.855,
+			"judge": 0.028
+		},
+		"sample3": {
+			"execute": 7.928,
+			"judge": 0.023
+		},
+		"sample4": {
+			"execute": 7.458,
+			"judge": 0.019
+		},
+		"sample5": {
+			"execute": 7.546,
+			"judge": 0.02
+		},
+		"sample6": {
+			"execute": 7.684,
+			"judge": 0.01
+		},
+		"sample7": {
+			"execute": 8.044,
+			"judge": 0.019
+		},
+		"sample8": {
+			"execute": 7.614,
+			"judge": 0.016
+		},
+		"sample9": {
+			"execute": 8.186,
+			"judge": 0.02
+		},
+		"wrongAnswer": {
+			"execute": 7.69,
+			"judge": 0.448
+		},
+		"cleanup": 0.231
+	},
+	"afterJudge": {
+		"rssMiB": 1721,
+		"processes": 9,
+		"rssMiBByRole": {
+			"main": [
+				236
+			],
+			"gpu-process": [
+				109
+			],
+			"network": [
+				50
+			],
+			"renderer": [
+				581,
+				146
+			],
+			"utility": [
+				128,
+				84
+			],
+			"extensionHost": [
+				173
+			],
+			"clangd": [
+				215
+			]
+		},
+		"details": [
+			{
+				"pid": 22474,
+				"role": "main",
+				"rssMiB": 236,
+				"footprintMiB": 91
+			},
+			{
+				"pid": 22477,
+				"role": "gpu-process",
+				"rssMiB": 109,
+				"footprintMiB": 296
+			},
+			{
+				"pid": 22478,
+				"role": "network",
+				"rssMiB": 50,
+				"footprintMiB": 8
+			},
+			{
+				"pid": 22495,
+				"role": "renderer",
+				"rssMiB": 581,
+				"footprintMiB": 347,
+				"name": "workbench"
+			},
+			{
+				"pid": 22683,
+				"role": "utility",
+				"rssMiB": 128,
+				"footprintMiB": 49,
+				"name": "shared-process"
+			},
+			{
+				"pid": 22685,
+				"role": "utility",
+				"rssMiB": 84,
+				"footprintMiB": 27,
+				"name": "fileWatcher"
+			},
+			{
+				"pid": 22739,
+				"role": "extensionHost",
+				"rssMiB": 173,
+				"footprintMiB": 79,
+				"name": "extensionHost"
+			},
+			{
+				"pid": 22740,
+				"role": "renderer",
+				"rssMiB": 146,
+				"footprintMiB": 53,
+				"name": "webview"
+			},
+			{
+				"pid": 22745,
+				"role": "clangd",
+				"rssMiB": 215,
+				"footprintMiB": 39
+			}
+		],
+		"footprintMiB": 990
+	},
+	"backgroundActivity": {
+		"agentHostConnection": false,
+		"cloudSandboxDiscoveryFailure": false
+	},
+	"settings": {
+		"active": true,
+		"language": "json",
+		"file": "settings.json",
+		"suggestions": 1831,
+		"fontSizeCompletion": true,
+		"settingsSymbol": true,
+		"editorVisible": true
+	}
+}

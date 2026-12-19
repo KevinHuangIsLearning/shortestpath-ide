@@ -153,6 +153,12 @@ export interface IDefaultBrowserWindowOptionsOverrides {
  * only honored when running extension tests (`--extensionTestsPath`).
  */
 export function isHiddenWindowMode(environmentMainService: IEnvironmentMainService): boolean {
+	// The startup benchmark needs normal profile storage. Scope it to the
+	// temporary profile so child processes cannot hide unrelated windows.
+	const profile = environmentMainService.args['user-data-dir'];
+	if (isMacintosh && profile && process.env['SPIDE_HIDDEN_BENCHMARK_PROFILE'] === profile) {
+		return true;
+	}
 	return environmentMainService.args['hidden-window'] === true && !!environmentMainService.extensionTestsLocationURI;
 }
 

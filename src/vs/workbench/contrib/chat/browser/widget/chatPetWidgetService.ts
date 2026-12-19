@@ -9,8 +9,8 @@ import { Disposable, DisposableStore, IDisposable } from '../../../../../base/co
 import { autorun, constObservable, IObservable, ISettableObservable, observableValue, transaction } from '../../../../../base/common/observable.js';
 import { createDecorator, IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IChatWidgetService } from '../chat.js';
-import { ChatPetWidget, IChatPetWidgetHost } from './chatPetWidget.js';
-import { ChatPetJumpGame } from './chatPetJumpGame.js';
+import type { ChatPetWidget, IChatPetWidgetHost } from './chatPetWidget.js';
+import type { ChatPetJumpGame } from './chatPetJumpGame.js';
 
 export const IChatPetWidgetService = createDecorator<IChatPetWidgetService>('chatPetWidgetService');
 
@@ -20,7 +20,7 @@ export interface IChatPetWidgetHostRegistration extends IDisposable {
 
 export interface IChatPetWidgetService {
 	readonly _serviceBrand: undefined;
-	register(owner: object, host: IChatPetWidgetHost, preferred?: IObservable<boolean>, onDidFocus?: Event<void>): IChatPetWidgetHostRegistration;
+	register(widgetCtor: typeof ChatPetWidget, owner: object, host: IChatPetWidgetHost, preferred?: IObservable<boolean>, onDidFocus?: Event<void>): IChatPetWidgetHostRegistration;
 	getFocusedJumpGame(): ChatPetJumpGame | undefined;
 }
 
@@ -224,25 +224,27 @@ export class ChatPetWidgetService extends Disposable implements IChatPetWidgetSe
 
 	declare readonly _serviceBrand: undefined;
 
-	private readonly coordinator: ChatPetWidgetCoordinator;
+	private coordinator: ChatPetWidgetCoordinator | undefined;
 
 	constructor(
-		@IInstantiationService instantiationService: IInstantiationService,
-		@IChatWidgetService chatWidgetService: IChatWidgetService,
+		@IInstantiationService private readonly instantiationService: IInstantiationService,
+		@IChatWidgetService private readonly chatWidgetService: IChatWidgetService,
 	) {
 		super();
-		this.coordinator = this._register(new ChatPetWidgetCoordinator(
-			host => instantiationService.createInstance(ChatPetWidget, host, undefined),
-			chatWidgetService,
-			Event.map(dom.onWillUnregisterWindow, window => dom.getWindowId(window)),
-		));
 	}
 
-	register(owner: object, host: IChatPetWidgetHost, preferred?: IObservable<boolean>, onDidFocus?: Event<void>): IChatPetWidgetHostRegistration {
+	register(widgetCtor: typeof ChatPetWidget, owner: object, host: IChatPetWidgetHost, preferred?: IObservable<boolean>, onDidFocus?: Event<void>): IChatPetWidgetHostRegistration {
+		// The chat UI supplies the constructor so registering the shared service
+		// doesn't load the widget, its artwork or the game in ordinary editors.
+		this.coordinator ??= this._register(new ChatPetWidgetCoordinator(
+			target => this.instantiationService.createInstance(widgetCtor, target, undefined),
+			this.chatWidgetService,
+			Event.map(dom.onWillUnregisterWindow, window => dom.getWindowId(window)),
+		));
 		return this.coordinator.register(owner, host, preferred, onDidFocus);
 	}
 
 	getFocusedJumpGame(): ChatPetJumpGame | undefined {
-		return this.coordinator.getFocusedJumpGame();
+		return this.coordinator?.getFocusedJumpGame();
 	}
 }

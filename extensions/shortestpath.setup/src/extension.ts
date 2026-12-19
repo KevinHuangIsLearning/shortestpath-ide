@@ -224,19 +224,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	// An existing configuration can probe compiler headers while independent
 	// migrations run. A pending setup must select its compiler first.
 	const initialClangdUpdate = isFirstRunSelection(pendingSetup) ? undefined : updateClangdDefaults();
-	await removeLegacyWindowsCompilerLocale(context);
-	if (!context.globalState.get<boolean>(FILE_EXCLUDES_MIGRATION)) {
-		await ensureShortestPathFileExcludes();
-		await context.globalState.update(FILE_EXCLUDES_MIGRATION, true);
-	}
-	if (!context.globalState.get<boolean>(OJ_MAPPING_MIGRATION)) {
-		await ensureShortestPathOjMapping();
-		await context.globalState.update(OJ_MAPPING_MIGRATION, true);
-	}
-	if (!context.globalState.get<boolean>(FILE_NAME_TEMPLATE_OVERRIDES_MIGRATION)) {
-		await ensureShortestPathFileNameTemplateOverride();
-		await context.globalState.update(FILE_NAME_TEMPLATE_OVERRIDES_MIGRATION, true);
-	}
+	// These migrations touch separate settings. Record each success independently.
+	const migrate = async (key: string, apply: () => Promise<void>) => {
+		if (context.globalState.get<boolean>(key)) { return; }
+		await apply();
+		await context.globalState.update(key, true);
+	};
+	await Promise.all([
+		removeLegacyWindowsCompilerLocale(context),
+		migrate(FILE_EXCLUDES_MIGRATION, ensureShortestPathFileExcludes),
+		migrate(OJ_MAPPING_MIGRATION, ensureShortestPathOjMapping),
+		migrate(FILE_NAME_TEMPLATE_OVERRIDES_MIGRATION, ensureShortestPathFileNameTemplateOverride),
+	]);
 	const updateHiddenFilesContext = () => {
 		void vscode.commands.executeCommand('setContext', 'shortestpath.showAllFiles', !hasShortestPathHiddenFiles());
 	};

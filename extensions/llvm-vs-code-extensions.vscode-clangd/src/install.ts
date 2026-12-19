@@ -1,11 +1,16 @@
 // Automatically install clangd binary releases from GitHub.
 // This wraps `@clangd/install` in the VSCode UI. See that package for more.
 
-import * as common from '@clangd/install';
+import {access} from 'fs/promises';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
 import * as config from './config';
+
+// Keep the downloader and archive tools out of the language client bundle.
+function installer(): typeof import('./installer') {
+  return require('./installer');
+}
 
 // Returns the clangd path to be used, or null if clangd is not installed.
 export async function activate(disposables: vscode.Disposable[],
@@ -16,10 +21,20 @@ export async function activate(disposables: vscode.Disposable[],
     config.get<boolean>('checkUpdates')
   ]);
   disposables.push(vscode.commands.registerCommand(
-      'clangd.install', async () => common.installLatest(ui)));
+      'clangd.install', async () => installer().installLatest(ui)));
   disposables.push(vscode.commands.registerCommand(
-      'clangd.update', async () => common.checkUpdates(true, ui)));
-  const status = await common.prepare(ui, checkUpdates);
+      'clangd.update', async () => installer().checkUpdates(true, ui)));
+  // For an absolute path with updates disabled, @clangd/install 0.1.20 only
+  // checks accessibility. Leave PATH lookup and all recovery to the installer.
+  if (!checkUpdates && path.isAbsolute(ui.clangdPath)) {
+    try {
+      await access(ui.clangdPath);
+      return ui.clangdPath;
+    } catch {
+      // prepare() handles missing binaries and offers installation.
+    }
+  }
+  const status = await installer().prepare(ui, checkUpdates);
   return status.clangdPath;
 }
 
@@ -120,7 +135,7 @@ class UI {
     const response =
         await vscode.window.showInformationMessage(message, update, dontCheck);
     if (response === update) {
-      common.installLatest(this);
+      installer().installLatest(this);
     } else if (response === dontCheck) {
       config.update('checkUpdates', false, vscode.ConfigurationTarget.Global);
     }
@@ -136,7 +151,7 @@ class UI {
     }
     message += `Would you like to download and install clangd ${version}?`;
     if (await vscode.window.showInformationMessage(message, 'Install'))
-      common.installLatest(this);
+      installer().installLatest(this);
   }
 
   async resolveClangdPath() {

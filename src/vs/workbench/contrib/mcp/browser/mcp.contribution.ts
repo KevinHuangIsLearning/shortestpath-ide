@@ -46,8 +46,8 @@ import { McpConfigMigrationContribution } from './mcpMigration.js';
 import { McpResourceQuickAccess } from './mcpResourceQuickAccess.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { McpServerConfigurationFormAccessibilityHelp } from './mcpServerConfigurationFormAccessibility.js';
-import { McpServerEditor } from './mcpServerEditor.js';
 import { McpServerEditorInput } from './mcpServerEditorInput.js';
+import './mcpServerWidgets.js'; // Register MCP icons and theme colors before opening the editor.
 import { MCPContextsInitialisation, McpWorkbenchService } from './mcpWorkbenchService.js';
 
 registerSingleton(IMcpRegistry, McpRegistry, InstantiationType.Delayed);
@@ -111,9 +111,9 @@ const jsonRegistry = <jsonContributionRegistry.IJSONContributionRegistry>Registr
 jsonRegistry.registerSchema(mcpSchemaId, mcpServerSchema);
 
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		McpServerEditor,
-		McpServerEditor.ID,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./mcpServerEditor.js')).McpServerEditor,
+		McpServerEditorInput.EditorID,
 		localize('mcpServer', "MCP Server")
 	),
 	[

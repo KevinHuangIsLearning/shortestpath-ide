@@ -15,6 +15,7 @@ import { Dimension, isMouseEvent } from '../../../base/browser/dom.js';
 import { mainWindow } from '../../../base/browser/window.js';
 import { createCSSRule } from '../../../base/browser/domStylesheets.js';
 import { asCSSUrl } from '../../../base/browser/cssValue.js';
+import { equals } from '../../../base/common/arrays.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
 import { IExtensionService } from '../../services/extensions/common/extensions.js';
 import { URI, UriComponents } from '../../../base/common/uri.js';
@@ -532,14 +533,18 @@ export class PaneCompositeBar extends Disposable {
 	private updateCompositeBarActionItem(viewContainer: ViewContainer, viewContainerModel: IViewContainerModel): void {
 		const compositeBarActionItem = this.toCompositeBarActionItemFrom(viewContainerModel);
 		const { activityAction, pinnedAction } = this.getCompositeActions(viewContainer.id);
+		const previous = activityAction.compositeBarActionItem;
 		activityAction.updateCompositeBarActionItem(compositeBarActionItem);
 
 		if (pinnedAction instanceof PlaceHolderToggleCompositePinnedAction) {
 			pinnedAction.setActivity(compositeBarActionItem);
 		}
 
-		if (this.options.recomputeSizes) {
-			this.compositeBar.recomputeSizes();
+		// Newly added containers are already measured using the current model.
+		if (this.options.recomputeSizes && (previous.name !== compositeBarActionItem.name ||
+			previous.iconUrl?.toString() !== compositeBarActionItem.iconUrl?.toString() ||
+			!equals(previous.classNames, compositeBarActionItem.classNames))) {
+			this.compositeBar.recomputeSizes(viewContainer.id);
 		}
 
 		this.saveCachedViewContainers();

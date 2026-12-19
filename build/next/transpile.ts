@@ -19,7 +19,6 @@ const transformOptions: esbuild.TransformOptions = {
 	loader: 'ts',
 	format: 'esm',
 	target: 'es2024',
-	sourcemap: 'inline',
 	sourcesContent: false,
 	tsconfigRaw: JSON.stringify({
 		compilerOptions: {
@@ -39,13 +38,22 @@ export async function transpileFile(srcPath: string, destPath: string): Promise<
 		return;
 	}
 	const source = await fs.promises.readFile(srcPath, 'utf-8');
+	// Keep standalone Electron preloads self-contained. Ordinary modules only
+	// need their mappings when a debugger requests them.
+	const preload = /^preload(?:-.*)?\.ts$/.test(path.basename(srcPath));
 	const result = await esbuild.transform(source, {
 		...transformOptions,
+		sourcemap: preload ? 'inline' : 'external',
 		sourcefile: srcPath,
 	});
 
 	await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
-	await fs.promises.writeFile(destPath, adjustEsmUrl(result.code));
+	let code = adjustEsmUrl(result.code);
+	if (result.map) {
+		await fs.promises.writeFile(`${destPath}.map`, result.map);
+		code += `//# sourceMappingURL=${encodeURIComponent(path.basename(destPath))}.map\n`;
+	}
+	await fs.promises.writeFile(destPath, code);
 }
 
 /** Generate matching indexed calls and metadata for localized desktop development. */
@@ -179,6 +187,13 @@ export async function applyIncrementalClientChanges(repoRoot: string, outDir: st
 	for (const operation of operations) {
 		if (operation.kind === 'remove') {
 			await fs.promises.rm(operation.destinationPath, { recursive: true, force: true });
+		}
+		if (operation.kind !== 'transpile' && operation.destinationPath.endsWith('.js')) {
+			const mapPath = `${operation.destinationPath}.map`;
+			const mapSource = path.join(repoRoot, 'src', path.relative(path.join(repoRoot, outDir), mapPath));
+			if (!await isFile(mapSource)) {
+				await fs.promises.rm(mapPath, { force: true });
+			}
 		}
 	}
 	for (const operation of operations) {

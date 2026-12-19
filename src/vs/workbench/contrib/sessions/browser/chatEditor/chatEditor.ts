@@ -24,6 +24,7 @@ import { IEditorPart } from '../../../../services/editor/common/editorGroupsServ
 import { decideStackedChatInputOnlyWhileDragging } from '../../../chatWindow/common/chatWindowInputOnly.js';
 import { ChatWindowLayoutMode } from '../../../chatWindow/common/chatWindowLayout.js';
 import { AbstractChatView, ISessionViewHostOptions } from '../parts/chatView.js';
+import { IChatViewFactory } from '../chatViewFactory.js';
 import { ChatEditorContent, IChatEditorComposer } from './chatEditorContent.js';
 
 import { ThemeIcon } from '../../../../../base/common/themables.js';
@@ -406,6 +407,7 @@ export function registerSessionChatViewEditor(): IDisposable {
 				viewType: SESSION_CHAT_VIEW_TYPE,
 				name: localize('sessionChatViewEditor', "Chat"),
 				providesTitle: true,
+				prepareView: instantiationService => instantiationService.invokeFunction(accessor => accessor.get(IChatViewFactory).prepare?.()),
 				createView: (instantiationService, input) => instantiationService.createInstance(ChatEditorView, getSessionChatViewHost(input)),
 			}),
 			references: 0,

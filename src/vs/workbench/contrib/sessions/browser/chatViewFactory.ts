@@ -5,7 +5,7 @@
 
 import { createDecorator, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IDisposable } from '../../../../base/common/lifecycle.js';
-import { AbstractChatView, IChatViewOptions } from './parts/chatView.js';
+import { AbstractChatView, IChatViewOptions, INewSessionViewOptions } from './parts/chatView.js';
 
 export const IChatViewFactory = createDecorator<IChatViewFactory>('chatViewFactory');
 
@@ -18,6 +18,9 @@ export const IChatViewFactory = createDecorator<IChatViewFactory>('chatViewFacto
 export interface IChatViewFactory {
 
 	readonly _serviceBrand: undefined;
+
+	/** Editor windows load the concrete widgets only when opening the first session editor. */
+	prepare?(): Promise<void> | undefined;
 
 	/** Entry-owned metrics for chat inputs composed outside a chat view, such as automation prompts. */
 	readonly inputEditorOptions: IChatViewOptions['inputEditorOptions'];
@@ -43,4 +46,32 @@ export interface IChatViewFactory {
 	 * `instantiationService` is the scope of the surface that shows it, which provides its session host.
 	 */
 	createChatView(instantiationService: IInstantiationService, options?: IChatViewOptions): AbstractChatView;
+}
+
+/** Shared chat-view construction; each entry selects its presentation options. */
+export abstract class BaseChatViewFactory implements IChatViewFactory {
+
+	declare readonly _serviceBrand: undefined;
+	protected abstract readonly views: Pick<typeof import('./chat/chatView.js'), 'ChatView' | 'NewChatView'>;
+	protected abstract readonly viewOptions: INewSessionViewOptions;
+
+	get inputEditorOptions(): IChatViewOptions['inputEditorOptions'] {
+		return this.viewOptions.inputEditorOptions;
+	}
+
+	get newSessionInput(): IChatViewOptions['newSessionInput'] {
+		return this.viewOptions.newSessionInput;
+	}
+
+	get newSessionPresentation(): INewSessionViewOptions['newSessionPresentation'] {
+		return this.viewOptions.newSessionPresentation;
+	}
+
+	createNewChatView(isNewChatInSession: boolean, options: IChatViewOptions, instantiationService: IInstantiationService): AbstractChatView {
+		return instantiationService.createInstance(this.views.NewChatView, isNewChatInSession, { ...this.viewOptions, ...options });
+	}
+
+	createChatView(instantiationService: IInstantiationService, options: IChatViewOptions = {}): AbstractChatView {
+		return instantiationService.createInstance(this.views.ChatView, { ...this.viewOptions, ...options });
+	}
 }

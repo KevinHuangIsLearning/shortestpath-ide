@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as platform from '../../../../base/common/platform.js';
+import { mark } from '../../../../base/common/performance.js';
 import { IExtensionDescription, IExtension } from '../../../../platform/extensions/common/extensions.js';
 import { dedupExtensions } from '../common/extensionsUtil.js';
 import { IExtensionsScannerService, IScannedExtension, toExtensionDescription as toExtensionDescriptionFromScannedExtension } from '../../../../platform/extensionManagement/common/extensionsScannerService.js';
@@ -53,6 +54,7 @@ export class CachedExtensionScanner {
 	) { }
 
 	private async _scanInstalledExtensions(): Promise<IExtensionDescription[]> {
+		mark('code/willScanInstalledExtensions');
 		try {
 			const language = platform.language;
 			const result = await Promise.allSettled([
@@ -133,6 +135,8 @@ export class CachedExtensionScanner {
 			this._logService.error(`Error scanning installed extensions:`);
 			this._logService.error(err);
 			return [];
+		} finally {
+			mark('code/didScanInstalledExtensions');
 		}
 	}
 

@@ -403,7 +403,12 @@ export class TextModel extends Disposable implements model.ITextModel, IDecorati
 			this._onDidChangeDecorations.endDeferredEmit();
 		}));
 
-		this._languageService.requestRichLanguageFeatures(languageId);
+		if (creationOptions.deferRichLanguageFeatures) {
+			this._languageService.requestBasicLanguageFeatures(languageId);
+			this._register(Event.once(this.onDidChangeAttached)(() => this._languageService.requestRichLanguageFeatures(this.getLanguageId())));
+		} else {
+			this._languageService.requestRichLanguageFeatures(languageId);
+		}
 
 		this._register(this._languageConfigurationService.onDidChange(e => {
 			this._bracketPairs.handleLanguageConfigurationServiceChange(e);

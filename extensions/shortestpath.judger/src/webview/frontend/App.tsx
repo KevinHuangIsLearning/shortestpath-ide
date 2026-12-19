@@ -2,7 +2,7 @@ import { dismissProblemDropHint, dropHintProblemKey } from './dropHint';
 import { connectJudgeMessages } from '../../webviewBootstrap';
 import type { FreopenTarget } from '../../freopen';
 import { createOjTimerRequests, elapsedOjTime, elapsedProblemTime, isShortestPathProblem } from '../../problemTimer';
-import { expandAfterRun, sameTestcase } from '../../testcasePresentation';
+import { expansionById, sameTestcase } from '../../testcasePresentation';
 import { withoutClearedProblemFields } from '../../problemValidation';
 import { droppedPaths, droppedContents, claimTestcaseDrag } from './testcaseDrop';
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
@@ -199,23 +199,8 @@ function renderFreopenNotice(targets: FreopenTarget[]): JSX.Element {
 	</>;
 }
 
-function Judge(props: {
-	freopenTargets: FreopenTarget[];
-	problem: Problem;
-	updateProblem: React.Dispatch<React.SetStateAction<Problem | undefined>>;
-	cases: Case[];
-	updateCases: React.Dispatch<React.SetStateAction<Case[]>>;
-	onlineJudgeEnv: boolean;
-	setOnlineJudgeEnv: (value: boolean) => void;
-}) {
-	const problem = props.problem;
-	const cases = props.cases;
-	const [sampleExplanations, setSampleExplanations] = useState(window.sampleExplanations ?? []);
-	useEffect(() => {
-		const receive = (event: Event) => setSampleExplanations((event as CustomEvent<string[]>).detail);
-		window.addEventListener('judger-explanations', receive);
-		return () => window.removeEventListener('judger-explanations', receive);
-	}, []);
+// Clock ticks belong to the header. Embedded sample views have no header.
+function TimedProblemHeader({ problem, ...props }: { problem: Problem } & Omit<React.ComponentProps<typeof ProblemHeader>, 'timeSpentMs' | 'accepted' | 'canMarkAccepted'>) {
 	const [timerNow, setTimerNow] = useState(Date.now());
 	const [ojTimer, setOjTimer] = useState<import('../../types').OjTimer>();
 	const usesOjTimer = isShortestPathProblem(problem.url);
@@ -240,29 +225,62 @@ function Judge(props: {
 			setTimerNow(Date.now());
 		}, 1000);
 		return () => clearInterval(timer);
+	return <ProblemHeader {...props}
+		timeSpentMs={usesOjTimer ? elapsedOjTime(ojTimer, timerNow) : elapsedProblemTime(problem, timerNow)}
+		accepted={usesOjTimer ? ojTimer?.accepted === true : problem.timeAcceptedAtUnixMs !== undefined}
+		canMarkAccepted={!usesOjTimer}
+	/>;
+}
+
+type CaseProps = React.ComponentProps<typeof CaseView>;
+type CaseActions = Pick<CaseProps, 'notify' | 'copyText' | 'rerun' | 'updateCase' | 'more' | 'openFile' | 'compare' | 'drag' | 'stop'>;
+
+// Bind row-specific callbacks inside the memoized row. Otherwise each result
+// recreates every callback and redraws the entire list.
+const CaseRow = React.memo(function CaseRow({ bindActions, position, ...props }: Omit<CaseProps, keyof CaseActions> & {
+	position: number;
+	bindActions: (value: Case, position: number) => CaseActions;
+}) {
+	return <CaseView {...props} {...bindActions(props.case, position)} />;
+});
+
+function Judge(props: {
+	freopenTargets: FreopenTarget[];
+	problem: Problem;
+	updateProblem: React.Dispatch<React.SetStateAction<Problem | undefined>>;
+	cases: Case[];
+	updateCases: React.Dispatch<React.SetStateAction<Case[]>>;
+	onlineJudgeEnv: boolean;
+	setOnlineJudgeEnv: (value: boolean) => void;
+}) {
+	const problem = props.problem;
+	const cases = props.cases;
+	const [sampleExplanations, setSampleExplanations] = useState(window.sampleExplanations ?? []);
+	useEffect(() => {
+		const receive = (event: Event) => setSampleExplanations((event as CustomEvent<string[]>).detail);
+		window.addEventListener('judger-explanations', receive);
+		return () => window.removeEventListener('judger-explanations', receive);
+	}, []);
 	}, [problem.srcPath, problem.timeAcceptedAtUnixMs, problem.timePartialAcceptedAtUnixMs, usesOjTimer, ojTimer?.accepted, ojTimer?.running]);
 	const updateProblem = props.updateProblem;
 	const updateCases = props.updateCases;
 	const onlineJudgeEnv = props.onlineJudgeEnv;
 	const setOnlineJudgeEnv = props.setOnlineJudgeEnv;
 
-	const casesRef = React.useRef(cases);
-	useEffect(() => {
-		casesRef.current = cases;
-	}, [cases]);
-
-	const problemUrlRef = React.useRef(problem.url);
-	useEffect(() => {
-		problemUrlRef.current = problem.url;
-	}, [problem.url]);
+	// Row commands read the latest committed problem when invoked. Editing a
+	// different row should not replace every command in the list.
+	const problemRef = useRef(problem);
+	useLayoutEffect(() => {
+		problemRef.current = problem;
+	}, [problem]);
 
 	const [focusLast, setFocusLast] = useState<boolean>(false);
 	const [forceRunning, setForceRunning] = useState<number | false>(false);
 	const [forceChecking, setForceChecking] = useState<number | false>(false);
-	// Case ids the host reported as running/checking. Cleared by `not-running`,
-	// and a case stops counting once its result arrives.
-	const [runningIds, setRunningIds] = useState<number[]>([]);
-	const [checkingIds, setCheckingIds] = useState<number[]>([]);
+	// Running cases stop counting when their result arrives. Checking lasts
+	// until the host finishes the batch.
+	const [runningIds, setRunningIds] = useState<Set<number>>(() => new Set());
+	const [checking, setChecking] = useState(false);
 	const [compiling, setCompiling] = useState<boolean>(false);
 	const [notification, setNotification] = useState<string | null>(null);
 	const [waitingForSubmit, setWaitingForSubmit] = useState<boolean>(false);
@@ -411,8 +429,8 @@ function Judge(props: {
 		setDropSlot(null);
 		dragGeometry.current = null;
 		setAvHintDismissed(false);
-		setRunningIds([]);
-		setCheckingIds([]);
+		setRunningIds(new Set());
+		setChecking(false);
 		if (submitShortestPathArmedTimer.current) {
 			clearTimeout(submitShortestPathArmedTimer.current);
 			submitShortestPathArmedTimer.current = null;
@@ -453,7 +471,7 @@ function Judge(props: {
 	}, [showCfBrowserHint]);
 
 	useEffect(() => {
-		if (!window.showLiveUserCount) { return; }
+		if (window.embeddedSourcePath || !window.showLiveUserCount) { return; }
 		const updateLiveUserCount = (): void => {
 			getLiveUserCount().then((count) => setLiveUserCount(count));
 		};
@@ -462,6 +480,9 @@ function Judge(props: {
 		return () => clearInterval(interval);
 	}, []);
 
+		// The embedded toolbar has no About page. Standalone views keep the
+		// metadata after the first visit so reopening About is immediate.
+		if (!infoPageVisible || generatedJson !== null) { return; }
 	useEffect(() => {
 		fetch(window.generatedJsonUri)
 			.then((res) => res.json())
@@ -469,7 +490,7 @@ function Judge(props: {
 			.catch((err) =>
 				console.error('Failed to fetch generated JSON', err),
 			);
-	}, []);
+	}, [infoPageVisible, generatedJson]);
 
 	const [webviewState, setWebviewState] = useState<WebViewpersistenceState>(
 		() => {
@@ -522,7 +543,7 @@ function Judge(props: {
 		importPageVisible,
 	]);
 	const [editableStateText, setEditableStateText] = useState(
-		JSON.stringify(webviewState, null, 2),
+		() => JSON.stringify(webviewState, null, 2),
 	);
 	const [showCompanionTooltip, setShowCompanionTooltip] = useState(
 		(webviewState.totalLoads || 0) >= 10 &&
@@ -538,10 +559,13 @@ function Judge(props: {
 	// Update problem if cases change. The only place where `updateProblem` is
 	// allowed to ensure sync.
 	useEffect(() => {
-		const testCases: TestCase[] = cases.map((c) => c.testcase);
-		updateProblem({
-			...problem,
-			tests: testCases,
+		updateProblem(current => {
+			// Results alone don't change the saved input, output or case order.
+			if (!current || current.srcPath !== problem.srcPath ||
+				(current.tests.length === cases.length && cases.every((value, i) => value.testcase === current.tests[i]))) {
+				return current;
+			}
+			return { ...current, tests: cases.map(value => value.testcase) };
 		});
 	}, [cases]);
 
@@ -586,20 +610,18 @@ function Judge(props: {
 				case 'running': {
 					handleRunning(data);
 					setRunningIds((previous) =>
-						previous.includes(data.id) ? previous : [...previous, data.id],
+						previous.has(data.id) ? previous : new Set(previous).add(data.id),
 					);
 					break;
 				}
 				case 'checking': {
 					handleChecking(data);
-					setCheckingIds((previous) =>
-						previous.includes(data.id) ? previous : [...previous, data.id],
-					);
+					setChecking(true);
 					break;
 				}
 				case 'not-running': {
-					setRunningIds([]);
-					setCheckingIds([]);
+					setRunningIds(new Set());
+					setChecking(false);
 					break;
 				}
 				case 'stress-file-selected': {
@@ -709,7 +731,7 @@ function Judge(props: {
 				}
 				case 'submit-finished': {
 					setWaitingForSubmit(false);
-					if (problemUrlRef.current.includes('codeforces.com')) {
+					if (problemRef.current.url.includes('codeforces.com')) {
 						if (submitBrowserHintTimeout.current) {
 							clearTimeout(submitBrowserHintTimeout.current);
 						}
@@ -783,6 +805,7 @@ function Judge(props: {
 	};
 
 	const rerun = (id: number, input: string, output: string) => {
+		const problem = problemRef.current;
 		refreshOnlineJudge();
 		const idx = problem.tests.findIndex((testCase) => testCase.id === id);
 
@@ -1067,24 +1090,12 @@ function Judge(props: {
 	};
 
 	const updateCase = (id: number, input: string, output: string) => {
-		if (cases.find(testCase => testCase.id === id)?.testcase.origin === 'sample') { return; }
-		const newCases: Case[] = cases.map((testCase) => {
-			if (testCase.id === id) {
-				return {
-					id,
-					result: testCase.result,
-					testcase: {
-						...testCase.testcase,
-						id,
-						input,
-						output,
-					},
-				};
-			} else {
-				return testCase;
-			}
+		updateCases(previous => {
+			if (previous.find(value => value.id === id)?.testcase.origin === 'sample') { return previous; }
+			return previous.map(value => value.id === id
+				? { ...value, testcase: { ...value.testcase, id, input, output } }
+				: value);
 		});
-		updateCases(newCases);
 	};
 
 	const updateCheckerPath = (path: string) => {
@@ -1357,13 +1368,14 @@ with open(sys.argv[2], "r") as f:
 		setDropSlot(null);
 		dragGeometry.current = null;
 	};
+	const caseCount = cases.length;
 
 	const caseDrag = (id: number, position: number): CaseDrag => ({
 		id,
 		dragging: dragId === id,
 		// Negative, so the list's non-reorderable siblings — the filter notice
 		// stay after every reorderable row.
-		order: previewOrder?.get(id) ?? position - cases.length,
+		order: previewOrder?.get(id) ?? position - caseCount,
 		onStart: (event) => {
 			// Claim the gesture before the panel's own drop target sees it: this
 			// is a reorder, not an import of files dragged in from the
@@ -1377,11 +1389,8 @@ with open(sys.argv[2], "r") as f:
 			// drag's starting position.
 			dragVisualTops.current = new Map();
 			const container = resultsRef.current;
-			const rows = container
-				? Array.from(
-					container.querySelectorAll<HTMLElement>('[data-case-id]'),
-				).filter(row => cases.find(value => value.id === Number(row.dataset.caseId))?.testcase.origin !== 'sample')
-				: [];
+			// Only draggable cards have data-case-id. Sample cards have no drag prop.
+			const rows = container ? Array.from(container.querySelectorAll<HTMLElement>('[data-case-id]')) : [];
 			// Measured in the list's own coordinates, so scrolling mid-drag
 			// does not invalidate the slots.
 			const base = container
@@ -1404,43 +1413,46 @@ with open(sys.argv[2], "r") as f:
 			dragGeometry.current = null;
 		},
 	});
+	const bindCaseActions = React.useCallback((value: Case, position: number): CaseActions => ({
+		notify,
+		copyText: text => sendMessageToVSCode({ command: 'copy-text', text }),
+		rerun,
+		updateCase,
+		more: anchor => {
+			setAuxOpen(false);
+			setCaseMenu(current => current?.id === value.id ? null : { id: value.id, anchor });
+		},
+		openFile: filePath => sendMessageToVSCode({ command: 'open-file', path: filePath }),
+		compare: () => sendMessageToVSCode({ command: 'testcase-action', problem: problemRef.current, id: value.id, action: 'compare', result: value.result }),
+		drag: value.testcase.origin === 'sample' ? undefined : caseDrag(value.id, position),
+		stop: () => sendMessageToVSCode({ command: 'kill-running', problem: problemRef.current, testcaseId: value.id }),
+	}), [onlineJudgeEnv, updateCases, dragId, previewOrder, caseCount]);
+
 
 	// One render path for every ordinary testcase. The filter only hides rows; it
+	const counts = filterCounts(cases);
 	// never changes which testcases a run covers.
 	const visibleCases = cases
 		.map((value, index) => ({ value, num: index + 1 }))
 		.filter(({ value }) => !!window.embeddedSourcePath || matchesFilter(value, filter));
+	const expansion = expansionById(window.judgePreferences?.expandBehavior ?? 'failed', cases);
 
 	const views: JSX.Element[] = visibleCases.map(({ value, num }, position) => (
-		<CaseView
+		<CaseRow
+			bindActions={bindCaseActions}
+			position={position}
 			fixedOrder={value.testcase.origin === 'sample' ? -2 * cases.length + (value.testcase.sampleIndex ?? position) : undefined}
 			title={window.embeddedSourcePath && value.testcase.origin === 'sample' ? `${t('samples')} ${(value.testcase.sampleIndex ?? 0) + 1}` : undefined}
 			explanationHtml={window.embeddedSourcePath && value.testcase.origin === 'sample' ? sampleExplanations[value.testcase.sampleIndex ?? 0] : undefined}
 			readonlyData={value.testcase.origin === 'sample'}
-			notify={notify}
-			copyText={text => sendMessageToVSCode({ command: 'copy-text', text })}
 			num={num}
 			case={value}
-			rerun={rerun}
 			key={value.id.toString()}
 			doFocus={focusLast && num === cases.length}
 			forceRunning={getRunningProp(value)}
 			forceChecking={getCheckingProp(value)}
-			updateCase={updateCase}
-			expandOnResult={expandAfterRun(window.judgePreferences?.expandBehavior ?? 'failed', cases, value.id)}
-			more={(anchor) => {
-				// The two "⋯" menus are alternatives, never open together, and
-				// pressing the same button again closes this one.
-				setAuxOpen(false);
-				setCaseMenu((current) =>
-					current?.id === value.id ? null : { id: value.id, anchor },
-				);
-			}}
-			openFile={filePath => sendMessageToVSCode({ command: 'open-file', path: filePath })}
-			compare={() => sendMessageToVSCode({ command: 'testcase-action', problem, id: value.id, action: 'compare', result: value.result })}
+			expandOnResult={expansion.get(value.id)}
 			customCheckerPath={problem.customCheckerPath}
-			drag={value.testcase.origin === 'sample' ? undefined : caseDrag(value.id, position)}
-			stop={() => sendMessageToVSCode({ command: 'kill-running', problem, testcaseId: value.id })}
 		/>
 	));
 	if (focusLast) { debounceFocusLast(); }
@@ -1737,7 +1749,6 @@ with open(sys.argv[2], "r") as f:
 	};
 
 	const ordinarySummary = summarize(cases);
-	const counts = filterCounts(cases);
 	const summary: Summary = {
 		passed: ordinaryPassed,
 		total: ordinarySummary.total,
@@ -1746,9 +1757,9 @@ with open(sys.argv[2], "r") as f:
 		empty: ordinarySummary.empty,
 	};
 	const runningNow = cases.some(
-		(value) => runningIds.includes(value.id) && value.result === null,
+		(value) => value.result === null && runningIds.has(value.id),
 	);
-	const checkingNow = !runningNow && checkingIds.length > 0;
+	const checkingNow = !runningNow && checking;
 	const task: TaskKind = activeTask({
 		compiling,
 		running: runningNow,
@@ -1796,12 +1807,10 @@ with open(sys.argv[2], "r") as f:
 				</div>
 			)}
 			<div className="judger-shell">
-				{!window.embeddedSourcePath && <ProblemHeader
+				{!window.embeddedSourcePath && <TimedProblemHeader
+					problem={problem}
 					name={problem.name}
 					href={getHref()}
-					timeSpentMs={usesOjTimer ? elapsedOjTime(ojTimer, timerNow) : elapsedProblemTime(problem, timerNow)}
-					accepted={usesOjTimer ? ojTimer?.accepted === true : problem.timeAcceptedAtUnixMs !== undefined}
-					canMarkAccepted={!usesOjTimer}
 					partialAccepted={problem.timePartialAcceptedAtUnixMs !== undefined}
 					onSetCompletion={completion => sendMessageToVSCode({ command: 'set-completion', srcPath: problem.srcPath, completion })}
 					onMarkAccepted={() => sendMessageToVSCode({ command: 'mark-accepted', srcPath: problem.srcPath })}
@@ -1868,7 +1877,7 @@ with open(sys.argv[2], "r") as f:
 							}
 						/>
 					)}
-				</ProblemHeader>}
+				</TimedProblemHeader>}
 				{!window.embeddedSourcePath && window.remoteMessage && window.remoteMessage.trim() !== '' && (
 					<div className="remote-message-banner">
 						<p
@@ -2047,24 +2056,8 @@ function App() {
 	const sourceRef = useRef(problem?.srcPath);
 	const resultsBySource = useRef(new Map<string, Map<number, { testcase: TestCase; result: RunResult }>>());
 	sourceRef.current = problem?.srcPath;
-	const [deferSaveTimer, setDeferSaveTimer] = useState<number | null>(null);
-	const [, setSaving] = useState<boolean>(false);
 	const [showFallback, setShowFallback] = useState<boolean>(false);
 	const [onlineJudgeEnv, setOnlineJudgeEnv] = useState<boolean>(false);
-
-	// Save the problem
-	const save = () => {
-		setSaving(true);
-		if (problem !== undefined) {
-			vscodeApi.postMessage({
-				command: 'save',
-				problem,
-			});
-		}
-		setTimeout(() => {
-			setSaving(false);
-		}, 500);
-	};
 
 	const handleRunSingleResult = (data: ResultCommand, executed: TestCase | undefined) => {
 		setCases((previousCases) => {
@@ -2090,16 +2083,14 @@ function App() {
 		});
 	};
 
-	// Save problem if it changes.
+	// Keep the pending save outside React state so the timer doesn't redraw every row.
+	const deferSaveTimer = useRef<number | undefined>(undefined);
 	useEffect(() => {
-		if (deferSaveTimer !== null) {
-			clearTimeout(deferSaveTimer);
-		}
-		const timeOutId = window.setTimeout(() => {
-			setDeferSaveTimer(null);
-			save();
+		window.clearTimeout(deferSaveTimer.current);
+		if (!problem) { return; }
+		deferSaveTimer.current = window.setTimeout(() => {
+			vscodeApi.postMessage({ command: 'save', problem });
 		}, 500);
-		setDeferSaveTimer(timeOutId);
 	}, [problem]);
 
 	useEffect(() => {
@@ -2179,6 +2170,28 @@ function App() {
 				case 'freopen-detected': {
 					setFreopenDetected(previous => ({ ...previous, [data.srcPath]: data.targets }));
 					break;
+				case 'run-all-compile-failed': {
+					const cache = resultsBySource.current.get(data.srcPath) ?? new Map();
+					const batch = new Map<number, { testcase: TestCase; result: RunResult }>();
+					for (const testcase of data.tests) {
+						const entry = { testcase, result: { ...data.result, id: testcase.id } };
+						cache.set(testcase.id, entry);
+						batch.set(testcase.id, entry);
+					}
+					resultsBySource.current.set(data.srcPath, cache);
+					if (data.srcPath !== sourceRef.current) { break; }
+					setCases(previous => {
+						// As with a single result, only the first row with a given ID can match.
+						const seen = new Set<number>();
+						return previous.map(row => {
+							const entry = batch.get(row.id);
+							if (!entry || seen.has(row.id)) { return row; }
+							seen.add(row.id);
+							return sameTestcase(entry.testcase, row.testcase) ? { ...row, result: entry.result } : row;
+						});
+					});
+					break;
+				}
 				}
 				case 'run-single-result': {
 					const cache = resultsBySource.current.get(data.problem.srcPath) ?? new Map();

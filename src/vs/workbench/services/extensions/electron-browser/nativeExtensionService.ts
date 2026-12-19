@@ -129,20 +129,23 @@ export class NativeExtensionService extends AbstractExtensionService implements 
 
 		this._extensionScanner = extensionScanner;
 
-		// delay extension host creation
-		// until the workbench is running. we cannot defer the
-		// extension host more (LifecyclePhase.Restored) because
-		// some editors require the extension host to restore
-		// and this would result in a deadlock
-		// see https://github.com/microsoft/vscode/issues/41322
+		// Issue the file requests before the first synchronous layout finishes.
+		// Both host initialization and the registry reuse the scanner's lazy promise.
+		if (lifecycleService.phase >= LifecyclePhase.Ready && !environmentService.remoteAuthority) {
+			void extensionScanner.scannedExtensions;
+		}
+
+		// Some editors need an extension to restore, so never wait for Restored
+		// (https://github.com/microsoft/vscode/issues/41322).
 		lifecycleService.when(LifecyclePhase.Ready).then(() => {
-			// Begin reading extension metadata while views and editors restore.
-			// The extension host and the registry reuse this same scan.
-			void this._extensionScanner.scannedExtensions;
-			// reschedule to ensure this runs after restoring viewlets, panels, and editors
-			runWhenWindowIdle(mainWindow, () => {
-				this._initializeIfNeeded();
-			}, 50 /*max delay*/);
+			void extensionScanner.scannedExtensions;
+			if (environmentService.remoteAuthority) {
+				runWhenWindowIdle(mainWindow, () => { void this._initializeIfNeeded(); }, 50);
+			} else {
+				// Launch the local process while editors restore. Extension activation
+				// still waits for workspace trust and the complete registry.
+				void this._initializeIfNeeded();
+			}
 		});
 	}
 

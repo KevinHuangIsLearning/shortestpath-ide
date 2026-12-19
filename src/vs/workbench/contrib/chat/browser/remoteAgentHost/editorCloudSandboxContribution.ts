@@ -830,9 +830,9 @@ export class EditorCloudSandboxContribution extends Disposable implements IWorkb
 		@IProductService productService: IProductService,
 	) {
 		super();
-		// Server-web does not ship the GitHub authentication browser bundle needed by discovery (#344852).
+		// Server-web and ShortestPath do not ship the GitHub authentication provider needed by discovery.
 		const isServerWeb = isWeb && productService.embedderIdentifier === 'server-distro';
-		if (!environmentService.isSessionsWindow && !isServerWeb) {
+		if (!environmentService.isSessionsWindow && !isServerWeb && !productService.shortestPathVersion) {
 			this.sandboxSessions = this._register(instantiationService.createInstance(EditorCloudSandboxSessionContribution));
 		}
 	}

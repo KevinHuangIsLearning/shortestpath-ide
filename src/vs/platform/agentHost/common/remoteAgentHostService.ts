@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { Event } from '../../../base/common/event.js';
+import { Event, IWaitUntil } from '../../../base/common/event.js';
 import { IDisposable } from '../../../base/common/lifecycle.js';
 import type { IObservable } from '../../../base/common/observable.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
@@ -823,6 +823,9 @@ export interface IRemoteAgentHostService {
 	/** Signals that consumers should re-read pendingConnections, including after configuration reconciliation; the catalog may be unchanged. */
 	readonly onDidChangePendingConnections: Event<void>;
 
+	/** Lets consumers install connection listeners before a factory starts the handshake. */
+	readonly onWillConnect: Event<IWaitUntil>;
+
 	/** Fires when remote connections change; client-local renames only fire {@link onDidChangeDisplayName}. */
 	readonly onDidChangeConnections: Event<void>;
 
@@ -960,6 +963,7 @@ export class NullRemoteAgentHostService implements IRemoteAgentHostService {
 	readonly onDidChangeConnections = Event.None;
 	readonly onDidChangeDisplayName = Event.None;
 	readonly onDidChangePendingConnections = Event.None;
+	readonly onWillConnect = Event.None;
 	readonly pendingConnections: readonly IRemoteAgentHostPendingConnection[] = [];
 	readonly connections: readonly IRemoteAgentHostConnectionInfo[] = [];
 	readonly configuredEntries: readonly IRemoteAgentHostEntry[] = [];

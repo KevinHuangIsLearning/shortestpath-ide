@@ -115,12 +115,23 @@ export class ViewEditorPane extends EditorPane {
 	}
 
 	override async setInput(input: ViewEditorInput, options: IEditorOptions | undefined, context: IEditorOpenContext, token: CancellationToken): Promise<void> {
-		const inputChanged = !this.input?.matches(input);
+		// A cancelled or failed preparation can leave the pane input ahead of the mounted view.
+		const inputChanged = !this.currentInput?.matches(input);
 
 		await super.setInput(input, options, context, token);
 
 		if (token.isCancellationRequested || !inputChanged) {
 			return;
+		}
+
+		if (!this.hiddenViews.has(input)) {
+			const preparation = Registry.as<IViewEditorRegistry>(ViewEditorExtensions.ViewEditors).get(input.viewType)?.prepareView?.(this.instantiationService);
+			if (preparation) {
+				await preparation;
+				if (token.isCancellationRequested || this.input !== input) {
+					return;
+				}
+			}
 		}
 
 		this.hideOrDisposeView();

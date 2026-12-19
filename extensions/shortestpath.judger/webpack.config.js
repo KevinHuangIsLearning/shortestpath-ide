@@ -54,6 +54,11 @@ const config = {
 		{
 			apply: (compiler) => {
 				compiler.hooks.compile.tap('CompileTimeData', () => {
+					fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
+					child_process.execFileSync('rustc', [
+						'--target', 'wasm32-unknown-unknown', '--crate-type', 'cdylib',
+						'-O', '-C', 'strip=symbols', 'src/output_comparison.rs', '-o', 'dist/output_comparison.wasm',
+					], { cwd: __dirname });
 					// Older builds copied these files directly under vditor/.
 					// Current references use vditor/dist/; remove only the old copy.
 					const vditorSource = path.join(__dirname, 'node_modules', 'vditor', 'dist');
@@ -96,6 +101,9 @@ const config = {
 						generatedJsonPath,
 						JSON.stringify(generatedDict, null, 2),
 					);
+				});
+				compiler.hooks.afterCompile.tap('WatchComparator', compilation => {
+					compilation.fileDependencies.add(path.join(__dirname, 'src/output_comparison.rs'));
 				});
 			},
 		},

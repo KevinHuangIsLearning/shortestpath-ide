@@ -18,7 +18,6 @@ import { IWorkbenchLayoutService, Parts } from '../../../../services/layout/brow
 import { ILifecycleService, LifecyclePhase } from '../../../../services/lifecycle/common/lifecycle.js';
 import { IChatViewHostService } from '../../../chat/browser/chatViewHost.js';
 import { ChangesMultiDiffSourceResolver } from '../../../sessionChanges/browser/changesMultiDiffSourceResolver.js';
-import { SessionChangesEditor } from '../../../sessionChanges/browser/sessionChangesEditor.js';
 import { SessionChangesEditorInput, SessionChangesEditorSerializer } from '../../../sessionChanges/browser/sessionChangesEditorInput.js';
 import { EditorInput } from '../../../../common/editor/editorInput.js';
 import { ISession } from '../../../../services/sessions/common/session.js';
@@ -160,7 +159,11 @@ export class EditorWindowChatPartService extends Disposable implements IEditorWi
 		// start, so that one the window restores, also while chats do not open in the chat part, is not dropped. Restoring one
 		// provisions what shows its changes, such as the sessions of its chats.
 		store.add(Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-			EditorPaneDescriptor.create(SessionChangesEditor, SessionChangesEditor.ID, localize('sessionChangesEditor.label', "Changes")),
+			EditorPaneDescriptor.createLazy(
+				async () => (await import('../editorWindow/editorWindowSessionControls.js')).SessionChangesEditor,
+				SessionChangesEditorInput.EDITOR_ID,
+				localize('sessionChangesEditor.label', "Changes")
+			),
 			[new SyncDescriptor(SessionChangesEditorInput)]
 		));
 		store.add(Registry.as<IEditorFactoryRegistry>(EditorExtensions.EditorFactory).registerEditorSerializer(SessionChangesEditorInput.ID, class extends SessionChangesEditorSerializer {

@@ -793,6 +793,14 @@ export class CodeApplication extends Disposable {
 
 	async startup(): Promise<void> {
 		mark('code/willStartCodeApplication');
+		// The primary instance has claimed the IPC server and loaded its settings.
+		// Overlap login shell startup with service and window creation. The renderer
+		// and extension host share the cached result in getResolvedShellEnv.
+		if (!isWindows) {
+			mark('code/willResolveStartupShellEnv');
+			void this.resolveShellEnvironment(this.environmentMainService.args, process.env, true).then(() => mark('code/didResolveStartupShellEnv'));
+		}
+
 		this.logService.debug('Starting VS Code');
 		this.logService.debug(`from: ${this.environmentMainService.appRoot}`);
 		this.logService.debug('args:', this.environmentMainService.args);
@@ -2206,12 +2214,6 @@ export class CodeApplication extends Disposable {
 		protocol.handle(Schemas.vscodeRemoteResource, createRemoteResourceRequestHandler(this.logService));
 		this._register(toDisposable(() => protocol.unhandle(Schemas.vscodeRemoteResource)));
 
-		// Start to fetch shell environment (if needed) after window has opened
-		// Since this operation can take a long time, we want to warm it up while
-		// the window is opening.
-		// We also show an error to the user in case this fails.
-		this.resolveShellEnvironment(this.environmentMainService.args, process.env, true);
-
 		// Crash reporter
 		this.updateCrashReporterEnablement();
 
@@ -2337,6 +2339,7 @@ export class CodeApplication extends Disposable {
 		} catch (error) {
 			const errorMessage = toErrorMessage(error);
 			if (notifyOnError) {
+				await this.lifecycleMainService.when(LifecycleMainPhase.AfterWindowOpen);
 				this.windowsMainService?.sendToFocused('vscode:showResolveShellEnvError', errorMessage);
 			} else {
 				this.logService.error(errorMessage);

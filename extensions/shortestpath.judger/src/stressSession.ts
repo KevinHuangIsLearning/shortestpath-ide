@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import {
-    RunResult,
+    StressFailureResult,
     StressProgramRole,
     StressSessionState,
     TestCase,
@@ -51,7 +51,7 @@ export class StressSessionTracker {
     public failure(
         iteration: number,
         testcase: TestCase,
-        result: RunResult,
+        result: StressFailureResult,
     ): void {
         if (!this.current) { return; }
         this.current.running = false;

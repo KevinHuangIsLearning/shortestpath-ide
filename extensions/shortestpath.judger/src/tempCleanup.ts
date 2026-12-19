@@ -6,10 +6,9 @@ import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { MANIFEST_FILE, STORAGE_DIRECTORY, TEMP_DIRECTORY } from './storageLayout';
-import { readDirectory } from './directoryReader';
+import { readDirectory, walkProblemStorage } from './directoryReader';
 
 const IGNORED = new Set(['.git', 'node_modules', 'dist', 'out', '.vscode-test', '.build']);
-const DATA_DIRECTORIES = new Set(['samples', 'testcases', 'tmp', 'drawing']);
 /** System temporary directories earlier sessions may have left behind. */
 const SYSTEM_TEMP = /^judger-(run|interactive|checker|tools)-/;
 
@@ -36,31 +35,25 @@ async function findStorageRoots(roots: readonly string[], listDirectory: typeof 
 
 /** Every file under tmp/ is regenerated on demand, so a start removes the whole directory. */
 async function cleanStorage(storage: string, listDirectory: typeof readDirectory): Promise<void> {
-	// Compiled output lived in a shared bin/ tree before artifacts moved into tmp/.
-	await remove(path.join(storage, 'bin'));
-	const walk = async (directory: string): Promise<void> => {
-		let entries;
-		try { entries = await listDirectory(directory); } catch { return; }
-		let problem = false;
-		for (const entry of entries) {
-			const file = path.join(directory, entry.name);
-			if (entry.isSymbolicLink()) { continue; }
-			if (entry.isDirectory()) {
-				if (entry.name.endsWith('.prob.judger')) {
-					// Storage of an earlier release: drop its temporary trees only.
-					for (const legacy of ['outputs', 'stress', 'bin', TEMP_DIRECTORY]) { await remove(path.join(file, legacy)); }
-					continue;
-				}
-				if (!DATA_DIRECTORIES.has(entry.name)) { await walk(file); }
-			} else if (entry.isFile() && entry.name === MANIFEST_FILE) {
-				problem = true;
+	await walkProblemStorage(storage, async directory => {
+		const entries = await listDirectory(directory).catch(() => []);
+		// Only older releases had a shared bin/ tree. Re-read after removal so
+		// we never descend into a stale directory from a shared listing.
+		if (directory === storage && entries.some(entry => entry.name.toLowerCase() === 'bin')) {
+			await remove(path.join(storage, 'bin'));
+			return listDirectory(directory).catch(() => []);
+		}
+		return entries;
+	}, {
+		file(directory, name, siblings) {
+			if (name === MANIFEST_FILE && siblings.some(sibling => sibling.name.toLowerCase() === TEMP_DIRECTORY)) {
+				return remove(path.join(directory, TEMP_DIRECTORY));
 			}
-		}
-		if (problem && entries.some(entry => entry.name.toLowerCase() === TEMP_DIRECTORY)) {
-			await remove(path.join(directory, TEMP_DIRECTORY));
-		}
-	};
-	await walk(storage);
+		},
+		async legacyDirectory(directory) {
+			for (const legacy of ['outputs', 'stress', 'bin', TEMP_DIRECTORY]) { await remove(path.join(directory, legacy)); }
+		},
+	});
 }
 
 /**

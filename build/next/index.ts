@@ -25,7 +25,7 @@ import { agentHostCryptoOutDir, bundleAgentHostCrypto } from './agentHostCrypto.
 import { copyFile, mapWithConcurrency, MAX_CONCURRENT_FILE_OPERATIONS, transpileFile, transpileLocalizedFiles } from './transpile.ts';
 import { copyResources } from './resources.ts';
 import { optimizeSvgFiles } from './svg.ts';
-import { assertOneByteStartupBundle, bundleAssetLoaders, desktopWorkbenchEntryPoint, getBundleOptions } from './bundle.ts';
+import { assertOneByteStartupBundle, bundleAssetLoaders, desktopWorkbenchEntryPoint, desktopWorkbenchPlugin, getBundleOptions } from './bundle.ts';
 import { compileStandaloneFiles } from './standalone.ts';
 import { buildTrackpadGestureMonitor } from './trackpadGestureMonitor.ts';
 import { copyMobileLibraries, mobileDirectory, mobileEntryPoint, mobilePlugin, mobileQuality, packageMobileExtensions, prepareMobile, writeMobileManifest } from './mobile.ts';
@@ -500,7 +500,7 @@ function getRedundantDesktopWorkbenchStyles(outPath: string, metafile: esbuild.M
 	return redundant;
 }
 
-async function writeDesktopWorkbenchPreloads(outDir: string, metafile: esbuild.Metafile): Promise<void> {
+async function writeDesktopWorkbenchPreloads(outDir: string, metafile: esbuild.Metafile, workerMessages: ReadonlyMap<string, Set<number>>, minified: boolean): Promise<void> {
 	const htmlPath = path.join(outDir, 'vs/code/electron-browser/workbench/workbench.html');
 	const entry = path.relative(REPO_ROOT, path.join(outDir, `${desktopWorkbenchEntryPoint}.js`)).replaceAll('\\', '/');
 	const startupModules = new Set<string>();
@@ -517,6 +517,13 @@ async function writeDesktopWorkbenchPreloads(outDir: string, metafile: esbuild.M
 	};
 	visit(entry);
 
+	if (minified) {
+		for (const module of startupModules) {
+			const file = path.resolve(REPO_ROOT, module);
+			assertOneByteStartupBundle(file, await fs.promises.readFile(file, 'utf8'), () => fs.readFileSync(`${file}.map`, 'utf8'));
+		}
+	}
+
 	const links = [...startupModules].map(file => {
 		const href = path.relative(path.dirname(htmlPath), path.resolve(REPO_ROOT, file)).replaceAll('\\', '/');
 		return `<link rel="modulepreload" href="${href}">`;
@@ -526,7 +533,13 @@ async function writeDesktopWorkbenchPreloads(outDir: string, metafile: esbuild.M
 	if (!html.includes(marker)) {
 		throw new Error(`Missing ${marker} in ${htmlPath}`);
 	}
-	await fs.promises.writeFile(htmlPath, html.replace(marker, links.join('\n\t\t')));
+	const workerMarker = 'data-worker-nls=""';
+	if (!html.includes(workerMarker)) {
+		throw new Error(`Missing ${workerMarker} in ${htmlPath}`);
+	}
+	const workers = Object.fromEntries(Array.from(workerMessages, ([worker, indices]) => [worker, [...indices]]));
+	const metadata = JSON.stringify(workers).replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+	await fs.promises.writeFile(htmlPath, html.replace(marker, links.join('\n\t\t')).replace(workerMarker, `data-worker-nls="${metadata}"`));
 }
 
 async function bundle(outDir: string, doMinify: boolean, doNls: boolean, doManglePrivates: boolean, target: BuildTarget, sourceMapBaseUrl?: string): Promise<void> {
@@ -605,6 +618,10 @@ async function bundleToOutput(outDir: string, doMinify: boolean, doNls: boolean,
 		// because esbuild can't produce multiple output files (JS + CSS) with outfile
 		const needsCssBundling = bundleCssEntryPoints.has(entryPoint);
 		const isDesktopWorkbench = target === 'desktop' && entryPoint === desktopWorkbenchEntryPoint;
+		if (isDesktopWorkbench) {
+			// Resolve virtual entries before the general TypeScript loaders.
+			plugins.unshift(desktopWorkbenchPlugin(REPO_ROOT));
+		}
 
 		const buildOptions: esbuild.BuildOptions = {
 			...getBundleOptions(doMinify, 'neutral'),
@@ -673,6 +690,16 @@ async function bundleToOutput(outDir: string, doMinify: boolean, doNls: boolean,
 	}
 
 	// Post-process and write all output files
+	// Each desktop worker is a single bundle. The extension host can load
+	// arbitrary extension code and continues to receive the complete catalog.
+	const workerMessages = new Map<string, Set<number>>();
+	if (target === 'desktop' && doNls && indexMap.size > 0) {
+		for (const entry of [...workerEntryPoints, ...desktopWorkerEntryPoints]) {
+			if (entry !== 'vs/workbench/api/worker/extensionHostWorkerMain' && !bundleCssEntryPoints.has(entry)) {
+				workerMessages.set(`${entry}.js`, new Set());
+			}
+		}
+	}
 	let bundled = 0;
 	const mangleStats: { file: string; result: ConvertPrivateFieldsResult }[] = [];
 	// Map from JS file path to pre-mangle content + edits, for source map adjustment
@@ -717,7 +744,8 @@ async function bundleToOutput(outDir: string, doMinify: boolean, doNls: boolean,
 				// Apply NLS post-processing if enabled (JS only)
 				if (file.path.endsWith('.js') && doNls && indexMap.size > 0) {
 					const preNLSCode = content;
-					const nlsResult = postProcessNLS(content, indexMap, preserveEnglish);
+					const worker = path.relative(outDirPath, file.path).replaceAll('\\', '/');
+					const nlsResult = postProcessNLS(content, indexMap, preserveEnglish, workerMessages.get(worker));
 					content = nlsResult.code;
 					if (nlsResult.edits.length > 0) {
 						nlsEdits.set(file.path, { preNLSCode, edits: nlsResult.edits });
@@ -758,11 +786,6 @@ async function bundleToOutput(outDir: string, doMinify: boolean, doNls: boolean,
 		} else {
 			await fs.promises.writeFile(mapFile.path, mapFile.contents);
 		}
-	}
-
-	if (doMinify && target === 'desktop') {
-		const file = path.join(outDirPath, `${desktopWorkbenchEntryPoint}.js`);
-		assertOneByteStartupBundle(file, await fs.promises.readFile(file, 'utf8'), () => fs.readFileSync(`${file}.map`, 'utf8'));
 	}
 
 	// Syntax-check JS files that were post-processed (mangle-privates, NLS).
@@ -808,7 +831,7 @@ async function bundleToOutput(outDir: string, doMinify: boolean, doNls: boolean,
 		if (!workbenchBundle?.result.metafile) {
 			throw new Error('Missing desktop workbench build metadata');
 		}
-		await writeDesktopWorkbenchPreloads(outDirPath, workbenchBundle.result.metafile);
+		await writeDesktopWorkbenchPreloads(outDirPath, workbenchBundle.result.metafile, workerMessages, doMinify);
 	}
 
 	// Compile standalone TypeScript files (like Electron preload scripts) that cannot be bundled

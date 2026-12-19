@@ -17,9 +17,7 @@ import { IInstantiationService } from '../../../../../platform/instantiation/com
 import { ISession, ISessionEnvironment } from '../../../../services/sessions/common/session.js';
 import { getCompactCodicon } from '../../../chat/browser/chatIcons.js';
 import { getNoWorkspaceChoicePresentation } from '../chat/noWorkspaceChoice.js';
-import { ENVIRONMENT_PICKER_LIST_OPTIONS } from '../chat/sessionEnvironmentPicker.js';
-import { createSessionPickerToolbar } from '../chat/sessionPickerToolbar.js';
-import { WORKSPACE_PICKER_LIST_OPTIONS } from '../chat/sessionWorkspacePicker.js';
+import { createSessionPickerToolbar, ENVIRONMENT_PICKER_LIST_OPTIONS, WORKSPACE_PICKER_LIST_OPTIONS } from '../chat/sessionPickerToolbar.js';
 import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
 import { getInboxWorkspaceOptions, getSessionEnvironments, IInboxWorkspaceFilter, LOCAL_SESSIONS_ENVIRONMENT, SessionsListFilters } from './sessionsListFilters.js';
 

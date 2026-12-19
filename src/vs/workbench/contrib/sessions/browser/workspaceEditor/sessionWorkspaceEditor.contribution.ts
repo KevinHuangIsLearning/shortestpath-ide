@@ -32,7 +32,7 @@ import { IsSessionsWindowContext, WorkbenchModeContext } from '../../../../commo
 import { Menus } from '../menus.js';
 import { ISessionGroup, ISessionGroupsService } from '../sessionGroupsService.js';
 import { ISessionSection, ISessionSectionWorkspace, SessionSectionToolbarMenuId, SessionSectionTypeContext, SessionSectionWorkspaceIsLocalContext, SessionSectionWorkspaceKindContext, SessionsGrouping } from '../views/sessionsListCommon.js';
-import { EditorWindowSessionsContext, SessionsViewGroupingContext } from '../views/sessionsView.js';
+import { EditorWindowSessionsContext, SessionsViewGroupingContext } from '../views/sessionsViewContext.js';
 import { GROUPS_SECTION_ID, WORKSPACES_SECTION_ID } from '../views/sessionsListHelpers.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
 import { KeyCode } from '../../../../../base/common/keyCodes.js';
@@ -42,7 +42,6 @@ import { SessionWorkspaceEditorColorsVisibleContext } from '../../common/context
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { IRecentSessionWorkspace, ISessionWorkspacesService, SessionWorkspaceError } from '../../../../services/sessions/common/sessionWorkspaces.js';
 import { getSessionWorkspaceIcon } from '../../../../services/sessions/common/sessionWorkspaceAppearance.js';
-import { SessionWorkspaceEditor } from './sessionWorkspaceEditor.js';
 import { SessionGroupEditorAccessibilityHelp, SessionWorkspaceEditorAccessibilityHelp } from './sessionWorkspaceEditorAccessibilityHelp.js';
 import { EDIT_SESSION_GROUP_COMMAND_ID, EDIT_SESSION_WORKSPACE_COMMAND_ID, INewSessionGroupOptions, NEW_SESSION_GROUP_COMMAND_ID, NEW_SESSION_WORKSPACE_COMMAND_ID, OPEN_SESSION_WORKSPACE_IN_EDITOR_COMMAND_ID, REMOVE_SESSION_WORKSPACE_COMMAND_ID, SESSION_WORKSPACE_EDITOR_WHEN, SessionWorkspaceEditorAvailableContext } from './sessionWorkspaceEditorCommands.js';
 import { SessionWorkspaceEditorInput } from './sessionWorkspaceEditorInput.js';
@@ -67,7 +66,11 @@ registerWorkbenchContribution2(SessionWorkspaceEditorAvailableContribution.ID, S
 registerWorkbenchContribution2(SessionWorkspaceRenamePlacementContribution.ID, SessionWorkspaceRenamePlacementContribution, WorkbenchPhase.AfterRestored);
 
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(SessionWorkspaceEditor, SessionWorkspaceEditor.ID, localize('workspaceEditor.label', "Workspace Editor")),
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./sessionWorkspaceEditor.js')).SessionWorkspaceEditor,
+		SessionWorkspaceEditorInput.EditorID,
+		localize('workspaceEditor.label', "Workspace Editor")
+	),
 	[new SyncDescriptor(SessionWorkspaceEditorInput)],
 );
 

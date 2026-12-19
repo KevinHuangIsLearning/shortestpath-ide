@@ -12,7 +12,7 @@ import { Disposable, DisposableStore, IDisposable } from '../../../../../base/co
 import { autorun, IObservable, observableValue } from '../../../../../base/common/observable.js';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { localize } from '../../../../../nls.js';
-import { ActionListItemKind, IActionListItem, IActionListOptions } from '../../../../../platform/actionWidget/browser/actionList.js';
+import { ActionListItemKind, IActionListItem } from '../../../../../platform/actionWidget/browser/actionList.js';
 import { IActionWidgetService } from '../../../../../platform/actionWidget/browser/actionWidget.js';
 import { IMenuService, MenuItemAction } from '../../../../../platform/actions/common/actions.js';
 import { cloudSandboxAddress } from '../../../../../platform/agentHost/common/cloudSandboxAgentHost.js';
@@ -40,7 +40,7 @@ import { URI } from '../../../../../base/common/uri.js';
 import { IAction } from '../../../../../base/common/actions.js';
 import { getManageRemoteEnvironmentsDescription, OPEN_REMOTES_EDITOR_COMMAND_ID } from '../../common/sessionCommands.js';
 import { registerPickerKeybindingPresentation } from './newChatPickerKeybinding.js';
-import { createSessionPickerToolbar } from './sessionPickerToolbar.js';
+import { createSessionPickerToolbar, ENVIRONMENT_PICKER_LIST_OPTIONS } from './sessionPickerToolbar.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { isWindows } from '../../../../../base/common/platform.js';
 import { ENVIRONMENT_PICKER_MANAGE_REMOTES_SETTING, ENVIRONMENT_PICKER_SETTING } from '../../common/chatConstants.js';
@@ -142,12 +142,6 @@ interface IEnvironmentPickerItem {
 	readonly run: () => Promise<void>;
 	readonly checked?: boolean;
 }
-
-export const ENVIRONMENT_PICKER_LIST_OPTIONS = {
-	className: 'sessions-new-chat-picker-list',
-	minWidth: 240,
-	hideDefaultKeybindingTooltip: true,
-} as const satisfies IActionListOptions;
 
 export interface IEnvironmentPickerRenderOptions {
 	readonly focusCommand?: { readonly id: string; readonly when: ContextKeyExpression; readonly enabled: IObservable<boolean> };

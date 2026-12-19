@@ -640,6 +640,8 @@ export class TextModelResolvedOptions {
  * @internal
  */
 export interface ITextModelCreationOptions {
+	/** Request rich language features on first editor attachment for internal background models. */
+	deferRichLanguageFeatures?: boolean;
 	tabSize: number;
 	indentSize: number | 'tabSize';
 	insertSpaces: boolean;

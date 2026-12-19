@@ -1,0 +1,36 @@
+[
+	{
+		"launch": "open",
+		"packaged": true,
+		"revision": "73e278227f4dedb9c045ebe0e899da8ba79ab63e",
+		"version": "1.139.1",
+		"cpu": "Apple M5",
+		"ramGiB": 24,
+		"compiler": "g++-16 (Homebrew GCC 16.2.0) 16.2.0",
+		"startupMs": 903,
+		"idle": { "rssMiB": 1883, "processes": 10 },
+		"refocused": true,
+		"editMs": [18, 18, 31, 31, 15, 13, 31, 15, 34, 33, 15, 14, 15, 32, 15, 13, 14, 15, 30, 16, 30, 18, 14, 15, 31, 15, 31, 14, 30, 14],
+		"editP50": 15,
+		"editP95": 33,
+		"judgeMs": 687,
+		"afterJudge": { "rssMiB": 2025, "processes": 10 }
+	},
+	{
+		"launch": "direct",
+		"packaged": false,
+		"revision": "ecdf05654246504c3c25deb9d6c1171ae19fedee",
+		"version": "1.150.0",
+		"cpu": "Apple M5",
+		"ramGiB": 24,
+		"compiler": "g++-16 (Homebrew GCC 16.2.0) 16.2.0",
+		"startupMs": 1968,
+		"idle": { "rssMiB": 2675, "processes": 10 },
+		"refocused": true,
+		"editMs": [18, 31, 34, 13, 31, 14, 31, 14, 31, 14, 31, 14, 32, 14, 31, 14, 31, 14, 31, 14, 32, 14, 32, 14, 31, 14, 31, 31, 33, 29],
+		"editP50": 31,
+		"editP95": 33,
+		"judgeMs": 660,
+		"afterJudge": { "rssMiB": 2753, "processes": 10 }
+	}
+]

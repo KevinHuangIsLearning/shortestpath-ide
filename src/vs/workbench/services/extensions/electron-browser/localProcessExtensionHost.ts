@@ -9,6 +9,7 @@ import { CancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import * as objects from '../../../../base/common/objects.js';
+import { mark } from '../../../../base/common/performance.js';
 import * as platform from '../../../../base/common/platform.js';
 import { removeDangerousEnvVariables } from '../../../../base/common/processes.js';
 import { StopWatch } from '../../../../base/common/stopwatch.js';
@@ -219,10 +220,17 @@ export class NativeLocalProcessExtensionHost extends Disposable implements IExte
 	}
 
 	private async _start(): Promise<IMessagePassingProtocol> {
+		mark('code/willPrepareLocalExtensionHost');
 		const [extensionHostCreationResult, portNumber, processEnv] = await Promise.all([
-			this._extensionHostStarter.createExtensionHost(),
+			this._extensionHostStarter.createExtensionHost().then(result => {
+				mark('code/didPrepareLocalExtensionHost');
+				return result;
+			}),
 			this._tryFindDebugPort(),
-			this._shellEnvironmentService.getShellEnv(),
+			this._shellEnvironmentService.getShellEnv().then(env => {
+				mark('code/didResolveLocalShellEnv');
+				return env;
+			}),
 		]);
 
 		this._extensionHostProcess = new ExtensionHostProcess(extensionHostCreationResult.id, this._extensionHostStarter);
@@ -375,10 +383,12 @@ export class NativeLocalProcessExtensionHost extends Disposable implements IExte
 		// Prepare the initialization payload while the local process starts.
 		// The handshake still waits for the process to signal that it is ready.
 		try {
+			mark('code/willStartLocalExtensionHost');
 			const protocolPromise = this._establishProtocol(this._extensionHostProcess, opts);
 			const initMessage = this._createExtHostInitData().then(data => VSBuffer.fromString(JSON.stringify(data)));
 			void initMessage.catch(() => { /* handled by the handshake */ });
 			const protocol = await protocolPromise;
+			mark('code/didConnectLocalExtensionHost');
 			await this._performHandshake(protocol, initMessage);
 			return protocol;
 		} finally {

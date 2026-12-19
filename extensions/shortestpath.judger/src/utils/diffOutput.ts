@@ -2,72 +2,15 @@
  *  Copyright (c) 2026 ShortestPath IDE contributors.
  *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-import { DiffLine, DiffResult, TokenDiff } from '../types';
+import { DiffLine, DiffResult } from '../types';
+import { lcsTokenDiff } from '../outputComparison';
 
 function normalizeLines(raw: string): string[] {
-	return raw
-		.replace(/\r\n/g, '\n')
-		.replace(/\s+$/, '') // trim trailing whitespace and trailing newlines only
-		.split('\n')
-		.map((l) => l.trimRight()); // trim only trailing whitespace of each line
+	return raw.split('\n').map(line => line.trimEnd());
 }
 
 function tokenize(raw: string): string[] {
-	return raw
-		.replace(/\r\n/g, '\n')
-		.replace(/\s+$/, '') // trim trailing whitespace and trailing newlines only
-		.split(/(\n|[ \t]+)/)
-		.filter((t) => t !== undefined && t.length > 0);
-}
-
-/**
- * LCS-based token diff.
- * Returns a flat list of tokens annotated as match / extra / missing.
- *   match   → token exists in both at the right position
- *   extra   → token is in received but not expected (pink + strikethrough)
- *   missing → token is in expected but not received (blue underline)
- */
-function lcsTokenDiff(expected: string[], received: string[]): TokenDiff[] {
-	const m = expected.length;
-	const n = received.length;
-	const maxCells = 1_000_000;
-	if (m > 0 && n > maxCells / m) {
-		return [];
-	}
-
-	// Build DP table
-	const dp: number[][] = Array.from({ length: m + 1 }, () =>
-		new Array(n + 1).fill(0),
-	);
-	for (let i = 1; i <= m; i++) {
-		for (let j = 1; j <= n; j++) {
-			dp[i][j] =
-				expected[i - 1] === received[j - 1]
-					? dp[i - 1][j - 1] + 1
-					: Math.max(dp[i - 1][j], dp[i][j - 1]);
-		}
-	}
-
-	// Backtrack to build diff
-	const result: TokenDiff[] = [];
-	let i = m;
-	let j = n;
-
-	while (i > 0 || j > 0) {
-		if (i > 0 && j > 0 && expected[i - 1] === received[j - 1]) {
-			result.unshift({ token: received[j - 1], status: 'match' });
-			i--;
-			j--;
-		} else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
-			result.unshift({ token: received[j - 1], status: 'extra' });
-			j--;
-		} else {
-			result.unshift({ token: expected[i - 1], status: 'missing' });
-			i--;
-		}
-	}
-
-	return result;
+	return raw.split(/(\n|[ \t]+)/).filter(token => token.length > 0);
 }
 
 /**
@@ -90,9 +33,11 @@ export function diffOutput(expected: string, received: string): DiffResult {
 		};
 	}
 
-	// Line-level diff (for summary counts)
-	const expLines = normalizeLines(expected);
-	const recLines = normalizeLines(received);
+	// Normalize only once. trimEnd avoids backtracking over long runs of spaces.
+	const expText = expected.replace(/\r\n/g, '\n').trimEnd();
+	const recText = received.replace(/\r\n/g, '\n').trimEnd();
+	const expLines = normalizeLines(expText);
+	const recLines = normalizeLines(recText);
 	const maxLen = Math.max(expLines.length, recLines.length);
 	const lines: DiffLine[] = [];
 
@@ -122,8 +67,8 @@ export function diffOutput(expected: string, received: string): DiffResult {
 		}.`;
 
 	// Token-level LCS diff (for inline GFG-style rendering)
-	const expTokens = tokenize(expected);
-	const recTokens = tokenize(received);
+	const expTokens = tokenize(expText);
+	const recTokens = tokenize(recText);
 	const tokenDiff = lcsTokenDiff(expTokens, recTokens);
 
 	return { isMatch, lines, summary, tokenDiff };

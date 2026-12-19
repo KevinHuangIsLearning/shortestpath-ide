@@ -19,6 +19,7 @@ const MCPServerEditorIcon = registerIcon('mcp-server-editor-icon', Codicon.mcp, 
 export class McpServerEditorInput extends EditorInput {
 
 	static readonly ID = 'workbench.mcpServer.input2';
+	static readonly EditorID = 'workbench.editor.mcpServer';
 
 	override get typeId(): string {
 		return McpServerEditorInput.ID;

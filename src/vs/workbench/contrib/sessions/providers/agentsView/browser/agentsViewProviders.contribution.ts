@@ -12,7 +12,7 @@ import { IInstantiationService, ServicesAccessor } from '../../../../../../platf
 import { IAgentsViewProvidersReleaseParticipant, IAgentsViewProvidersService } from '../../../browser/agentsView/agentsViewProviders.js';
 import { registerLocalAgentHostSessionsProvider } from '../../agentHost/browser/localAgentHostSessionsProviderRegistration.js';
 import { registerCopilotChatSessionsProviders } from '../../copilotChatSessions/browser/copilotChatSessionsProvidersRegistration.js';
-import { registerAgentsViewComposerControls } from './agentsViewComposerControls.js';
+import { registerAgentsViewComposerControls } from './composerControlsLoader.js';
 import '../../remoteAgentHost/browser/devContainerAgentHostService.contribution.js';
 
 /**

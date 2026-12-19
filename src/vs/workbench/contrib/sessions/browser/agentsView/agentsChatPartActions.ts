@@ -25,7 +25,7 @@ import { INewSessionTarget } from '../parts/chatView.js';
 import { SessionIsArchivedContext, SessionIsCreatedContext, SessionItemIsMultiSelectionContext, SessionSupportsRenameContext } from '../../common/contextkeys.js';
 import { SessionItemContextMenuId } from '../views/sessionsListCommon.js';
 import { registerSessionsListActions } from '../views/sessionsListActions.js';
-import { ChatViewSessionsListTitleContext } from '../views/sessionsView.js';
+import { ChatViewSessionsListTitleContext } from '../views/sessionsViewContext.js';
 import { EditorAreaFocusContext, IsSessionsWindowContext, WorkbenchModeContext } from '../../../../common/contextkeys.js';
 import { NEW_QUICK_CHAT_COMMAND_ID, QuickChatEnabledContext } from '../chat/newQuickChatAction.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';

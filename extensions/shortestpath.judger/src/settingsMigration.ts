@@ -35,16 +35,19 @@ export async function migrateSettings(
 			uri: folder.uri,
 		})),
 	];
-	const hasLegacySettings = scopes.some(scope => keys.some(key => {
-		if (properties[key].scope === 'application' && scope.target !== vscode.ConfigurationTarget.Global) { return false; }
-		const legacyKey = `cph.${key.slice('judger.'.length)}`;
-		const old = vscode.workspace.getConfiguration(undefined, scope.uri).inspect(legacyKey);
-		if (old?.[scope.field] !== undefined) { return true; }
+	const hasLegacySettings = scopes.some(scope => {
+		const configuration = vscode.workspace.getConfiguration(undefined, scope.uri);
 		const languageField = scope.field === 'globalValue' ? 'globalLanguageValue'
 			: scope.field === 'workspaceValue' ? 'workspaceLanguageValue' : 'workspaceFolderLanguageValue';
-		return properties[key].scope === 'language-overridable' && (old?.languageIds ?? []).some(languageId =>
-			vscode.workspace.getConfiguration(undefined, { uri: scope.uri, languageId }).inspect(legacyKey)?.[languageField] !== undefined);
-	}));
+		return keys.some(key => {
+			if (properties[key].scope === 'application' && scope.target !== vscode.ConfigurationTarget.Global) { return false; }
+			const legacyKey = `cph.${key.slice('judger.'.length)}`;
+			const old = configuration.inspect(legacyKey);
+			if (old?.[scope.field] !== undefined) { return true; }
+			return properties[key].scope === 'language-overridable' && (old?.languageIds ?? []).some(languageId =>
+				vscode.workspace.getConfiguration(undefined, { uri: scope.uri, languageId }).inspect(legacyKey)?.[languageField] !== undefined);
+		});
+	});
 	if (!hasLegacySettings) { return; }
 	await vscode.window.withProgress({
 		location: vscode.ProgressLocation.Notification,

@@ -12,8 +12,16 @@ const root = import.meta.dirname;
 await fs.rm(path.join(root, 'dist'), { recursive: true, force: true });
 const result = await esbuild.build({
 	absWorkingDir: root,
-	entryPoints: ['src/extension.ts'],
-	outfile: 'dist/extension.js',
+	entryPoints: ['src/extension.ts', 'src/markdownRenderer.ts'],
+	outdir: 'dist',
+	// Keep the extension CommonJS while loading the renderer only on first use.
+	plugins: [{
+		name: 'lazy-markdown-renderer',
+		setup(build) {
+			build.onResolve({ filter: /^\.\/markdownRenderer$/ }, args =>
+				args.kind === 'dynamic-import' ? { path: './markdownRenderer.js', external: true } : undefined);
+		},
+	}],
 	bundle: true,
 	platform: 'node',
 	format: 'cjs',

@@ -3,7 +3,7 @@ import {
 	VSToWebViewMessage,
 } from '../../types';
 import { useState, createRef, useEffect } from 'react';
-import TextareaAutosize from 'react-textarea-autosize';
+import TextareaAutosize, { type TextareaAutosizeProps } from 'react-textarea-autosize';
 import TestCaseCard, { CaseDrag } from './TestCaseCard';
 import { MenuAnchor } from './components/CaseActionsMenu';
 import { t } from './i18n';
@@ -15,6 +15,13 @@ import {
 
 import React from 'react';
 
+// Native field sizing avoids measuring a hidden copy of every sample on each
+// render. Keep the same ten-row limit on older VS Code webviews.
+const SampleTextarea = CSS.supports('field-sizing', 'content') && CSS.supports('max-height', 'round(1lh, 1px)')
+	? 'textarea'
+	: React.forwardRef<HTMLTextAreaElement, TextareaAutosizeProps>((props, ref) => (
+		<TextareaAutosize {...props} ref={ref} maxRows={10} />
+	));
 
 const fileName = (filePath: string): string =>
 	filePath.split(/[\\/]/).filter(Boolean).pop() || filePath;
@@ -244,9 +251,8 @@ export default function CaseView(props: {
 							>
 								{t(copied?.key === 'input' ? 'copiedToClipboard' : 'copy')}
 							</button>
-							<TextareaAutosize
+							<SampleTextarea
 								className="selectable input-textarea"
-								maxRows={10}
 								onChange={handleInputChange}
 								readOnly={props.readonlyData}
 								value={input}
@@ -268,9 +274,8 @@ export default function CaseView(props: {
 							>
 								{t(copied?.key === 'output' ? 'copiedToClipboard' : 'copy')}
 							</button>
-							<TextareaAutosize
+							<SampleTextarea
 								className="selectable expected-textarea"
-								maxRows={10}
 								onChange={handleOutputChange}
 								readOnly={props.readonlyData}
 								value={output}
@@ -301,9 +306,8 @@ export default function CaseView(props: {
 							>
 								{t('set')}
 							</div>}
-							<TextareaAutosize
+							<SampleTextarea
 								className="selectable received-textarea"
-								maxRows={10}
 								value={preview.text}
 								readOnly
 							/>
@@ -352,9 +356,8 @@ export default function CaseView(props: {
 							{!result?.stderrPath && stderror && stderror.length > 0 && (
 								<div className="textarea-container">
 									{t('standardError')}
-									<TextareaAutosize
+									<SampleTextarea
 										className="selectable stderror-textarea"
-										maxRows={10}
 										value={stderrPreview.text}
 										readOnly
 									/>

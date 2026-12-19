@@ -62,18 +62,36 @@ export function protectedMarkdownSlot(content: string, baseUrl: string, mode: 'c
 	return `<div class="${mode === 'canvas' ? 'protected-reader' : 'reader-content'}" data-reader-mode="${mode}" data-reader-id="${id}" data-reader-template="${template}" data-i18n-ignore aria-label="内容阅读区"></div>`;
 }
 
-/** Remove historical plaintext on migration, while preserving code and tests. */
+/** Preserve object identity when no historical plaintext or sample encoding changed. */
 export function discardLegacyReadingText<T>(value: T, path = ''): T {
-	if (Array.isArray(value)) { return value.map((item, index) => discardLegacyReadingText(item, `${path}/${index}`)) as T; }
-	if (!value || typeof value !== 'object') { return value; }
-	return Object.fromEntries(Object.entries(value).map(([key, item]) => {
-		const next = `${path}/${key}`;
-		if (key === 'samples' && typeof item === 'string') {
-			try { return [key, JSON.stringify(discardLegacyReadingText(JSON.parse(item), next))]; } catch { return [key, '[]']; }
+	if (Array.isArray(value)) {
+		let result: unknown[] | undefined;
+		for (const [index, item] of value.entries()) {
+			const cleaned = discardLegacyReadingText(item, `${path}/${index}`);
+			if (cleaned === item) { continue; }
+			result ??= value.slice();
+			result[index] = cleaned;
 		}
-		if (typeof item === 'string' && isIdeProtectedReadingField(key, item, next) && !/^spide1:[A-Za-z0-9_-]+$/.test(item)) { return [key, '']; }
-		return [key, discardLegacyReadingText(item, next)];
-	})) as T;
+		return (result ?? value) as T;
+	}
+	if (!value || typeof value !== 'object') { return value; }
+	let result: Record<string, unknown> | undefined;
+	for (const [key, item] of Object.entries(value)) {
+		const next = `${path}/${key}`;
+		let cleaned: unknown;
+		if (key === 'samples' && typeof item === 'string') {
+			try { cleaned = JSON.stringify(discardLegacyReadingText(JSON.parse(item), next)); } catch { cleaned = '[]'; }
+		} else if (typeof item === 'string' && isIdeProtectedReadingField(key, item, next) && !/^spide1:[A-Za-z0-9_-]+$/.test(item)) {
+			cleaned = '';
+		} else {
+			cleaned = discardLegacyReadingText(item, next);
+		}
+		if (cleaned !== item) {
+			result ??= { ...value as Record<string, unknown> };
+			result[key] = cleaned;
+		}
+	}
+	return (result ?? value) as T;
 }
 
 /** Randomized encryption must not make an unchanged statement look like an edit. */

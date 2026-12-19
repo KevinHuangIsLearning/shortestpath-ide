@@ -294,9 +294,6 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		this.surface.hidden = true;
 		this.surface.inert = true;
 		this.favorites = this._register(new BrowserFavoritesStore(this.storage));
-		this.browserHost = append(this.surface, $('.shortestpath-browser-host'));
-		this.createBrowserPart(this.browserHost);
-		this.setVerticalTabs(false);
 		this._register(this.favorites.onDidChange(() => this.updateTabBar()));
 		this.registerLayoutListeners();
 		this._register(addDisposableListener(mainWindow, 'focus', () => this.refresh()));
@@ -306,7 +303,6 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 			this.observeNavigation();
 		}));
 		this._register(this.changeActive.event(() => this.observeNavigation()));
-		this.layout();
 		await this.restoreBrowserTabs();
 		this.renderTabs();
 		this.restoreMode();
@@ -530,6 +526,7 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 	}
 
 	protected applyMode(mode: ShortestPathMode): void {
+		if (mode === 'browse') { this.ensureBrowserPart(); }
 		if (mode === 'draw' && this.mode !== 'draw' && !this.drawingSidebar) {
 			const active = this.paneComposites.getActivePaneComposite(ViewContainerLocation.Sidebar)?.getId();
 			this.drawingSidebar = { id: active && active !== 'workbench.view.extension.shortestpath-draw' ? active : 'workbench.view.explorer', visible: this.layoutService.isVisible(Parts.SIDEBAR_PART) };
@@ -900,7 +897,16 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		this.storage.store(drawingTabsKey, JSON.stringify({ ids: [...new Set(ids)], active: id(this.drawingPart.activeGroup.activeEditor) }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
-	protected createBrowserPart(container: HTMLElement): void {
+	/** A solve-only window needs no second editor grid until a browser tab opens or restores. */
+	private ensureBrowserPart(): IEmbeddedEditorPart {
+		if (this.browserPart) { return this.browserPart; }
+		this.browserHost = append(this.surface, $('.shortestpath-browser-host'));
+		const part = this.createBrowserPart(this.browserHost);
+		this.setVerticalTabs(false);
+		return part;
+	}
+
+	protected createBrowserPart(container: HTMLElement): IEmbeddedEditorPart {
 		const part = this.browserPart = this.createTabbedPart(container);
 		// Native editor tabs create an untitled file on an empty-strip double-click.
 		// Route this gesture before that handler runs in the browsing surface.
@@ -923,11 +929,12 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 		this._register(part.onDidRemoveGroup(group => { this.browserGroupStores.deleteAndDispose(group.id); this.verticalBars.deleteAndDispose(group.id); this.renderTabs(); }));
 		this._register(part.onDidChangeActiveGroup(() => this.renderTabs()));
 		part.setVisible(false);
+		return part;
 	}
 
 	private async openInBrowserPart(input: BrowserEditorInput, preserveFocus: boolean, inactive = preserveFocus, index?: number): Promise<void> {
-		const part = this.browserPart;
-		if (!part || input.isDisposed()) { return; }
+		if (this.stopped || input.isDisposed()) { return; }
+		const part = this.ensureBrowserPart();
 		this.openingTabs.add(input.id);
 		this.adopt(input);
 		const group = part.groups.find(group => group.contains(input)) ?? part.activeGroup;
@@ -1170,27 +1177,33 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 	}
 
 	private layout(): void {
-		if (!this.surface) { return; }
+		// applyMode lays out the newly visible surface, including after a resize in Solve.
+		if (!this.surface || this.mode === 'solve') { return; }
+		const editorContainer = this.layoutService.getContainer(mainWindow, Parts.EDITOR_PART);
+		if (this.mode === 'browse') {
+			const editor = editorContainer?.getBoundingClientRect();
+			const content = this.solveContent?.getBoundingClientRect();
+			if (editor && content) {
+				this.surface.style.top = `${content.top - editor.top}px`;
+				this.surface.style.left = `${content.left - editor.left}px`;
+				this.surface.style.width = `${content.width}px`;
+				this.surface.style.height = `${content.height}px`;
+			}
+			this.refresh();
+			return;
+		}
+
 		const navigation = this.layoutService.mainWindowNavigationContainer!.getBoundingClientRect();
 		const root = this.layoutService.mainContainer.getBoundingClientRect();
+		const editor = this.mode === 'draw' ? editorContainer?.getBoundingClientRect() : undefined;
 		// Navigation can have transient collapsed bounds during workbench layout.
 		// Keep independent pages below the visible title bar and banner instead.
 		const top = this.layoutService.mainContainerOffset.top;
-		// Auxiliary pages retain their own bounds. Browsing shares Solve's grid cell.
-		this.pageSurface.style.top = `${top === 0 ? FLOATING_PANEL_MARGIN : top}px`;
 		const statusBarHeight = this.layoutService.getContainer(mainWindow, Parts.STATUSBAR_PART)?.offsetHeight ?? 0;
+		this.pageSurface.style.top = `${top === 0 ? FLOATING_PANEL_MARGIN : top}px`;
 		this.pageSurface.style.bottom = statusBarHeight ? `calc(${statusBarHeight}px + var(--vscode-spacing-size40, 4px))` : '';
-		const editorContainer = this.layoutService.getContainer(mainWindow, Parts.EDITOR_PART);
-		const editor = editorContainer?.getBoundingClientRect();
-		const content = this.solveContent?.getBoundingClientRect();
-		if (editor && content) {
-			this.surface.style.top = `${content.top - editor.top}px`;
-			this.surface.style.left = `${content.left - editor.left}px`;
-			this.surface.style.width = `${content.width}px`;
-			this.surface.style.height = `${content.height}px`;
-		}
-		this.pageSurface.style.left = this.mode === 'draw' && editor ? `${editor.left - root.left}px` : `${navigation.right - root.left}px`;
-		this.pageSurface.style.right = this.mode === 'draw' && editor ? `${root.right - editor.right}px` : '';
+		this.pageSurface.style.left = editor ? `${editor.left - root.left}px` : `${navigation.right - root.left}px`;
+		this.pageSurface.style.right = editor ? `${root.right - editor.right}px` : '';
 		if (this.mode === 'draw') {
 			const drawingContainer = this.drawingSurface;
 			if (editorContainer) { this.pageSurface.style.borderRadius = mainWindow.getComputedStyle(editorContainer).borderRadius; }

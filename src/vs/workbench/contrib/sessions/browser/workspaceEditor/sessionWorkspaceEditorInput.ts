@@ -42,6 +42,7 @@ export type SessionWorkspaceEditorTarget = (
 export class SessionWorkspaceEditorInput extends EditorInput implements IModalEditorOptionsProvider {
 
 	static readonly ID = 'sessions.input.workspace';
+	static readonly EditorID = 'sessions.editor.workspace';
 
 	readonly resource = undefined;
 

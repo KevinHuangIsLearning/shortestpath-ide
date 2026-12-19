@@ -2,15 +2,25 @@
  * Part of ShortestPath Judger. Licensed under GPL-3.0-or-later.
  *--------------------------------------------------------------------------------------------*/
 import { Case, TestCase } from './types';
-export function expandAfterRun(mode: string, cases: Case[], id: number): boolean | undefined {
-    const enabled = cases.filter(item => !item.testcase.disabled);
-    const item = enabled.find(item => item.id === id);
-    if (mode === 'same' || !item?.result) { return undefined; }
-    if (mode === 'always') { return true; }
-    if (mode === 'never') { return false; }
-    if (mode === 'first') { return enabled[0]?.id === id; }
-    if (mode === 'firstFailed') { return enabled.find(item => item.result?.pass === false)?.id === id; }
-    return item.result.pass === false;
+/** Decide expansion once for the full list, before filtering visible rows. */
+export function expansionById(mode: string, cases: Case[]): Map<number, boolean | undefined> {
+    const expanded = new Map<number, boolean | undefined>();
+    if (mode === 'same') { return expanded; }
+    const first = mode === 'first' ? cases.find(item => !item.testcase.disabled)
+        : mode === 'firstFailed' ? cases.find(item => !item.testcase.disabled && item.result?.pass === false)
+        : undefined;
+    for (const item of cases) {
+        if (item.testcase.disabled || expanded.has(item.id)) { continue; }
+        if (!item.result) { expanded.set(item.id, undefined); continue; }
+        switch (mode) {
+            case 'always': expanded.set(item.id, true); break;
+            case 'never': expanded.set(item.id, false); break;
+            case 'first':
+            case 'firstFailed': expanded.set(item.id, item.id === first?.id); break;
+            default: expanded.set(item.id, item.result.pass === false);
+        }
+    }
+    return expanded;
 }
 
 /** Storage can reorder fields and omit false/undefined flags without changing a sample. */

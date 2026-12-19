@@ -8,6 +8,7 @@ import { promises } from 'fs';
 import { createHash } from 'crypto';
 import { mark } from '../common/performance.js';
 import { ILanguagePack, ILanguagePacks, INLSConfiguration } from '../../nls.js';
+import { builtInLanguagePacks, bundledMessagesFileName, localizeMessages } from './languagePackMessages.js';
 import { Promises } from './pfs.js';
 
 export interface IResolveNLSConfigurationContext {
@@ -60,7 +61,7 @@ export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPa
 	}
 
 	try {
-		const bundledTranslations = new Map<string, Buffer>();
+		const bundledTranslations = new Map<string, { content: Buffer; hash: string }>();
 		let languagePacks = await getLanguagePackConfigurations(userDataPath, nlsMetadataPath, userLocale, bundledTranslations);
 		if (builtInExtensionsPath && !resolveLanguagePackLanguage(languagePacks, userLocale)) {
 			languagePacks = { ...await getBuiltInLanguagePackConfigurations(builtInExtensionsPath), ...languagePacks };
@@ -135,39 +136,22 @@ export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPa
 			return result;
 		}
 
-		const [
-			nlsDefaultKeys,
-			nlsDefaultMessages,
-			nlsPackdata
-		]:
-			[Array<[string, string[]]>, string[], { contents: Record<string, Record<string, string>> }]
-			//      ^moduleId ^nlsKeys                               ^moduleId      ^nlsKey ^nlsValue
-			= await Promise.all([
-				Promise.resolve(metadata?.[0] ?? promises.readFile(keysPath)).then(content => JSON.parse(content.toString('utf8'))),
-				Promise.resolve(metadata?.[1] ?? promises.readFile(messagesPath)).then(content => JSON.parse(content.toString('utf8'))),
-				Promise.resolve(bundledTranslations.get(mainLanguagePackPath) ?? promises.readFile(mainLanguagePackPath)).then(content => JSON.parse(content.toString('utf8'))),
-			]);
-
-		const nlsResult: string[] = [];
-
-		// We expect NLS messages to be in a flat array in sorted order as they
-		// where produced during build time. We use `nls.keys.json` to know the
-		// right order and then lookup the related message from the translation.
-		// If a translation does not exist, we fallback to the default message.
-
-		let nlsIndex = 0;
-		for (const [moduleId, nlsKeys] of nlsDefaultKeys) {
-			const moduleTranslations = nlsPackdata.contents[moduleId];
-			for (const nlsKey of nlsKeys) {
-				nlsResult.push(moduleTranslations?.[nlsKey] || nlsDefaultMessages[nlsIndex]);
-				nlsIndex++;
-			}
-		}
+		// Only seed a fresh cache when both the build indices and the installed
+		// translations match. Rebuild from source after a reported cache failure.
+		const bundled = bundledTranslations.get(mainLanguagePackPath);
+		const prepared = bundled && nlsMetadataHash && !cacheCorrupted
+			? await promises.readFile(join(nlsMetadataPath, bundledMessagesFileName(nlsMetadataHash, bundled.hash))).catch(() => undefined)
+			: undefined;
+		const messages = prepared ?? localizeMessages(...await Promise.all([
+			metadata?.[0] ?? promises.readFile(keysPath),
+			metadata?.[1] ?? promises.readFile(messagesPath),
+			bundled?.content ?? promises.readFile(mainLanguagePackPath)
+		]));
 
 		await promises.mkdir(commitLanguagePackCachePath, { recursive: true });
 
 		await Promise.all([
-			promises.writeFile(languagePackMessagesFile, JSON.stringify(nlsResult), 'utf-8'),
+			promises.writeFile(languagePackMessagesFile, messages),
 			promises.writeFile(translationsConfigFile, JSON.stringify(languagePack.translations), 'utf-8')
 		]);
 
@@ -230,7 +214,7 @@ async function getBuiltInLanguagePackConfigurations(extensionsPath: string): Pro
  *
  * The file is updated whenever a new language pack is installed or removed.
  */
-async function getLanguagePackConfigurations(userDataPath: string, nlsMetadataPath: string, userLocale: string, bundledTranslations: Map<string, Buffer>): Promise<ILanguagePacks> {
+async function getLanguagePackConfigurations(userDataPath: string, nlsMetadataPath: string, userLocale: string, bundledTranslations: Map<string, { content: Buffer; hash: string }>): Promise<ILanguagePacks> {
 	const configFile = join(userDataPath, 'languagepacks.json');
 	const storedLanguagePacks = promises.readFile(configFile, 'utf-8').then(content => {
 		const storedLanguagePacks: unknown = JSON.parse(content);
@@ -248,9 +232,6 @@ async function getLanguagePackConfigurations(userDataPath: string, nlsMetadataPa
 	// on import.meta.dirname point at a different directory in development and
 	// in a packaged application. nlsMetadataPath is stable in both layouts:
 	// <app>/out-build in development and <app>/out when packaged.
-	const builtInLanguagePacks = [
-		{ extensionFolder: 'MS-CEINTL.vscode-language-pack-zh-hans', extensionId: 'ms-ceintl.vscode-language-pack-zh-hans', languageId: 'zh-cn' },
-	];
 	for (const builtInLanguagePack of builtInLanguagePacks) {
 		if (userLocale !== builtInLanguagePack.languageId && !userLocale.startsWith(`${builtInLanguagePack.languageId}-`)) {
 			continue;
@@ -274,7 +255,7 @@ async function getLanguagePackConfigurations(userDataPath: string, nlsMetadataPa
 					const version = manifest.version ?? 'builtin';
 					const content = await promises.readFile(translations['vscode']);
 					const translationHash = createHash('sha256').update(content).digest('hex');
-					bundledTranslations.set(translations['vscode'], content);
+					bundledTranslations.set(translations['vscode'], { content, hash: translationHash });
 					const builtInPack: ILanguagePack = {
 						hash: `builtin-${builtInLanguagePack.languageId}-${version}-${translationHash}`,
 						label: localization.localizedLanguageName ?? builtInLanguagePack.languageId,

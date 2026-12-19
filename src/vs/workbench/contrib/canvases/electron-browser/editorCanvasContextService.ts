@@ -17,7 +17,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { ChatViewId, IChatWidget, IChatWidgetService, isIChatResourceViewContext, isIChatViewViewContext } from '../../chat/browser/chat.js';
-import { ChatEditor } from '../../chat/browser/widgetHosts/editor/chatEditor.js';
+import { isChatEditor } from '../../chat/browser/widgetHosts/editor/chatEditorInput.js';
 import { IChatService } from '../../chat/common/chatService/chatService.js';
 import { ChatAgentLocation } from '../../chat/common/constants.js';
 import { IChatModel } from '../../chat/common/model/chatModel.js';
@@ -213,7 +213,7 @@ export class EditorCanvasContextService extends Disposable implements ICanvasCon
 		}
 		for (const group of this.editorGroupsService.mainPart.groups) {
 			const editor = group.activeEditorPane;
-			if (editor instanceof ChatEditor && editor.widget === widget) {
+			if (isChatEditor(editor) && editor.widget === widget) {
 				return group;
 			}
 		}

@@ -20,6 +20,7 @@ export type TestCaseExecutionOptions = {
     timeLimitMs?: number;
     memoryLimitMb?: number;
     cwd?: string;
+    onDidRun?: () => void;
     onChecking?: () => void;
 };
 
@@ -44,6 +45,7 @@ export const executeAndJudgeTestCase = async (
         cwd: options.cwd,
         inputPath: options.inputPath,
     });
+    options.onDidRun?.();
     options.checkCancelled?.();
     if (options.timeLimitMs && run.time > options.timeLimitMs) { run.timeOut = true; }
     const memoryFailure = !!(options.memoryLimitMb && run.memoryBytes !== undefined && run.memoryBytes > options.memoryLimitMb * 1024 * 1024);

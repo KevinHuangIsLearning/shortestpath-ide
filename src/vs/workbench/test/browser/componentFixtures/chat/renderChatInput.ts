@@ -38,6 +38,7 @@ import { AgentSandboxEnabledValue, AgentSandboxSettingId } from '../../../../../
 import { ComponentFixtureContext, createEditorServices, ServiceRegistration, waitForFixtureCondition } from '../fixtureUtils.js';
 import { FixtureMenuService, registerChatFixtureServices } from './chatFixtureUtils.js';
 import { IChatPetService } from '../../../../contrib/chat/browser/chatPetService.js';
+import { ChatPetWidget } from '../../../../contrib/chat/browser/widget/chatPetWidget.js';
 import { IChatPetWidgetService } from '../../../../contrib/chat/browser/widget/chatPetWidgetService.js';
 import { configureChatPetFixtureFileRoot, FixtureChatPetService, assertChatPetInScreenshot } from './chatPetFixtureUtils.js';
 import { IVoiceInputModeService, VoiceInputMode } from '../../../../contrib/chat/browser/voiceInputMode/voiceInputMode.js';
@@ -355,7 +356,7 @@ export async function renderChatInput(context: ComponentFixtureContext, fixtureO
 
 	if (pet) {
 		// The same host `ChatWidget` registers, so the platform comes from the input part.
-		disposableStore.add(instantiationService.invokeFunction(accessor => accessor.get(IChatPetWidgetService).register(mockWidget, {
+		disposableStore.add(instantiationService.invokeFunction(accessor => accessor.get(IChatPetWidgetService).register(ChatPetWidget, mockWidget, {
 			parent: inputPart.element,
 			dragBounds: inputPart.inputContainerElement ?? inputPart.element,
 			movementBounds: session,

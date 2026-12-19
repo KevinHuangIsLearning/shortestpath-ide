@@ -10,6 +10,7 @@ import { IObservable } from '../../../../../base/common/observable.js';
 import { IChatViewOptions } from '../parts/chatView.js';
 import * as dom from '../../../../../base/browser/dom.js';
 import { localize } from '../../../../../nls.js';
+import { RawContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IChatInputPickerResponsiveLayoutItem } from '../../../chat/browser/widget/input/chatInputPickerResponsiveLayout.js';
 import { IModelPickerComparison } from '../../../chat/browser/widget/input/modelPicker/modelPickerComparison.js';
 import { getGitHubIssueOrPullRequestAttachments } from '../../../chat/browser/widget/input/editor/chatPasteProviders.js';
@@ -23,6 +24,12 @@ import { NewSessionWorkspacePreselectionSource } from '../newSessionComposerServ
 import type { NewChatUserInteraction } from './newChatUserInteraction.js';
 import type { ISessionTypePickerOptions } from './sessionTypePicker.js';
 import type { IChatPetPlatformOccupation } from '../../../chat/browser/widget/chatPetWidget.js';
+
+export type ComposerBusyState = '' | 'initializing' | 'sending';
+
+/** What the composer is waiting on, shown as progress in its input toolbar. */
+export const SharedChatInputComposerBusyContext = new RawContextKey<ComposerBusyState>('sessionsSharedChatInputComposerBusy', '', localize('sessionsSharedChatInputComposerBusy', "What the new-session composer is waiting on, if anything."));
+export const SeparateSessionControlsContext = new RawContextKey<boolean>('sessionsSeparateComposerControls', false);
 
 /**
  * The attachments with the input's GitHub issue and pull request links kept as

@@ -19,7 +19,7 @@ import { IEditorService, IVisibleEditorsChangeEvent } from '../../../../services
 import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
 import { IWorkbenchLayoutService, Parts } from '../../../../services/layout/browser/layoutService.js';
 import { ChatViewId, IChatWidget, IChatWidgetService, IChatWidgetViewModelChangeEvent } from '../../../chat/browser/chat.js';
-import { ChatEditor } from '../../../chat/browser/widgetHosts/editor/chatEditor.js';
+import { ChatEditorInput } from '../../../chat/browser/widgetHosts/editor/chatEditorInput.js';
 import { IChatService } from '../../../chat/common/chatService/chatService.js';
 import { ChatAgentLocation } from '../../../chat/common/constants.js';
 import { IChatModel } from '../../../chat/common/model/chatModel.js';
@@ -108,7 +108,7 @@ suite('EditorCanvasContextService', () => {
 			});
 			if (group) {
 				const chatInput = store.add(new TestChatInput(editorResource ?? resource));
-				const chatEditor: ChatEditor = Object.create(ChatEditor.prototype, { widget: { value: widget } });
+				const chatEditor = { getId: () => ChatEditorInput.EditorID, widget };
 				Object.assign(group, { activeEditor: chatInput, activeEditorPane: chatEditor, editors: [chatInput] });
 			}
 			models.set([...models.get(), model], undefined);

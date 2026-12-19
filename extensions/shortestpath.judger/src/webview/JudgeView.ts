@@ -11,7 +11,7 @@ import { isIntegratedTestRunning } from '../integratedTestCommands';
 import { usesIntegratedTests } from '../integratedTests';
 import { problemLanguage } from '../problemOptions';
 import { stopTestcase } from '../testcaseCancellation';
-import { problemActions } from '../problemActions';
+import { problemActions, type RecentProblem } from '../problemActions';
 import { persistTestcaseAction, persistImportedTests } from '../testcaseRepository';
 import fs from 'fs';
 import path from 'path';
@@ -92,8 +92,13 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 	private embeddedListeners = new Set<(message: VSToWebViewMessage) => void>();
 	private pendingEmbeddedMessages = 0;
 	public isViewVisible(): boolean { return this._view?.visible === true; }
-	private readonly recentProblems = new Map<string, Problem>();
+	private readonly recentProblems = new Map<string, RecentProblem>();
 	private readonly freopenSnapshots = new Map<string, string>();
+
+	// The switcher only opens the source file. Don't keep old test data alive.
+	private rememberProblem({ srcPath, name }: RecentProblem): void {
+		this.recentProblems.set(srcPath, { srcPath, name });
+	}
 
 	public refreshFreopenTargets(): void {
 		const sources = new Set([this.problemPath, ...[...this.embeddedViews].filter(view => view.embeddedListeners.size).map(view => view.embedded?.sourcePath)]);
@@ -108,10 +113,6 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	private readonly stressSession = new StressSessionTracker();
-
-	public isViewUninitialized() {
-		return this._view === undefined;
-	}
 
 	constructor(private readonly _extensionUri: vscode.Uri, private readonly embedded?: { sourcePath: string; postMessage(message: VSToWebViewMessage): void; onIdle(controller: JudgeViewProvider): void }) { }
 
@@ -700,7 +701,9 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 						const current = getProblem(message.problem.srcPath) ?? message.problem;
 						while (current.tests.some(test => test.id === testcase.id)) { testcase.id++; }
 						runResult.id = testcase.id;
-						this.stressSession.failure(iteration, testcase, runResult);
+						const { stdout, stderr, diff } = runResult;
+						const dialogResult = { stdout, stderr, diff: diff && { summary: diff.summary } };
+						this.stressSession.failure(iteration, testcase, dialogResult);
 						const updated = { ...current, tests: [...current.tests, testcase] };
 						saveProblem(updated.srcPath, updated);
 						this.extensionToJudgeViewMessage({ command: 'new-problem', problem: updated, onlyIfActive: true });
@@ -710,7 +713,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 							runId: message.runId,
 							iteration,
 							testcase,
-							result: runResult,
+							result: dialogResult,
 						});
 					},
 				},
@@ -840,11 +843,11 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 
 	public problemPath: string | undefined;
 
-	public async focus() {
+	public async focus(preserveFocus = false) {
 		if (this.embedded) { return; }
 		globalThis.logger.log('focusing');
 		if (!this._view) {
-			await vscode.commands.executeCommand('judger.judgeView.focus');
+			await vscode.commands.executeCommand('judger.judgeView.focus', { preserveFocus });
 		} else {
 			this._view.show?.(true);
 		}
@@ -871,7 +874,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 			message.problem !== undefined &&
 			getAutoShowJudgePref()
 		) {
-			this.focus();
+			this.focus(true);
 		}
 	};
 
@@ -904,7 +907,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		message: VSToWebViewMessage,
 	) => {
 		if (message.command === 'new-problem' && message.problem) {
-			message.freopenTargets = sourceFreopenTargets(message.problem.srcPath, vscode.workspace.textDocuments);
+			message.freopenTargets ??= sourceFreopenTargets(message.problem.srcPath, vscode.workspace.textDocuments);
 		}
 		if (!this.embedded) {
 			for (const view of this.embeddedViews) {
@@ -917,19 +920,23 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		}
 		if (message.command === 'problem-options' && message.patch) {
 			if (this.currentProblem?.srcPath === message.srcPath) { this.currentProblem = { ...this.currentProblem, ...message.patch }; }
-			const recent = this.recentProblems.get(message.srcPath);
-			if (recent) { this.recentProblems.set(message.srcPath, { ...recent, ...message.patch }); }
+			if (message.patch.name !== undefined && this.recentProblems.has(message.srcPath)) {
+				this.rememberProblem({ srcPath: message.srcPath, name: message.patch.name });
+			}
+		}
+		if (message.command === 'run-all-compile-failed') {
+			this.rememberProblem(message);
 		}
 		if (message.command === 'run-single-result') {
 			const { problem, result, testcase } = message;
-			this.recentProblems.set(problem.srcPath, problem);
+			this.rememberProblem(problem);
 			const executed = testcase ?? problem.tests.find(test => test.id === result.id);
 			// The webview uses only the executed testcase to check for stale results.
 			message = { command: message.command, result, problem: { ...problem, tests: executed ? [executed] : [] } };
 		}
 		if (message.command === 'new-problem') {
 			if (message.onlyIfActive && message.problem?.srcPath !== this.currentProblem?.srcPath) { return; }
-			if (message.problem) { this.recentProblems.set(message.problem.srcPath, message.problem); }
+			if (message.problem) { this.rememberProblem(message.problem); }
 			if (message.problem) {
 				let submission: ReturnType<typeof getBrowserSubmission>;
 				try { submission = getBrowserSubmission(message.problem.url); } catch { /* Invalid mapping: retain native submission. */ }

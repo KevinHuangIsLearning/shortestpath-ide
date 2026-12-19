@@ -7,7 +7,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { DashboardRecord } from './dashboardStats';
 import { MANIFEST_FILE, STORAGE_DIRECTORY } from './storageLayout';
-import { readDirectory } from './directoryReader';
+import { readDirectory, walkProblemStorage } from './directoryReader';
 
 /** Reject escape paths and symlinks; all editor actions must stay in the workspace. */
 export function dashboardContains(root: string, file: string): boolean {
@@ -18,8 +18,6 @@ export function dashboardContains(root: string, file: string): boolean {
 const IGNORED = new Set(['.git', 'node_modules', 'dist', 'out', '.vscode-test', '.build']);
 /** Judger storage roots, plus the pre-`.shortestpath` CPH layout. */
 const STORAGE_NAMES = new Set([STORAGE_DIRECTORY, '.cph']);
-/** Directories inside a problem that never hold another problem. */
-const DATA_DIRECTORIES = new Set(['samples', 'testcases', 'tmp', 'drawing']);
 const METADATA_KEYS = ['name', 'url', 'srcPath', 'workspaceRelativeSourcePath', 'timeAcceptedAtUnixMs', 'timePartialAcceptedAtUnixMs', 'timePausedAtUnixMs', 'timeSpentMs', 'timeStartedAtUnixMs', 'local', 'group', 'importedFrom', 'importedUrl', 'tests'];
 
 type Manifest = { file: string; versioned: boolean; storage: string };
@@ -134,20 +132,16 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 		if (external) { storageRoots.push(external); }
 		const manifests: Manifest[] = [...stray];
 		for (const storage of new Set(storageRoots)) {
-			const scan = async (directory: string): Promise<void> => {
-				for (const entry of await readEntries(directory)) {
-					const file = path.join(directory, entry.name);
-					if (entry.isSymbolicLink()) { continue; }
-					if (entry.isDirectory()) {
-						if (entry.name.endsWith('.prob.judger')) { manifests.push({ file: path.join(file, MANIFEST_FILE), versioned: false, storage }); }
-						else if (!DATA_DIRECTORIES.has(entry.name)) { await scan(file); }
-					} else if (entry.isFile()) {
-						if (entry.name === MANIFEST_FILE) { manifests.push({ file, versioned: true, storage }); }
-						else if (entry.name.endsWith('.prob')) { manifests.push({ file, versioned: false, storage }); }
+			await walkProblemStorage(storage, readEntries, {
+				file(directory, name) {
+					if (name === MANIFEST_FILE || name.endsWith('.prob')) {
+						manifests.push({ file: path.join(directory, name), versioned: name === MANIFEST_FILE, storage });
 					}
-				}
-			};
-			await scan(storage);
+				},
+				legacyDirectory(directory) {
+					manifests.push({ file: path.join(directory, MANIFEST_FILE), versioned: false, storage });
+				},
+			});
 		}
 		const unique = [...new Map(manifests.map(manifest => [manifest.file, manifest])).values()];
 		let mirrorsByName: Map<string, string | null> | undefined;

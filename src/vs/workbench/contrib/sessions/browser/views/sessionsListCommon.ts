@@ -18,6 +18,18 @@ import { IPinnedCanvas } from '../pinnedCanvases.js';
 /** The section that lists pinned canvases and starts sessions with a new canvas. Its type keys its header actions. */
 export const CANVASES_SECTION_ID = 'canvases';
 
+export function getSessionArchiveOnboardingTargetId(session: ISession): string {
+	return `sessions.archiveAction.${session.sessionId}`;
+}
+
+export function getSessionOnboardingTargetId(session: ISession): string {
+	return `sessions.session.${session.sessionId}`;
+}
+
+export function getWorkspaceSectionOnboardingTargetId(sectionId: string): string {
+	return `sessions.section.${sectionId}`;
+}
+
 export const SessionItemContextMenuId = MenuId.SessionItemContextMenu;
 /** The session context menu group that changes where a session is listed: Pin, the group membership actions, then Move to Session.... */
 export const SessionItemOrganizeMenuGroup = '2_organize';

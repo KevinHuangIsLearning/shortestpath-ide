@@ -317,7 +317,6 @@ suite('ShortestPath browser routing', () => {
 			override dispose() { }
 		};
 		instantiation.stub(IEditorGroupsService, 'createEmbeddedEditorPart', () => browserPart);
-		let preferredCalls = 0;
 		let handler: IBrowserViewOpenHandler | undefined;
 		const editors = new class extends mock<IEditorService>() {
 			override getEditors(_order: EditorsOrder) { return opened.map(({ input }) => ({ editor: input, groupId: 7 })); }
@@ -339,7 +338,7 @@ suite('ShortestPath browser routing', () => {
 			override readonly onDidChangeBrowserViews = Event.None;
 			override getContextualBrowserViews() { return known; }
 			override registerOpenHandler(value: IBrowserViewOpenHandler) { handler = value; return Disposable.None; }
-			override async getPreferredGroup(group?: PreferredGroup) { preferredCalls++; return group ?? SIDE_GROUP; }
+			override async getPreferredGroup(group?: PreferredGroup) { return group ?? SIDE_GROUP; }
 			override async createBrowserView() {
 				if (createGate) { createStarted?.(); await createGate; }
 				const model = new class extends mock<IBrowserViewModel>() {
@@ -384,7 +383,7 @@ suite('ShortestPath browser routing', () => {
 		const service = store.add(instantiation.createInstance(TestModeService));
 		service.restoreStartupMode = savedMode !== undefined;
 		instantiation.stub(IShortestPathModeService, service);
-		return { service, opened, untypedOpened, navigations, browserInputs, browserGroup, instantiation, known, handler: () => handler!, preferredCalls: () => preferredCalls };
+		return { service, opened, untypedOpened, navigations, browserInputs, browserGroup, instantiation, known, handler: () => handler! };
 	}
 
 	test('global MRU picks retain both surfaces and open in their original group', async () => {
@@ -473,7 +472,7 @@ suite('ShortestPath browser routing', () => {
 	});
 
 	test('problem browser replaces the dirty source tab and reuses it without changing group layout', async () => {
-		const { service, opened, instantiation, preferredCalls } = setup();
+		const { service, opened, instantiation } = setup();
 		service.mode = 'browse';
 		const browser = await service.openBrowser('https://example.com/A');
 		const source = store.add(new TestFileEditorInput(URI.file('/A.cpp'), 'test.source'));
@@ -505,8 +504,8 @@ suite('ShortestPath browser routing', () => {
 		assert.deepStrictEqual({
 			paired: input instanceof BrowserSourceEditorInput, source: input.primary === source,
 			browser: input.secondary === browser, dirty: input.isDirty(), ratio: input.initialSplitRatio,
-			replacements, placementCalls: preferredCalls(), opened: opened.map(entry => entry.input === input),
-		}, { paired: true, source: true, browser: true, dirty: true, ratio: 0.65, replacements: 1, placementCalls: 2, opened: [true, true] });
+			replacements, openedInOriginalGroup: opened.map(entry => entry.input === input && entry.group === group),
+		}, { paired: true, source: true, browser: true, dirty: true, ratio: 0.65, replacements: 1, openedInOriginalGroup: [true, true] });
 	});
 
 
@@ -584,7 +583,7 @@ suite('ShortestPath browser routing', () => {
 			instantiationService: instantiation, editorGroupsService: { groups: [group] },
 			_known: new Map(), _onDidChangeBrowserViews: { fire() { } },
 		}) as BrowserViewWorkbenchService;
-		const browser = store.add(controller.getOrCreateLazy({ id: 'forced-close', url: 'https://example.com/A' }));
+		const browser = store.add(controller.getOrCreateLazy({ id: 'forced-close', url: 'https://example.com/A', session: { scope: BrowserViewStorageScope.Global } }));
 		const source = store.add(new TestFileEditorInput(URI.file('/A.cpp'), 'test.source'));
 		source.setDirty();
 		const pair = store.add(instantiation.createInstance(BrowserSourceEditorInput, browser, source, 50));
