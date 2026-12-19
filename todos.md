@@ -1,14 +1,26 @@
-完成之后移动到 Verifying，然后写上日期，附上报告的超链接。
+完成之后移动到 Verifying / Optimizing，然后写上日期，附上报告的超链接。
+
+只完成部分功能不算完成。
 
 # Todos
 
-# Verifying
+- [ ] Judger 的题目超链接到了外部浏览器打开了，应该到内置浏览器打开。
+
+- [ ] 速记浮窗独立于源码标签，切换标签时只切换内容。当前切换时会重建浮窗。[复查记录](reports/problem-notes-2026-12-19.md)
+- [ ] 首页接入 CLIST.by，推送比赛信息（先不做）
+
+# Verifying / Optimizing
+
+- [ ] 2026-12-19 · 速记浮窗和草稿合并。草稿支持新建独立速记，关联速记按工作区目录和原文件名展示，点击后打开草稿标签页。[交付报告](reports/problem-notes-2026-12-19.md)
+- [ ] 2026-12-19 · 速记 Markdown 可粘贴从编辑器复制的代码，并支持 ⌘X 剪切。[交付报告](reports/problem-notes-2026-12-19.md)
+- [ ] 2026-12-19 · 速记最大化时隐藏右侧题目网页，还原后恢复显示。[交付报告](reports/problem-notes-2026-12-19.md)
+- [ ] 优化 Judger 的 UI，使无关内容减少，UI美化。
+
+# Solved
 
 - [x] 2026-12-12 · 题目速记小窗内可打开网页，并可设置默认网址（例如 `docs.new`）。[交付报告](reports/problem-notes-2026-12-12.md)
 - [x] 2026-12-12 · 题目速记小窗可拖动位置并调整大小。[交付报告](reports/problem-notes-2026-12-12.md)
 - [x] 2026-12-11 · 为什么 SPOJ 的自定义样例测试，没法粘贴，没法右键，没法 cmd + a？没法选中复制。[交付报告](reports/oj-embedded-samples-clipboard-2026-12-11.md)
-
-# Solved
 
 - [X]  2026-11-13 · 审查 IDE 自有代码，整理问题汇报表和代码清洗顺序。[审查报告](reports/ide-code-audit-2026-11-13.md)
 - [X]  2026-11-13 · clangd 默认添加 `--header-insertion=never`。[交付报告](reports/clangd-header-insertion-2026-11-13.md)
