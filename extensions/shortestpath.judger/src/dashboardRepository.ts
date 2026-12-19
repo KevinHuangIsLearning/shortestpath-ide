@@ -20,20 +20,26 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 	let skipped = 0;
 	for (const root of roots) {
 		const manifests: string[] = [], sources = new Map<string, string>();
-		const walk = async (directory: string): Promise<void> => {
+		const walk = async (directory: string, owners = [root]): Promise<void> => {
 			let entries;
 			try { entries = await fs.readdir(directory, { withFileTypes: true }); } catch { skipped++; return; }
+			// Older records may have only a stale absolute path after a workspace move.
+			if (!includeBackups && dashboardContains(root, directory) && entries.some(entry => entry.isDirectory() && entry.name === '.shortestpath')) {
+				owners = [...owners, directory];
+			}
 			for (const entry of entries) {
 				const file = path.join(directory, entry.name);
 				if (entry.isSymbolicLink()) { continue; }
 				if (entry.isDirectory()) {
 					if (entry.name.endsWith('.prob.judger')) { manifests.push(path.join(file, 'problem.json')); }
-					else if (!['.git', 'node_modules', 'dist', 'out', '.vscode-test'].includes(entry.name)) { await walk(file); }
+					else if (!['.git', 'node_modules', 'dist', 'out', '.vscode-test'].includes(entry.name)) { await walk(file, owners); }
 				} else if (entry.isFile()) {
 					if (entry.name.endsWith('.prob')) { manifests.push(file); }
 					else if (/\.(cpp|cc|cxx|c|py|java|rs|go|js|hs|rb|cs|cj)$/.test(entry.name)) {
-						const hash = crypto.createHash('md5').update(path.relative(root, file)).digest('hex');
-						sources.set(`.${entry.name}_${hash}.prob`, file);
+						for (const owner of owners) {
+							const hash = crypto.createHash('md5').update(path.relative(owner, file)).digest('hex');
+							sources.set(path.join(owner, `.${entry.name}_${hash}.prob`), file);
+						}
 					}
 				}
 			}
@@ -45,12 +51,19 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 		const storageNames = [...new Set(manifests.filter(file => path.dirname(path.basename(file) === 'problem.json' ? path.dirname(file) : file) === storageDirectory).map(file => path.basename(file) === 'problem.json' ? path.basename(path.dirname(file)).slice(0, -'.judger'.length) : path.basename(file)))].filter(name => /^\..+_[a-f0-9]{32}\.prob$/.test(name));
 		for (const manifest of manifests) {
 			if (!includeBackups && modern.has(manifest)) { continue; }
+			const versioned = path.basename(manifest) === 'problem.json';
+			const directory = path.dirname(versioned ? path.dirname(manifest) : manifest);
+			// A nested workspace stores paths relative to its own .shortestpath parent.
+			// Only its owner may reconcile deletions or renames, even when opened together.
+			const nested = path.basename(directory) === '.shortestpath' && directory !== storageDirectory
+				&& dashboardContains(root, path.dirname(directory));
+			const sourceRoot = nested ? path.dirname(directory) : root;
+			if (nested && (includeBackups || roots.includes(sourceRoot))) { continue; }
 			try {
 				const stat = await fs.lstat(manifest);
 				if (!stat.isFile() || stat.isSymbolicLink()) { throw new Error('Invalid manifest'); }
 				const contents = await fs.readFile(manifest, 'utf8');
 				const stored = JSON.parse(contents);
-				const versioned = path.basename(manifest) === 'problem.json';
 				const metadata = versioned ? stored?.problem : stored;
 				if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || !Object.keys(metadata).some(key => ['name', 'url', 'srcPath', 'workspaceRelativeSourcePath', 'timeAcceptedAtUnixMs', 'timePartialAcceptedAtUnixMs', 'timePausedAtUnixMs', 'timeSpentMs', 'timeStartedAtUnixMs', 'local', 'group', 'importedFrom', 'importedUrl', 'tests'].includes(key))) { throw new Error('Invalid metadata'); }
 				const text = (key: string): string => typeof metadata[key] === 'string' ? metadata[key] : '';
@@ -58,13 +71,14 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 				if (includeBackups && !dashboardContains(root, manifest) && path.isAbsolute(text('srcPath')) && !dashboardContains(root, text('srcPath'))) { continue; }
 				const legacyName = versioned ? path.basename(path.dirname(manifest)).slice(0, -'.judger'.length) : path.basename(manifest);
 				const encodedName = /^\..+_[a-f0-9]{32}\.prob$/.test(legacyName);
-				const candidate = sources.get(legacyName) ?? (text('workspaceRelativeSourcePath') ? path.resolve(root, text('workspaceRelativeSourcePath')) : text('srcPath') ? path.resolve(root, text('srcPath')) : '');
+				const relative = text('workspaceRelativeSourcePath') || text('srcPath');
+				const candidate = sources.get(path.join(sourceRoot, legacyName)) ?? (relative ? path.resolve(sourceRoot, relative) : '');
 				let source = candidate;
 				let sourceAvailable = false;
 				let sourceMissing = false;
-				if (source && dashboardContains(root, source)) {
+				if (source && dashboardContains(sourceRoot, source)) {
 					try {
-						sourceAvailable = dashboardContains(await fs.realpath(root), await fs.realpath(source)) && (await fs.stat(source)).isFile();
+						sourceAvailable = dashboardContains(await fs.realpath(sourceRoot), await fs.realpath(source)) && (await fs.stat(source)).isFile();
 						if (!sourceAvailable) { source = ''; }
 					} catch (error) { sourceMissing = (error as NodeJS.ErrnoException).code === 'ENOENT' || (error as NodeJS.ErrnoException).code === 'ENOTDIR'; }
 				} else { source = ''; }
@@ -86,7 +100,7 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 					if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && (key === 'timeSpentMs' || !Number.isNaN(new Date(value).getTime()))) { record[key] = value; }
 				}
 				all.push(record);
-				const canonical = encodedName && path.dirname(versioned ? path.dirname(manifest) : manifest) === storageDirectory;
+				const canonical = encodedName && directory === storageDirectory;
 				const rank = (versioned ? 2 : 0) + (canonical ? 4 : 0);
 				// Storage filenames retain the source identity after fields or source files disappear.
 				let storageName = canonical ? legacyName : '';

@@ -22,6 +22,28 @@ function fixture(source: string) {
 	fs.writeFileSync(base, JSON.stringify(metadata));
 	return base;
 }
+test('opening a parent folder keeps nested workspace samples and AC history bound to their source', async () => {
+	const child = path.join(root, 'project'), relative = path.join('Luogu', 'A.cpp');
+	const source = path.join(child, relative);
+	fs.mkdirSync(path.dirname(source), { recursive: true });
+	fs.writeFileSync(source, 'code');
+	const hash = crypto.createHash('md5').update(relative).digest('hex');
+	const directory = path.join(child, '.shortestpath', `.A.cpp_${hash}.prob.judger`);
+	fs.mkdirSync(directory, { recursive: true });
+	fs.writeFileSync(path.join(directory, '1.in'), 'sample');
+	const problem = { srcPath: source, workspaceRelativeSourcePath: relative, timeAcceptedAtUnixMs: 123, url: 'https://oj.test/A' };
+	fs.writeFileSync(path.join(directory, 'problem.json'), JSON.stringify({ version: 1, problem, tests: [] }));
+
+	const { records } = await readDashboard([root], undefined, true);
+	reconcileSourceRecords(records, [root], [], storage);
+	expect(fs.readFileSync(path.join(directory, '1.in'), 'utf8')).toBe('sample');
+	for (const roots of [[root], [child], [root, child]]) {
+		const dashboard = await readDashboard(roots);
+		expect(dashboard.records).toHaveLength(1);
+		expect(dashboard.records[0]).toMatchObject({ srcPath: source, sourceAvailable: true, timeAcceptedAtUnixMs: 123, url: problem.url });
+	}
+});
+
 test('deleted source removes canonical records and migration backups but preserves other sources and external tests', async () => {
 	const source = path.join(root, 'a.cpp'), base = fixture(source);
 	const other = fixture(path.join(root, 'b.cpp'));
