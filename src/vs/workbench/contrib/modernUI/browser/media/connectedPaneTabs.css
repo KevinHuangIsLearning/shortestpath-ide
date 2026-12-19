@@ -4,8 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 .modern-ui.modern-ui-connected-editor-tabs.monaco-workbench:not(.agent-sessions-workbench) {
-	--modern-ui-connected-tab-cap-radius: calc(var(--vscode-cornerRadius-medium, var(--vscode-cornerRadius-small)) + var(--vscode-strokeThickness));
-	--modern-ui-connected-tab-shoulder-radius: calc(var(--vscode-cornerRadius-medium) + var(--vscode-strokeThickness));
+	--modern-ui-connected-tab-cap-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + var(--vscode-strokeThickness));
+	--modern-ui-connected-tab-shoulder-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + var(--vscode-strokeThickness));
 }
 
 .modern-ui.modern-ui-connected-editor-tabs.monaco-workbench.floating-panels:not(.agent-sessions-workbench) .pane-composite-part {
@@ -290,4 +290,19 @@
 .modern-ui.modern-ui-connected-editor-tabs.monaco-workbench.floating-panels:not(.agent-sessions-workbench) .pane-composite-part > .footer > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item.checked > .active-item-indicator {
 	top: 0;
 	bottom: calc(-1 * var(--modern-ui-floating-card-stroke-width));
+}
+
+/*
+ * ShortestPath keeps the pane header tabs flat: no stroke around the active icon tab
+ * and no tick between neighbours. The stroke is derived from one token shared by the
+ * cap edge, its shoulders and the strip rule, so clearing it removes the whole frame.
+ * High contrast keeps the token because the outline carries contrast there.
+ */
+.modern-ui.modern-ui-connected-editor-tabs.monaco-workbench:not(.agent-sessions-workbench):not(:is(.hc-black, .hc-light)) :is(.part.sidebar, .part.auxiliarybar, .part.panel) {
+	--modern-ui-connected-tab-border: transparent;
+}
+
+/* The divider tick is only revealed for adjacent unchecked items; keep its spacing. */
+.modern-ui.modern-ui-connected-editor-tabs.monaco-workbench:not(.agent-sessions-workbench):not(:is(.hc-black, .hc-light)) .composite-bar-container > .composite-bar > .monaco-action-bar > .actions-container > .action-item > .tab-divider {
+	background-color: transparent;
 }

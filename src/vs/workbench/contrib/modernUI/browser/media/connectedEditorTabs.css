@@ -25,6 +25,17 @@
 	--modern-ui-connected-tab-border: var(--modern-ui-editor-tab-custom-border, var(--vscode-modernPanel-border, var(--vscode-editorGroupHeader-tabsBorder, var(--vscode-tab-border, var(--modern-ui-connected-tab-surface)))));
 }
 
+/*
+ * ShortestPath draws the connected tab strip without any outline. `--modern-ui-connected-tab-border`
+ * feeds every tab edge (the active cap, its shoulders, the scroll-clipped overflow edges and the
+ * strip's bottom rule), so clearing it once removes the frame around the active tab as well as the
+ * hairlines between neighbours. High contrast keeps the token: there the outline carries contrast.
+ */
+.modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor > .content .editor-group-container,
+.modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .modern-ui-editor-tab-group {
+	--modern-ui-connected-tab-border: transparent;
+}
+
 .modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench:is(.hc-black, .hc-light) .part.editor > .content .editor-group-container,
 .modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench:is(.hc-black, .hc-light) .modern-ui-editor-tab-group {
 	--modern-ui-connected-tab-border: var(--vscode-contrastBorder);
@@ -120,7 +131,7 @@
 	--modern-ui-editor-tab-action-unfocused-hover-background: var(--modern-ui-editor-tab-custom-action-hover-background, var(--modern-ui-editor-tab-unfocused-hover-background));
 	--modern-ui-editor-tab-action-overlay-background: transparent;
 	--modern-ui-connected-tab-action-background: var(--modern-ui-editor-tab-inactive-background);
-	--modern-ui-connected-tab-radius: var(--vscode-cornerRadius-medium, var(--vscode-cornerRadius-small));
+	--modern-ui-connected-tab-radius: var(--vscode-cornerRadius-xLarge, 12px);
 	--modern-ui-connected-tab-cap-radius: calc(var(--modern-ui-connected-tab-radius) + var(--vscode-strokeThickness));
 	--modern-ui-connected-tab-shoulder-radius: calc(var(--modern-ui-connected-tab-radius) + var(--vscode-strokeThickness));
 	--modern-ui-connected-tab-fill-block-inset: 0px;
@@ -132,7 +143,7 @@
 
 .modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench .part.editor > .content .editor-group-container > .title.tabs > .tabs-and-actions-container {
 	--modern-ui-connected-tab-fill-block-inset: var(--vscode-spacing-size20);
-	--modern-ui-connected-tab-cap-radius: calc(var(--vscode-cornerRadius-small) + var(--vscode-strokeThickness));
+	--modern-ui-connected-tab-cap-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + var(--vscode-strokeThickness));
 }
 
 .modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench .part.editor > .content .editor-group-container:not(.active) > .title.tabs,
@@ -239,7 +250,7 @@
 .modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench .part.editor > .content .editor-group-container > .title.tabs .tabs-container > .tab:not(.active):not(.connected-tab-upper-row) > .tab-fill {
 	inset-block: var(--modern-ui-connected-tab-fill-block-inset) calc(var(--modern-ui-connected-tab-row-height) - var(--editor-group-tab-height) - var(--modern-ui-connected-tab-fill-block-inset));
 	overflow: hidden;
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 }
 
 .modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench .part.editor > .content .editor-group-container > .title.tabs .tabs-container > .tab:not(.active):not(.connected-tab-upper-row) {
@@ -642,7 +653,7 @@
 	inset-inline: var(--vscode-spacing-size20);
 	height: calc(var(--vscode-codiconFontSize, 16px) + var(--vscode-spacing-size60));
 	transform: translateY(-50%);
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 	background: var(--modern-ui-connected-tab-strip-background, var(--vscode-editorGroupHeader-tabsBackground));
 	pointer-events: none;
 	z-index: -1;
@@ -778,7 +789,7 @@
 .modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench .part.editor > .content .editor-group-container > .title.tabs .tabs-container > .tab.connected-tab-upper-row > .tab-fill {
 	inset: var(--modern-ui-connected-tab-fill-block-inset) var(--modern-ui-connected-tab-fill-inline-inset);
 	overflow: hidden;
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 	border: var(--vscode-strokeThickness) solid transparent;
 }
 
@@ -895,9 +906,9 @@
 .modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench .part.editor > .content .editor-group-container > .title.tabs .tabs-container > .tab.connected-tab-upper-row:hover:not(.selected):not(.active) > .tab-fill::after {
 	content: '';
 	position: absolute;
-	right: var(--vscode-cornerRadius-small);
+	right: var(--vscode-cornerRadius-xLarge, 12px);
 	bottom: 0;
-	left: var(--vscode-cornerRadius-small);
+	left: var(--vscode-cornerRadius-xLarge, 12px);
 	width: auto;
 	height: var(--vscode-strokeThickness);
 	border: 0;
@@ -924,5 +935,30 @@
 }
 
 .modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench .part.editor > .content .editor-group-container > .title.tabs .tabs-container > .tab.connected-tab-upper-row.active > .tab-actions {
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
+}
+
+/*
+ * ShortestPath keeps the leading tab's cap. Upstream squares the first tab on its left
+ * edge so it meets the sidebar edge-to-edge; with a single open editor that is the only
+ * tab, so the whole header looked like a square block. Restoring the cap radius makes it
+ * read as a rounded surface like any other tab.
+ */
+.modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench .part.editor > .content .editor-group-container > .title.tabs .tabs-container > .tab:first-child.active:not(.connected-tab-upper-row) > :is(.tab-fill, .tab-connected-edge),
+.modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench .part.editor > .content .editor-group-container > .title.tabs .tabs-container > .tab.last-in-row + .tab.active:not(.connected-tab-upper-row) > :is(.tab-fill, .tab-connected-edge) {
+	left: 0;
+	border-top-left-radius: var(--modern-ui-connected-tab-cap-radius);
+	border-bottom-left-radius: 0;
+}
+
+/*
+ * ShortestPath keeps the theme's tab-strip surface behind the editor tabs. The active
+ * tab shares the editor surface, so without a contrasting strip its rounded cap has
+ * nothing to read against and the whole header looks like one square block.
+ */
+.modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor > .content .editor-group-container > .title.tabs,
+.modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor > .content .editor-group-container > .title.tabs > .editor-group-header,
+.modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor > .content .editor-group-container > .title.tabs > .tabs-and-actions-container,
+.modern-ui-tabs.modern-ui-connected-editor-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .modern-ui-editor-tab-group > .modern-ui-editor-tab-strip {
+	background-color: var(--vscode-editorGroupHeader-tabsBackground);
 }

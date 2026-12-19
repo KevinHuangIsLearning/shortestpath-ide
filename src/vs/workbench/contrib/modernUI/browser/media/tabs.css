@@ -93,7 +93,7 @@
 .modern-ui-tabs .modern-ui-editor-tab {
 	background-color: transparent !important;
 	border-right: none !important;
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 	font-size: var(--vscode-fontSize-body1) !important;
 	font-weight: var(--vscode-fontWeight-regular);
 	box-shadow: none !important;
@@ -170,7 +170,7 @@
 	position: absolute;
 	inset: 0 var(--vscode-spacing-size20);
 	z-index: 0;
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 	box-sizing: border-box;
 	border: var(--vscode-strokeThickness) solid var(--modern-ui-editor-tab-border);
 	pointer-events: none;
@@ -470,8 +470,8 @@
 .modern-ui-tabs.monaco-workbench:not(.modern-ui-connected-editor-tabs):not(:is(.hc-black, .hc-light)) .part.editor .tabs-container > .tab.active:not(.multi-selected) > .tab-fill::after {
 	content: '';
 	position: absolute;
-	right: var(--vscode-cornerRadius-small);
-	left: var(--vscode-cornerRadius-small);
+	right: var(--vscode-cornerRadius-xLarge, 12px);
+	left: var(--vscode-cornerRadius-xLarge, 12px);
 	height: var(--vscode-strokeThickness);
 	pointer-events: none;
 }
@@ -554,7 +554,7 @@
 	width: 24px;
 	overflow: visible;
 	border-block: var(--vscode-strokeThickness) solid transparent;
-	border-radius: 0 var(--vscode-cornerRadius-small) var(--vscode-cornerRadius-small) 0;
+	border-radius: 0 var(--vscode-cornerRadius-xLarge, 12px) var(--vscode-cornerRadius-xLarge, 12px) 0;
 	background-clip: padding-box;
 	box-sizing: border-box;
 	pointer-events: none;
@@ -572,7 +572,7 @@
 	right: auto;
 	left: 0;
 	border-left: var(--vscode-strokeThickness) solid transparent;
-	border-radius: var(--vscode-cornerRadius-small) 0 0 var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px) 0 0 var(--vscode-cornerRadius-xLarge, 12px);
 }
 
 .modern-ui-tabs.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.dirty-border-top > .tab-actions {
@@ -828,7 +828,7 @@
 	width: calc(100% - var(--vscode-spacing-size40));
 	height: 2px;
 	border: none;
-	border-radius: var(--vscode-cornerRadius-small) var(--vscode-cornerRadius-small) 0 0;
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px) var(--vscode-cornerRadius-xLarge, 12px) 0 0;
 	background-color: var(--tab-dirty-border-top-color);
 	pointer-events: none;
 }
@@ -899,7 +899,7 @@
 	z-index: 0;
 	width: auto;
 	height: var(--vscode-spacing-size240);
-	border-radius: var(--vscode-cornerRadius-small);
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px);
 	transform: translateY(-50%);
 }
 
@@ -1196,7 +1196,7 @@
  * and show a subtle background on the active (checked) tab.
  */
 .modern-ui-tabs .settings-editor .settings-tabs-widget > .monaco-action-bar .action-item .action-label {
-	border-radius: var(--vscode-cornerRadius-small) !important;
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px) !important;
 	border-bottom: none !important;
 	font-size: var(--vscode-fontSize-body1);
 	font-weight: var(--vscode-fontWeight-semiBold);
