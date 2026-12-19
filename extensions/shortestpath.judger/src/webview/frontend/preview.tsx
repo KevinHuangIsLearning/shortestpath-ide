@@ -5,7 +5,7 @@ import TestcaseToolbar from './components/TestcaseToolbar';
 import TaskStatusBar from './components/TaskStatusBar';
 import JudgeActionBar from './components/JudgeActionBar';
 import TestCaseCard from './TestCaseCard';
-import { filterCounts, StatusFilter, Summary } from './selectors';
+import { filterCounts, StatusFilter } from './selectors';
 
 /*
  * Design preview only. This entry renders the real layout components against
@@ -66,8 +66,6 @@ const FIXTURE_TRANSLATIONS: Record<string, string> = {
 };
 
 (window as any).translations = FIXTURE_TRANSLATIONS;
-
-const summary: Summary = { passed: 3, total: 5, pending: 2, failed: 0, empty: false };
 
 const fixtureCase = (
     num: number,
@@ -153,9 +151,9 @@ const fileBody = (
 );
 
 function Panel(props: { width: number; label: string }) {
+    const [task, setTask] = useState<'idle' | 'running' | 'compiling'>('running');
     const [filter, setFilter] = useState<StatusFilter>('all');
     const counts = filterCounts([]);
-    const [task, setTask] = useState<'idle' | 'running' | 'compiling'>('running');
 
     return (
         <div className="preview-panel" style={{ width: props.width }}>
@@ -166,13 +164,8 @@ function Panel(props: { width: number; label: string }) {
                         name="A Very Long Fixture Problem Title That Wraps"
                         href="#"
                         accepted={false}
-                        onMarkAccepted={() => {}}
                         timeSpentMs={754000}
-                        compiling={task === 'compiling'}
-                        summary={summary}
-                        settingsOpen={false}
                         auxOpen={false}
-                        onOpenSettings={() => {}}
                         onToggleAux={() => {}}
                     />
                     <div className="judger-body">
@@ -197,21 +190,22 @@ function Panel(props: { width: number; label: string }) {
                         task={task}
                         label={task === 'compiling' ? 'Compiling' : 'Running'}
                         progress={null}
-                        onlineJudgeEnv={true}
-                        onToggleOnlineJudge={() => setTask(task === 'idle' ? 'running' : 'idle')}
-                    />
-                    <JudgeActionBar
-                        running={task !== 'idle'}
-                        submitButton={
-                            <button type="button" className="btn btn-black submit-action">
-                                Submit
-                            </button>
-                        }
-                        onRunAll={() => {}}
-                        onStop={() => setTask('idle')}
-                        onStress={() => {}}
                     />
                 </div>
+                <JudgeActionBar
+                    running={task !== 'idle'}
+                    submitButton={
+                        <button type="button" className="btn btn-black submit-action">
+                            Submit
+                        </button>
+                    }
+                    onlineJudgeEnv={true}
+                    onToggleOnlineJudge={() => setTask(task === 'idle' ? 'running' : 'idle')}
+                    onRunAll={() => {}}
+                    onCompile={() => {}}
+                    onStop={() => setTask('idle')}
+                    onStress={() => {}}
+                />
             </div>
         </div>
     );

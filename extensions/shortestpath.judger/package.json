@@ -86,14 +86,6 @@
                 "title": "%judger.openDashboard.title%"
             }
         ],
-        "menus": {
-            "webview/context": [
-                {
-                    "command": "judger.compileWithoutRunning",
-                    "when": "webviewId == judger.judgeView && webviewSection == 'compile-button'"
-                }
-            ]
-        },
         "keybindings": [
             {
                 "key": "ctrl+alt+b",

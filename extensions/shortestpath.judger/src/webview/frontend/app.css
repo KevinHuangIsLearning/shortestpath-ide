@@ -32,14 +32,14 @@
  *     .judger-body      the only scrolling region
  *       .testcase-toolbar
  *       .results
- *     .page             auxiliary surface, covers the content above the status
- *                       and action bars
- *   .judge-status     what the judger is doing right now
+ *     .page             auxiliary surface, covers the content above the
+ *                       action bar
+ *     .judge-status     busy capsule floating at the bottom-left of the shell
  *   .judger-companion zero-height overlay anchored above the action bar
- *   .actions          run / stop / submit / stress
+ *   .actions          run / stop / submit, plus the run-options menu
  *
- * The status and action bars live outside .judger-shell, so an auxiliary page
- * never hides the ONLINE_JUDGE toggle or the run controls.
+ * The action bar lives outside .judger-shell, so an auxiliary page never hides
+ * the run controls. The status capsule is only rendered while a task runs.
  */
 @import url('./tokens.css');
 
@@ -179,7 +179,6 @@ code {
 .btn:focus-visible,
 .case-toggle:focus-visible,
 .page-close:focus-visible,
-.oj-box:focus-visible,
 .clipboard:focus-visible,
 .expectedoutput:focus-visible {
 	outline: 1px solid var(--judger-focus);
@@ -462,14 +461,67 @@ textarea::placeholder {
 }
 
 /*
- * One line, ellipsized. A long title used to wrap instead, which grew the header
- * and ate the testcase list underneath it. The full text is in the tooltip.
+ * The title owns its own row: one line, ellipsized. Hovering (or keyboard focus)
+ * floats the full name directly over the title, covering the truncated line
+ * without reflowing anything below.
  */
+.problem-name {
+	position: relative;
+}
+
 .problem-name-text {
 	min-width: 0;
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+
+/* Same typography and alignment as the title it replaces, so it reads as the
+ * title growing taller rather than a second text laid over the first. */
+.problem-name-popup {
+	display: none;
+	position: absolute;
+	top: -4px;
+	left: -8px;
+	z-index: 30;
+	width: max-content;
+	max-width: calc(100% + 16px);
+	padding: 4px 8px;
+	border: 1px solid var(--judger-border-strong);
+	border-radius: var(--judger-radius-float);
+	background: var(--judger-surface);
+	box-shadow: var(--judger-shadow);
+	font-size: inherit;
+	font-weight: inherit;
+	line-height: inherit;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	pointer-events: none;
+}
+
+.problem-name:hover .problem-name-popup,
+.problem-name:focus-within .problem-name-popup {
+	display: block;
+}
+
+.problem-name:hover .problem-name-text,
+.problem-name:focus-within .problem-name-text,
+.problem-name:hover .problem-name-text a,
+.problem-name:focus-within .problem-name-text a {
+	color: transparent;
+}
+
+.problem-meta-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--judger-space-2);
+	min-width: 0;
+}
+
+.problem-meta-row .problem-header-controls {
+	margin-left: auto;
 }
 
 .problem-name a {
@@ -497,46 +549,6 @@ textarea::placeholder {
 	white-space: nowrap;
 }
 
-.problem-actions {
-	flex: 0 1 auto;
-	min-width: 0;
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--judger-space-1);
-}
-
-.compiling-indicator {
-	display: inline-flex;
-	align-items: center;
-	padding: 0 4px;
-	color: var(--judger-busy);
-}
-
-.pass-rate {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	font-size: var(--judger-font-size-sm);
-	font-variant-numeric: tabular-nums;
-	color: var(--judger-fg-muted);
-	white-space: nowrap;
-}
-
-.pass-rate-label,
-.pass-rate-pending,
-.pass-rate-empty {
-	color: var(--judger-fg-faint);
-}
-
-.pass-all {
-	color: var(--judger-pass);
-}
-
-.fail-all {
-	color: var(--judger-fail);
-}
-
 /* -------------------------------------------------------------- toolbar -- */
 
 .testcase-toolbar {
@@ -544,7 +556,7 @@ textarea::placeholder {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	padding: var(--judger-space-2) var(--judger-space-3);
+	padding: var(--judger-space-1) var(--judger-space-2);
 	border-bottom: 1px solid var(--judger-border);
 	background: var(--judger-bg);
 }
@@ -552,32 +564,22 @@ textarea::placeholder {
 .testcase-toolbar-row {
 	display: flex;
 	align-items: center;
-	gap: var(--judger-space-2);
-	min-height: var(--judger-control-height);
+	gap: var(--judger-space-1);
+	min-height: var(--judger-icon-size);
 }
 
 .filter-control {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
 	min-width: 0;
-}
-
-.filter-caption {
-	flex: 0 0 auto;
-	font-size: var(--judger-font-size-xs);
-	color: var(--judger-fg-muted);
 }
 
 .filter-select {
 	width: auto;
 	max-width: 100%;
-}
-
-.filter-hidden {
+	height: var(--judger-icon-size);
+	padding: 0 4px;
 	font-size: var(--judger-font-size-xs);
-	color: var(--judger-fg-faint);
-	white-space: nowrap;
 }
 
 .testcase-drop-hint {
@@ -1099,38 +1101,34 @@ textarea::placeholder {
 	flex: 0 1 160px;
 }
 
-/* A chromeless toggle, like the problem panel's like button: muted until it is
-	on, at which point it turns into a verdict colour. */
-.oj-box {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	height: var(--judger-icon-size);
-	margin-left: auto;
-	padding: 0 6px;
-	border: 0;
-	border-radius: var(--judger-radius-control);
-	background: transparent;
-	color: var(--judger-fg-muted);
-	font: inherit;
-	font-size: var(--judger-font-size-xs);
-	white-space: nowrap;
-	cursor: pointer;
-	transition:
-		background var(--judger-motion) var(--judger-ease),
-		color var(--judger-motion) var(--judger-ease);
+/*
+ * Non-embedded panels have no permanent status bar. While a task runs — or
+ * while the timeout hint is still worth showing — it floats as a capsule at
+ * the bottom-left of the shell, above the action bar.
+ */
+.judge-status-capsule {
+	position: absolute;
+	left: var(--judger-space-3);
+	bottom: var(--judger-space-3);
+	z-index: 25;
+	max-width: calc(100% - var(--judger-space-3) * 2);
+	min-height: 0;
+	padding: var(--judger-space-1) var(--judger-space-3);
+	border: 1px solid var(--judger-border);
+	border-radius: var(--judger-radius-pill);
+	background: var(--vscode-editorWidget-background, var(--judger-bg));
+	box-shadow: var(--judger-shadow);
 }
 
-.oj-box:hover {
-	background: var(--judger-hover);
-	color: var(--judger-fg);
+.judge-status-capsule:has(.timeout-av-suggestion) {
+	border-radius: var(--judger-radius-float);
 }
 
-.oj-box.oj-enabled {
-	color: var(--judger-pass);
+.judge-status-capsule .timeout-av-suggestion {
+	flex-basis: auto;
 }
 
-.oj-code {
+.timeout-av-suggestion {
 	font-family: var(--judger-mono);
 }
 
@@ -1182,44 +1180,74 @@ textarea::placeholder {
 /* ----------------------------------------------------------- action bar -- */
 
 /*
- * Two rows, and the order is deliberate: submit and the stress dialog are
- * occasional, considered actions, so they sit on top; run-all is what the panel
- * exists for, so it owns the bottom edge — the last thing under the cursor, and
- * the only accent fill on screen.
+ * One row: Submit (when the problem has one) is a compact secondary action on
+ * the left; run-all takes the rest of the row so the primary action keeps its
+ * label and its weight. Compile, the stress test and the ONLINE_JUDGE switch
+ * open upward from the chevron, so those occasional options take no
+ * permanent room.
  */
 .actions {
+	position: relative;
 	flex: 0 0 auto;
 	order: 2;
 	display: flex;
 	flex-direction: column;
 	gap: var(--judger-space-2);
-	padding: var(--judger-space-2) var(--judger-space-3) var(--judger-space-3);
+	padding: var(--judger-space-2) var(--judger-space-3);
 	border-top: 1px solid var(--judger-border);
 	background: var(--judger-bg);
 }
 
-/* Keep Submit and Stress equal on the same row, including confirmation. */
-.actions-secondary-row {
-	order: 1;
-	display: flex;
-	align-items: stretch;
-	flex-wrap: nowrap;
-	gap: var(--judger-space-2);
-}
-
-.actions-main-row {
-	order: 2;
+.actions-row {
 	display: flex;
 	align-items: center;
-	flex-wrap: nowrap;
+	flex-wrap: wrap;
 	gap: var(--judger-space-2);
+	min-width: 0;
+}
+
+.actions-row > .btn {
+	flex: 0 0 auto;
+	font-weight: normal;
+}
+
+/* Submit and stress testing share the secondary row as equal buttons. */
+.actions-secondary-row > .btn {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+.actions-row > .submit-action {
+	max-width: 100%;
+}
+
+/*
+ * Run-all is the panel's core action. It always sits on its own row and fills
+ * it, so the label is complete at any panel width.
+ */
+.actions-row > .split-btn,
+.actions-row > .stop-all-btn {
+	flex: 1 1 auto;
+}
+
+.run-options-menu {
+	position: absolute;
+	right: var(--judger-space-3);
+	bottom: calc(100% + var(--judger-space-1));
+}
+
+.menu-check {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 1em;
 }
 
 .split-btn {
 	display: inline-flex;
 	align-items: stretch;
 	flex: 1 1 auto;
-	min-width: 0;
 }
 
 /*
@@ -1240,7 +1268,6 @@ textarea::placeholder {
 
 .split-btn .main-btn {
 	flex: 1 1 auto;
-	min-width: 0;
 	border-radius: var(--judger-radius-pill) 0 0 var(--judger-radius-pill);
 	font-weight: 600;
 }
@@ -1252,29 +1279,13 @@ textarea::placeholder {
 	border-radius: 0 var(--judger-radius-pill) var(--judger-radius-pill) 0;
 }
 
-.split-btn .action-text {
-	overflow: hidden;
+.actions-row .action-text,
+.actions-row .submit-waiting-copy {
 	white-space: nowrap;
-	text-overflow: ellipsis;
 }
 
-.actions-secondary-row > .btn {
-	flex: 1 1 0;
-	min-width: 0;
-	overflow: hidden;
-	font-weight: normal;
-}
-
-.actions-secondary-row .action-text,
-.actions-secondary-row .submit-waiting-copy {
-	min-width: 0;
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-}
-
-.actions-secondary-row .icon,
-.actions-secondary-row .codicon {
+.actions-row .icon,
+.actions-row .codicon {
 	flex-shrink: 0;
 }
 
@@ -1329,27 +1340,23 @@ textarea::placeholder {
 	min-width: 0;
 }
 
-/*
- * Alone on the row — there is no Submit to sit beside — it takes the room
- * instead of hugging the left edge and leaving the rest of the line empty.
- * Run-all below has the same job, hence the same flex on .split-btn.
- */
-.actions-secondary-row > .stress-open-button:only-child {
-	flex: 1 1 0;
-}
-
 /* ---------------------------------------------------------------- menus -- */
 
 /*
- * One recipe for every menu in the panel, so the header "⋯" and a testcase
- * card's "⋯" open the same surface. Each menu only adds its own anchoring.
+ * One recipe for every menu in the panel, so the header "⋯", a testcase card's
+ * "⋯", the add menu and the run-options menu open the same surface. Width is
+ * content-driven, capped by the panel, and labels wrap instead of spilling:
+ * every menu shrinks the same way in a narrow side bar. Each menu only adds
+ * its own anchoring.
  */
 .menu {
+	position: absolute;
 	z-index: 15;
 	display: flex;
 	flex-direction: column;
 	gap: 1px;
-	min-width: 190px;
+	width: max-content;
+	min-width: min(190px, calc(100% - var(--judger-space-4)));
 	max-width: calc(100% - var(--judger-space-4));
 	padding: var(--judger-space-1);
 	border: 1px solid var(--vscode-menu-border, var(--judger-border-strong));
@@ -1361,10 +1368,15 @@ textarea::placeholder {
 /* Menu rows follow the IDE's own menu colours rather than the button fill. */
 .menu .btn {
 	justify-content: flex-start;
+	min-width: 0;
+	max-width: 100%;
 	min-height: var(--judger-control-height);
+	padding-block: var(--judger-space-1);
 	border-radius: var(--judger-radius-control);
 	background: transparent;
 	color: var(--vscode-menu-foreground, var(--judger-fg));
+	white-space: normal;
+	overflow-wrap: anywhere;
 	text-align: left;
 }
 
@@ -1400,17 +1412,10 @@ textarea::placeholder {
 }
 
 /*
- * A testcase card's menu is placed in viewport coordinates, because the card
- * scrolls: anything positioned inside the scroller would be clipped by it. The
- * component caps the height at the room left above or below the button.
+ * Viewport-positioned menus (testcase card, AC completion) get position, left,
+ * width, top/bottom and max-height from the shared menuLayout() helper; CSS only
+ * carries their content-level tweaks.
  */
-.case-menu {
-	position: fixed;
-	min-width: 0;
-	max-width: calc(100vw - 16px);
-	box-sizing: border-box;
-	overflow-y: auto;
-}
 
 .case-menu .btn {
 	white-space: normal;
@@ -1492,10 +1497,10 @@ textarea::placeholder {
 /* ---------------------------------------------------------- page/dialog -- */
 
 /*
- * One auxiliary surface at a time. It is positioned inside .judger-shell rather
- * than .ui, so it covers the header and testcases but leaves the status and
- * action bars below reachable. That is what keeps the ONLINE_JUDGE toggle
- * clickable while a page is open.
+ * One auxiliary surface at a time. It fills .judger-shell; the action bar is
+ * hidden while a page is open, so the page's own footer is the only bottom bar.
+ * The busy capsule stays above it so a running task is still reported while a
+ * page is open.
  */
 .page {
 	position: absolute;
@@ -1543,6 +1548,46 @@ textarea::placeholder {
 	gap: var(--judger-space-2);
 	padding: var(--judger-space-2) var(--judger-space-3);
 	border-top: 1px solid var(--judger-border);
+}
+
+/* Modal surfaces: a centered dialog over the whole panel, action bar included. */
+.modal-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 40;
+	display: flex;
+	align-items: stretch;
+	justify-content: stretch;
+	padding: 0;
+	background: rgba(0, 0, 0, 0.55);
+}
+
+.modal {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	max-height: 100%;
+	overflow: hidden;
+	border: 0;
+	border-radius: 0;
+	background: var(--judger-surface);
+	color: var(--judger-fg);
+}
+
+/* The stress test is a full-panel dialog, not a floating card. */
+.stress-modal {
+	height: 100%;
+}
+
+.modal > hr {
+	flex: 0 0 auto;
+}
+
+.modal-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	padding: var(--judger-space-3);
 }
 
 /* ------------------------------------------------------------- settings -- */
@@ -1683,6 +1728,7 @@ textarea::placeholder {
 
 .stress-instructions {
 	font-size: var(--judger-font-size-sm);
+	padding: var(--judger-space-2);
 }
 
 .stress-instructions ul {
@@ -1717,6 +1763,9 @@ textarea::placeholder {
 
 .stress-file-picker > input {
 	flex: 1 1 auto;
+	min-width: 0;
+	height: var(--judger-control-height);
+	font-size: var(--judger-font-size-xs);
 }
 
 .stress-actions {
@@ -1730,12 +1779,19 @@ textarea::placeholder {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
+	flex: 0 0 auto;
 	font-size: var(--judger-font-size-sm);
 	color: var(--judger-fg-muted);
+	white-space: nowrap;
 }
 
 .stress-actions input[type='number'] {
-	width: 88px;
+	width: 64px;
+}
+
+.stress-run-button {
+	flex: 1 1 auto;
+	font-weight: normal;
 }
 
 .stress-status {
@@ -1966,10 +2022,6 @@ body.vscode-reduce-motion .cat-flip {
 		flex-wrap: wrap;
 	}
 
-	.filter-caption {
-		display: none;
-	}
-
 	.case-metadata {
 		gap: var(--judger-space-1);
 	}
@@ -1979,52 +2031,13 @@ body.vscode-reduce-motion .cat-flip {
 		grid-row: 2;
 	}
 
-	.actions-main-row,
-	.actions-secondary-row {
+	.actions-row {
 		gap: var(--judger-space-1);
-	}
-
-	.split-btn {
-		flex: 1 1 100%;
 	}
 
 	.judge-status {
 		gap: var(--judger-space-1);
 	}
-}
-
-.problem-completion {
-	position: relative;
-	display: inline-flex;
-}
-
-.problem-completion-menu {
-	position: absolute;
-	top: calc(100% + var(--judger-space-1));
-	left: 0;
-	max-width: calc(100vw - var(--judger-space-4));
-}
-
-.problem-completion-menu .btn[aria-pressed='true'] {
-	color: var(--judger-pass);
-}
-
-.mark-accepted-btn {
-	min-height: 24px;
-	min-width: 32px;
-	padding: 0 6px;
-	font-size: var(--judger-font-size-xs);
-	font-weight: normal;
-}
-
-.mark-accepted-btn.is-accepted {
-	color: var(--judger-pass);
-}
-
-.problem-actions .pass-rate {
-	min-width: 0;
-	flex-wrap: wrap;
-	white-space: normal;
 }
 
 .problem-header-controls {
@@ -2033,33 +2046,50 @@ body.vscode-reduce-motion .cat-flip {
 	gap: var(--judger-space-1);
 }
 
-.problem-status-row {
-	display: flex;
-	align-items: center;
-	margin-top: var(--judger-space-1);
-	min-width: 0;
-}
-
 .case-metadata > .time,
 .case-menu-button {
 	flex: 0 0 auto;
 }
 
-/* AC stays at the start; the statistics own the opposite edge. */
-.problem-status-row > .problem-actions {
-	flex: 1 1 auto;
-	width: 100%;
-}
-
-.problem-status-row .pass-rate {
-	margin-left: auto;
-	justify-content: flex-end;
-	text-align: right;
-}
-
 .problem-accepted-indicator {
 	color: var(--judger-pass);
 	font-size: var(--judger-font-size-xs);
+}
+
+.problem-completion {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	flex: 0 0 auto;
+}
+
+.problem-completion .completion-btn {
+	height: var(--judger-icon-size);
+	min-height: var(--judger-icon-size);
+	padding: 0 6px;
+	border-radius: var(--judger-radius-control);
+	background: transparent;
+	color: var(--judger-fg-muted);
+	font-family: inherit;
+	font-size: var(--judger-font-size-xs);
+	font-weight: normal;
+}
+
+.problem-completion .completion-btn:hover:not(:disabled) {
+	background: var(--judger-hover);
+	color: var(--judger-fg);
+}
+
+.problem-completion .completion-btn.is-accepted {
+	color: var(--judger-pass);
+}
+
+.problem-completion .completion-btn.is-partial {
+	color: var(--judger-warn);
+}
+
+.problem-completion-menu .btn[aria-pressed='true'] {
+	color: var(--judger-pass);
 }
 
 .testcase-toolbar {
@@ -2068,8 +2098,8 @@ body.vscode-reduce-motion .cat-flip {
 
 .testcase-add-menu {
 	position: absolute;
-	top: calc(var(--judger-control-height) + var(--judger-space-2));
-	right: var(--judger-space-3);
+	top: calc(var(--judger-icon-size) + var(--judger-space-2));
+	right: var(--judger-space-2);
 }
 
 .testcase-drop-hint-row {

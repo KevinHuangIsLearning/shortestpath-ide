@@ -69,7 +69,7 @@ export default function CaseActionsMenu(props: {
 	// of the panel. The height is capped at the room actually left on that side,
 	// so a menu opened from the last visible row scrolls instead of running off
 	// the edge.
-	const style: React.CSSProperties = caseMenuLayout(props.anchor, window.innerWidth, window.innerHeight);
+	const style = caseMenuLayout(props.anchor, window.innerWidth, window.innerHeight);
 	// The saved anchor becomes stale when the viewport or testcase list moves.
 	useEffect(() => {
 		const close = (event: Event) => {

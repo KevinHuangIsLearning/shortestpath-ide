@@ -4,8 +4,8 @@ import { t } from '../i18n';
 import { FILTER_LABEL_KEYS, STATUS_FILTERS, StatusFilter } from '../selectors';
 
 /**
- * Testcase toolbar: filter, import entry and the add button. Kept above the list
- * so the import/add entry never scrolls out of reach with many testcases.
+ * Testcase toolbar: status filter, add / import entry. Kept outside the
+ * scrolling region so it never scrolls out of reach with many testcases.
  */
 export default function TestcaseToolbar(props: {
 	filter: StatusFilter;
@@ -21,20 +21,16 @@ export default function TestcaseToolbar(props: {
 	const [importMenuOpen, setImportMenuOpen] = useState(false);
 	const [addMenuOpen, setAddMenuOpen] = useState(false);
 	useMenuDismiss(() => { setAddMenuOpen(false); setImportMenuOpen(false); }, '[data-testcase-add-anchor]');
-	const hidden = props.total - props.counts[props.filter];
 
 	return (
 		<div className="testcase-toolbar">
 			<div className="testcase-toolbar-row">
 				<label className="filter-control">
-					<span className="filter-caption">{t('filterLabel')}</span>
 					<select
 						className="filter-select"
 						value={props.filter}
 						aria-label={t('filterLabel')}
-						onChange={(event) =>
-							props.onFilterChange(event.target.value as StatusFilter)
-						}
+						onChange={(event) => props.onFilterChange(event.target.value as StatusFilter)}
 					>
 						{STATUS_FILTERS.map((filter) => (
 							<option key={filter} value={filter}>
@@ -43,11 +39,6 @@ export default function TestcaseToolbar(props: {
 						))}
 					</select>
 				</label>
-				{hidden > 0 && (
-					<span className="filter-hidden">
-						{t('hiddenCount').replace('{count}', String(hidden))}
-					</span>
-				)}
 				<span className="toolbar-spacer" />
 				{props.onSettings && <button type="button" className="btn btn-black icon-btn" title={t('settings')} aria-label={t('settings')} onClick={props.onSettings}>
 					<i className="codicon codicon-settings-gear" aria-hidden="true" />
@@ -88,7 +79,7 @@ export default function TestcaseToolbar(props: {
 					</div>
 				)}
 			</div>
-			{!props.dropHintDismissed && (
+			{!props.dropHintDismissed && props.total === 0 && (
 				<div className="testcase-drop-hint-row">
 					<small className="testcase-drop-hint">{t('testcaseDropHint')}</small>
 					<button type="button" className="btn btn-black icon-btn" title={t('close')} aria-label={t('close')} onClick={props.onDismissDropHint}>

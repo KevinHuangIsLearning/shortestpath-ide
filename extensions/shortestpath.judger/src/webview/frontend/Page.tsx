@@ -7,8 +7,9 @@ const FOCUSABLE =
 /**
  * Shared container for every auxiliary surface (settings, JSON import, stress
  * test, help/about). Only one page may be open at a time. The page covers the
- * judger content, while the status and action bars stay outside its containing
- * block and remain reachable; focus cycles through the page and those bars.
+ * judger content; the action bar is hidden while it is open, so its own footer
+ * is the only bottom bar. Focus cycles through the page and whatever action bar
+ * remains visible (embedded mode).
  */
 export default function Page(props: {
     content: React.ReactNode;

@@ -46,7 +46,6 @@ import {
 	initialFilter,
 	matchesFilter,
 	StatusFilter,
-	Summary,
 	summarize,
 	TaskKind,
 } from './selectors';
@@ -225,6 +224,7 @@ function TimedProblemHeader({ problem, ...props }: { problem: Problem } & Omit<R
 			setTimerNow(Date.now());
 		}, 1000);
 		return () => clearInterval(timer);
+	}, [problem.srcPath, problem.timeAcceptedAtUnixMs, problem.timePartialAcceptedAtUnixMs, usesOjTimer, ojTimer?.accepted, ojTimer?.running]);
 	return <ProblemHeader {...props}
 		timeSpentMs={usesOjTimer ? elapsedOjTime(ojTimer, timerNow) : elapsedProblemTime(problem, timerNow)}
 		accepted={usesOjTimer ? ojTimer?.accepted === true : problem.timeAcceptedAtUnixMs !== undefined}
@@ -261,7 +261,6 @@ function Judge(props: {
 		window.addEventListener('judger-explanations', receive);
 		return () => window.removeEventListener('judger-explanations', receive);
 	}, []);
-	}, [problem.srcPath, problem.timeAcceptedAtUnixMs, problem.timePartialAcceptedAtUnixMs, usesOjTimer, ojTimer?.accepted, ojTimer?.running]);
 	const updateProblem = props.updateProblem;
 	const updateCases = props.updateCases;
 	const onlineJudgeEnv = props.onlineJudgeEnv;
@@ -371,7 +370,7 @@ function Judge(props: {
 	const [stressStdPath, setStressStdPath] = useState(
 		problem.stressStdPath ?? '',
 	);
-	const [stressIterations, setStressIterations] = useState(0);
+	const [stressIterations, setStressIterations] = useState(1000);
 	const [stressRunning, setStressRunning] = useState(false);
 	const [stressProgress, setStressProgress] = useState({
 		iteration: 0,
@@ -480,10 +479,10 @@ function Judge(props: {
 		return () => clearInterval(interval);
 	}, []);
 
+	useEffect(() => {
 		// The embedded toolbar has no About page. Standalone views keep the
 		// metadata after the first visit so reopening About is immediate.
 		if (!infoPageVisible || generatedJson !== null) { return; }
-	useEffect(() => {
 		fetch(window.generatedJsonUri)
 			.then((res) => res.json())
 			.then((data) => setGeneratedJson(data))
@@ -805,8 +804,8 @@ function Judge(props: {
 	};
 
 	const rerun = (id: number, input: string, output: string) => {
-		const problem = problemRef.current;
 		refreshOnlineJudge();
+		const problem = problemRef.current;
 		const idx = problem.tests.findIndex((testCase) => testCase.id === id);
 
 		if (idx === -1) {
@@ -1368,8 +1367,8 @@ with open(sys.argv[2], "r") as f:
 		setDropSlot(null);
 		dragGeometry.current = null;
 	};
-	const caseCount = cases.length;
 
+	const caseCount = cases.length;
 	const caseDrag = (id: number, position: number): CaseDrag => ({
 		id,
 		dragging: dragId === id,
@@ -1413,6 +1412,7 @@ with open(sys.argv[2], "r") as f:
 			dragGeometry.current = null;
 		},
 	});
+
 	const bindCaseActions = React.useCallback((value: Case, position: number): CaseActions => ({
 		notify,
 		copyText: text => sendMessageToVSCode({ command: 'copy-text', text }),
@@ -1428,15 +1428,14 @@ with open(sys.argv[2], "r") as f:
 		stop: () => sendMessageToVSCode({ command: 'kill-running', problem: problemRef.current, testcaseId: value.id }),
 	}), [onlineJudgeEnv, updateCases, dragId, previewOrder, caseCount]);
 
-
 	// One render path for every ordinary testcase. The filter only hides rows; it
-	const counts = filterCounts(cases);
 	// never changes which testcases a run covers.
+	const counts = filterCounts(cases);
 	const visibleCases = cases
 		.map((value, index) => ({ value, num: index + 1 }))
 		.filter(({ value }) => !!window.embeddedSourcePath || matchesFilter(value, filter));
-	const expansion = expansionById(window.judgePreferences?.expandBehavior ?? 'failed', cases);
 
+	const expansion = expansionById(window.judgePreferences?.expandBehavior ?? 'failed', cases);
 	const views: JSX.Element[] = visibleCases.map(({ value, num }, position) => (
 		<CaseRow
 			bindActions={bindCaseActions}
@@ -1749,13 +1748,6 @@ with open(sys.argv[2], "r") as f:
 	};
 
 	const ordinarySummary = summarize(cases);
-	const summary: Summary = {
-		passed: ordinaryPassed,
-		total: ordinarySummary.total,
-		pending: ordinarySummary.pending,
-		failed: ordinarySummary.failed,
-		empty: ordinarySummary.empty,
-	};
 	const runningNow = cases.some(
 		(value) => value.result === null && runningIds.has(value.id),
 	);
@@ -1812,17 +1804,9 @@ with open(sys.argv[2], "r") as f:
 					name={problem.name}
 					href={getHref()}
 					partialAccepted={problem.timePartialAcceptedAtUnixMs !== undefined}
-					onSetCompletion={completion => sendMessageToVSCode({ command: 'set-completion', srcPath: problem.srcPath, completion })}
 					onMarkAccepted={() => sendMessageToVSCode({ command: 'mark-accepted', srcPath: problem.srcPath })}
-					compiling={compiling}
-					summary={summary}
-					settingsOpen={settingsPageVisible}
+					onSetCompletion={completion => sendMessageToVSCode({ command: 'set-completion', srcPath: problem.srcPath, completion })}
 					auxOpen={auxOpen}
-					onOpenSettings={() => {
-						setAuxOpen(false);
-						setCaseMenu(null);
-						setSettingsPageVisible(true);
-					}}
 					onToggleAux={() => {
 						setCaseMenu(null);
 						setAuxOpen((value) => !value);
@@ -1831,6 +1815,11 @@ with open(sys.argv[2], "r") as f:
 					{auxOpen && (
 						<AuxMenu
 							onOpenDashboard={() => { setAuxOpen(false); sendMessageToVSCode({ command: 'open-dashboard' }); }}
+							onOpenSettings={() => {
+								setAuxOpen(false);
+								setCaseMenu(null);
+								setSettingsPageVisible(true);
+							}}
 							projectUrl={projectUrl}
 							userGuideHref={userGuideHref}
 							catCompanionEnabled={!!webviewState.catCompanionEnabled}
@@ -1970,25 +1959,35 @@ with open(sys.argv[2], "r") as f:
 					setImportPageVisible={setImportPageVisible}
 					importCases={importCases}
 				/>
+				{!window.embeddedSourcePath && (
+					<TaskStatusBar
+						task={task}
+						label={taskLabel}
+						progress={taskProgress}
+						warning={renderTimeoutAVSuggestion()}
+					/>
+				)}
 			</div>
-			<TaskStatusBar
-				embedded={!!window.embeddedSourcePath}
-				task={task}
-				label={taskLabel}
-				progress={taskProgress}
-				onlineJudgeEnv={onlineJudgeEnv}
-				onToggleOnlineJudge={toggleOnlineJudgeEnv}
-				warning={renderTimeoutAVSuggestion()}
-			/>
-			{!window.embeddedSourcePath && <JudgeActionBar
+			{window.embeddedSourcePath && (
+				<TaskStatusBar
+					embedded
+					task={task}
+					label={taskLabel}
+					progress={taskProgress}
+					warning={renderTimeoutAVSuggestion()}
+				/>
+			)}
+			{!window.embeddedSourcePath && !settingsPageVisible && !importPageVisible && !infoPageVisible && <JudgeActionBar
 				running={task === 'running' || task === 'checking' || task === 'stress'}
 				submitButton={window.embeddedSourcePath ? undefined : renderSubmitButton('submit-action')}
+				onlineJudgeEnv={onlineJudgeEnv}
+				onToggleOnlineJudge={toggleOnlineJudgeEnv}
 				onRunAll={runAll}
-				onCompile={window.embeddedSourcePath ? () => sendMessageToVSCode({ command: 'compile-source', srcPath: problem.srcPath }) : undefined}
+				onCompile={() => sendMessageToVSCode({ command: 'compile-source', srcPath: problem.srcPath })}
 				onStop={stopActiveTask}
 				onStress={() => {
-					// The action bar stays reachable while a page is open, so
-					// make sure the stress page is not stacked on another one.
+					// The action bar is hidden while a page is open; making sure
+					// nothing else is stacked still keeps the modal unambiguous.
 					setAuxOpen(false);
 					setInfoPageVisible(false);
 					setSettingsPageVisible(false);
@@ -2170,6 +2169,7 @@ function App() {
 				case 'freopen-detected': {
 					setFreopenDetected(previous => ({ ...previous, [data.srcPath]: data.targets }));
 					break;
+				}
 				case 'run-all-compile-failed': {
 					const cache = resultsBySource.current.get(data.srcPath) ?? new Map();
 					const batch = new Map<number, { testcase: TestCase; result: RunResult }>();
@@ -2191,7 +2191,6 @@ function App() {
 						});
 					});
 					break;
-				}
 				}
 				case 'run-single-result': {
 					const cache = resultsBySource.current.get(data.problem.srcPath) ?? new Map();

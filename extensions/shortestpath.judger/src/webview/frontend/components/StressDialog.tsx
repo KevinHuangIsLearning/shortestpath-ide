@@ -1,5 +1,4 @@
-import React from 'react';
-import Page from '../Page';
+import React, { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { progressPercent } from '../selectors';
 import { StressFailureCommand } from '../../../types';
@@ -28,6 +27,19 @@ export default function StressDialog(props: {
     onCopyInstructions: () => void;
     onViewGeneratorExample: () => void;
 }) {
+    // Keep the text locally so the field can be emptied while retyping: the
+    // controlled number would turn "" into 0 at once and refuse to clear.
+    const [iterationsText, setIterationsText] = useState(String(props.iterations));
+    useEffect(() => {
+        setIterationsText(String(props.iterations));
+    }, [props.iterations]);
+    const changeIterations = (text: string) => {
+        setIterationsText(text);
+        if (text === '') { return; }
+        const value = Number(text);
+        if (Number.isFinite(value)) { props.onIterationsChange(value); }
+    };
+
     const content = (
         <div className="stress-body">
             <p className="stress-hint">{t('stressDescription')}</p>
@@ -61,6 +73,7 @@ export default function StressDialog(props: {
             </details>
             <div className="stress-file-picker">
                 <input
+                    type="text"
                     readOnly
                     value={props.generatorPath}
                     placeholder={t('generatorPath')}
@@ -78,6 +91,7 @@ export default function StressDialog(props: {
             </div>
             <div className="stress-file-picker">
                 <input
+                    type="text"
                     readOnly
                     value={props.stdPath}
                     placeholder={t('stdPath')}
@@ -100,29 +114,33 @@ export default function StressDialog(props: {
                         type="number"
                         min={0}
                         max={100000}
-                        value={props.iterations}
+                        value={iterationsText}
                         disabled={props.running}
-                        onChange={(event) =>
-                            props.onIterationsChange(Number(event.target.value))
-                        }
+                        onChange={(event) => changeIterations(event.target.value)}
+                        onBlur={() => {
+                            if (iterationsText === '') {
+                                setIterationsText(String(props.iterations));
+                            }
+                        }}
                     />
                 </label>
-                <button
-                    type="button"
-                    className="btn btn-green"
-                    disabled={props.running}
-                    onClick={props.onStart}
-                >
-                    {t('startStress')}
-                </button>
-                <button
-                    type="button"
-                    className="btn btn-red"
-                    disabled={!props.running}
-                    onClick={props.onStop}
-                >
-                    {t('stopStress')}
-                </button>
+                {props.running ? (
+                    <button
+                        type="button"
+                        className="btn btn-red stress-run-button"
+                        onClick={props.onStop}
+                    >
+                        {t('stopStress')}
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        className="btn btn-green stress-run-button"
+                        onClick={props.onStart}
+                    >
+                        {t('startStress')}
+                    </button>
+                )}
             </div>
             {props.running && (
                 <p className="stress-hint">{t('stressBackgroundHint')}</p>
@@ -203,7 +221,46 @@ export default function StressDialog(props: {
         </div>
     );
 
+    const onClose = useRef(props.onClose);
+    onClose.current = props.onClose;
+    const closeButton = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        closeButton.current?.focus();
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                onClose.current();
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, []);
+
     return (
-        <Page content={content} title={t('stressTesting')} closePage={props.onClose} />
+        <div className="modal-backdrop">
+            <div
+                className="modal stress-modal selectable"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="stress-modal-title"
+            >
+                <div className="page-header">
+                    <h2 id="stress-modal-title">{t('stressTesting')}</h2>
+                    <button
+                        type="button"
+                        className="page-close"
+                        title={t('close')}
+                        aria-label={t('close')}
+                        onClick={props.onClose}
+                        ref={closeButton}
+                    >
+                        <i className="codicon codicon-close" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <hr />
+                <div className="modal-body">{content}</div>
+            </div>
+        </div>
     );
 }

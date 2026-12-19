@@ -23,6 +23,7 @@ export default function AuxMenu(props: {
 	onToggleCat: () => void;
 	onOpenInfo: () => void;
 	onOpenDashboard?: () => void;
+	onOpenSettings: () => void;
 	onDeleteProblem: () => void;
 	onOpenGlobalSettings: () => void;
 	onClose: () => void;
@@ -32,7 +33,19 @@ export default function AuxMenu(props: {
 	return (
 		<div className='menu aux-menu' role='group' aria-label={t('auxMenu')}>
 			{props.tooltip}
-			<button type='button' className='btn btn-black btn-block' onClick={props.onOpenDashboard}>{t('dashboard')}</button>
+			<button
+				type='button'
+				className='btn btn-black btn-block'
+				title={t('problemSettings')}
+				onClick={() => { props.onClose(); props.onOpenSettings(); }}
+			>
+				<i className='codicon codicon-settings-gear' aria-hidden='true'></i>{' '}
+				{t('problemSettings')}
+			</button>
+			<button type='button' className='btn btn-black btn-block' title={t('dashboard')} onClick={props.onOpenDashboard}>
+				<i className='codicon codicon-history' aria-hidden='true'></i>{' '}
+				{t('dashboard')}
+			</button>
 			<a
 				className='btn btn-black btn-block'
 				href={props.userGuideHref}
