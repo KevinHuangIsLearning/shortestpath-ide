@@ -61,6 +61,8 @@
 .monaco-workbench.modern-ui.floating-panels.modern-ui-compact > .monaco-grid-view .part.editor.floating-editor-outer-right.floating-editor-outer-bottom:not(.modal-editor-part) {
 	border-bottom-right-radius: var(--vscode-cornerRadius-xLarge, 12px);
 	--modern-ui-floating-card-corner-bottom-right-border-image: radial-gradient(circle at top left, transparent calc(var(--vscode-cornerRadius-xLarge, 12px) - var(--vscode-strokeThickness) - 0.5px), var(--modern-ui-floating-card-stroke-color) calc(var(--vscode-cornerRadius-xLarge, 12px) - var(--vscode-strokeThickness)), var(--modern-ui-floating-card-stroke-color) var(--vscode-cornerRadius-xLarge, 12px), transparent calc(var(--vscode-cornerRadius-xLarge, 12px) + 0.5px));
+}
+
 /* Notebook fixed overlays escape the editor card's clipping, so round their overflow-clipping content. */
 .modern-ui .notebookOverlay {
 	border-radius: var(--vscode-cornerRadius-large);

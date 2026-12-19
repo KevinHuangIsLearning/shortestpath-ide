@@ -298,6 +298,8 @@
 .monaco-modal-editor-block.hidden-header .modal-editor-sidebar,
 .monaco-modal-editor-block.hidden-header .modal-editor-part.has-sidebar > .content {
 	grid-row: 1;
+}
+
 /* Modern UI: geometry, colors and states of the tabs come from the shared editor tab styles */
 .modern-ui-tabs .monaco-modal-editor-block .modal-editor-header .modal-editor-tab {
 	padding-inline: var(--vscode-spacing-size80);
