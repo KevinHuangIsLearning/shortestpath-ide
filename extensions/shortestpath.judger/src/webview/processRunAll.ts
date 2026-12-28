@@ -1,7 +1,8 @@
 import { retainExecutable } from '../executableCleanup';
 import { AuxiliaryPrograms } from '../auxiliaryPrograms';
 import { problemLanguage } from '../problemOptions';
-import { Problem, TestCase } from '../types';
+import { Problem } from '../types';
+import { indexTestcasesById } from '../testcasePresentation';
 import { runSingleAndSave } from './processRunSingle';
 import { compileFile, getBinSaveLocation } from '../compiler';
 import { wasKillRequested } from '../executions';
@@ -18,11 +19,7 @@ export default async (problem: Problem) => {
     const executable = retainExecutable(getBinSaveLocation(problem.srcPath, language), problem.srcPath);
     try {
         const didCompile = await compileFile(problem.srcPath, { instrumentation: !problem.interactorPath, language });
-        // Keep the first record for each ID, matching single-run lookup for older records.
-        const testsById = new Map<number, TestCase>();
-        for (const testCase of problem.tests) {
-            if (!testsById.has(testCase.id)) { testsById.set(testCase.id, testCase); }
-        }
+        const testsById = indexTestcasesById(problem.tests);
         if (!didCompile) {
             // One compilation, one notification. Keep the executed snapshots so
             // edits made while the compiler was running still invalidate results.

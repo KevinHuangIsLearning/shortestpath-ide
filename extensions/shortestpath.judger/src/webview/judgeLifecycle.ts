@@ -3,8 +3,8 @@ import path from 'path';
 import type { Problem } from '../types';
 
 /** A draft is created only for its active source once a testcase has data. */
-export const shouldPersistLocalDraft = (problem: Problem, activeSource: string | undefined, exists: boolean): boolean =>
-	problem.srcPath === activeSource && !exists && problem.tests.some(test => !!(test.input || test.output || test.inputPath || test.outputPath));
+export const shouldPersistLocalDraft = (problem: Problem, activeSource: string | undefined): boolean =>
+	problem.srcPath === activeSource && problem.tests.some(test => !!(test.input || test.output || test.inputPath || test.outputPath));
 
 export interface JudgeDocument {
 	fileName: string;

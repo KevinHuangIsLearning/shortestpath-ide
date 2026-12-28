@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { retainExecutable } from '../executableCleanup';
-import { sameTestcase } from '../testcasePresentation';
+import { hasChangedTestcases } from '../testcasePresentation';
 import { isShortestPathProblem, setProblemCompletion } from '../problemTimer';
 import { webviewBootstrap } from '../webviewBootstrap';
 import { isIntegratedTestRunning } from '../integratedTestCommands';
@@ -444,8 +444,9 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 			}
 
 			case 'save': {
-				if (this.saveDraftIfPopulated(message.problem)) { break; }
-				if (!saveProblemFromWebview(message.problem)) {
+				const status = saveProblemFromWebview(message.problem);
+				if (status === 'missing') { this.saveDraftIfPopulated(message.problem); }
+				if (status === 'stale') {
 					const current = getProblem(message.problem.srcPath);
 					if (current) { this.extensionToJudgeViewMessage({ command: 'new-problem', problem: current, onlyIfActive: true }); }
 				}
@@ -751,9 +752,11 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	private resolveRunProblem(snapshot: Problem): Problem | null {
-		if (this.saveDraftIfPopulated(snapshot)) { return getProblem(snapshot.srcPath); }
-		if (this.currentProblem?.srcPath === snapshot.srcPath && !getProblem(snapshot.srcPath)) { return null; }
-		if (!saveProblemFromWebview(snapshot)) {
+		const status = saveProblemFromWebview(snapshot);
+		if (status === 'missing' && this.currentProblem?.srcPath === snapshot.srcPath) {
+			return this.saveDraftIfPopulated(snapshot) ? getProblem(snapshot.srcPath) : null;
+		}
+		if (status !== 'saved') {
 			const current = getProblem(snapshot.srcPath);
 			this.extensionToJudgeViewMessage({ command: 'new-problem', problem: current ?? undefined, onlyIfActive: !!current });
 			return current;
@@ -761,7 +764,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 		const current = getProblem(snapshot.srcPath);
 		// Storage promotes large inline data to file references. Reflect that before
 		// sending results so the view neither keeps huge editors nor rejects the run.
-		if (current && current.tests.some(test => !sameTestcase(test, snapshot.tests.find(value => value.id === test.id)))) {
+		if (current && hasChangedTestcases(current.tests, snapshot.tests)) {
 			this.extensionToJudgeViewMessage({ command: 'new-problem', problem: current, onlyIfActive: true });
 		}
 		return current;
@@ -769,7 +772,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 
 	/** Persist only a populated draft, and only for the source owned by this view. */
 	private saveDraftIfPopulated(problem: Problem): boolean {
-		if (!shouldPersistLocalDraft(problem, this.currentProblem?.srcPath, !!getProblem(problem.srcPath))) { return false; }
+		if (!shouldPersistLocalDraft(problem, this.currentProblem?.srcPath)) { return false; }
 		saveProblem(problem.srcPath, problem);
 		this.currentProblem = problem;
 		this.extensionToJudgeViewMessage({ command: 'problem-options', srcPath: problem.srcPath, patch: { storageRevision: problem.storageRevision } });

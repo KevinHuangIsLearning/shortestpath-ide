@@ -6,9 +6,22 @@ import { CaseAction, Problem, TestCase } from './types';
 
 export function importProblemTests(problem: Problem, tests: TestCase[], replace: boolean): Problem {
 	const merged = replace ? problem.tests.filter(test => test.origin === 'sample') : [...problem.tests];
+	const paths = new Map<string | undefined, Set<string | undefined>>();
+	function addPaths({ inputPath, outputPath }: TestCase): boolean {
+		if (!inputPath && !outputPath) { return true; }
+		let outputs = paths.get(inputPath);
+		if (!outputs) {
+			outputs = new Set();
+			paths.set(inputPath, outputs);
+		}
+		if (outputs.has(outputPath)) { return false; }
+		outputs.add(outputPath);
+		return true;
+	}
+	for (const test of merged) { addPaths(test); }
 	let id = problem.tests.reduce((max, test) => Math.max(max, test.id), 0);
 	for (const test of tests) {
-		if ((test.inputPath || test.outputPath) && merged.some(value => value.inputPath === test.inputPath && value.outputPath === test.outputPath)) { continue; }
+		if (!addPaths(test)) { continue; }
 		const next = { ...test, origin: 'custom' as const, sampleIndex: undefined, id: test.id <= id ? ++id : (id = test.id) };
 		merged.push(next);
 	}

@@ -79,6 +79,13 @@ function loadTestcaseData(directory: string, value: unknown, field: 'input' | 'o
 	if (path.isAbsolute(value)) { return { text: '', file: value }; }
 	const file = managedFile(directory, value);
 	if (!file) { throw new Error(`Invalid testcase ${field} path`); }
+	// Large managed files stay file-backed. Avoid decoding the entire file just
+	// to discard it, but still report inaccessible files when opening the problem.
+	const stat = fs.statSync(file);
+	if (stat.isFile() && stat.size > MAX_INLINE_BYTES) {
+		fs.accessSync(file, fs.constants.R_OK);
+		return { text: '', file };
+	}
 	const text = fs.readFileSync(file, 'utf8');
 	return Buffer.byteLength(text) > MAX_INLINE_BYTES ? { text: '', file } : { text };
 }

@@ -2,6 +2,21 @@
  * Part of ShortestPath Judger. Licensed under GPL-3.0-or-later.
  *--------------------------------------------------------------------------------------------*/
 import { Case, TestCase } from './types';
+
+/** Older records can have duplicate IDs. Match the first case, as single runs do. */
+export function indexTestcasesById(tests: readonly TestCase[]): Map<number, TestCase> {
+    const byId = new Map<number, TestCase>();
+    for (const test of tests) {
+        if (!byId.has(test.id)) { byId.set(test.id, test); }
+    }
+    return byId;
+}
+
+export function hasChangedTestcases(current: readonly TestCase[], snapshot: readonly TestCase[]): boolean {
+    const byId = indexTestcasesById(snapshot);
+    return current.some(test => !sameTestcase(test, byId.get(test.id)));
+}
+
 /** Decide expansion once for the full list, before filtering visible rows. */
 export function expansionById(mode: string, cases: Case[]): Map<number, boolean | undefined> {
     const expanded = new Map<number, boolean | undefined>();
