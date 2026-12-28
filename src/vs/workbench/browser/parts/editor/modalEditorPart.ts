@@ -474,10 +474,6 @@ export class ModalEditorPart {
 			highlightToggledItems: true,
 			menuOptions: { shouldForwardArgs: true }
 		}));
-		const closeOnlyContainer = append(actionBarContainer, $('div.modal-editor-close-only-actions'));
-		const closeAction = disposables.add(new Action(CLOSE_MODAL_EDITOR_COMMAND_ID, localize('closeModalEditor', "Close Modal Editor"), ThemeIcon.asClassName(Codicon.close), true, () => editorPart.close()));
-		const closeActionBar = disposables.add(new ActionBar(closeOnlyContainer));
-		closeActionBar.push(closeAction, { icon: true, label: false });
 
 		// Create label
 		const label = disposables.add(scopedInstantiationService.createInstance(ResourceLabel, titleElement, {}));
@@ -1083,7 +1079,7 @@ export class ModalEditorPart {
 		// Prefer the measured header height so the sash aligns with the real chrome
 		// (the compact-header variant is 40px, the default header is 33px). The
 		// constant only applies before the header has been laid out.
-		const getHeaderHeight = () => headerElement.closest('.hidden-header') ? 0 : (headerElement.offsetHeight || MODAL_HEADER_HEIGHT);
+		const getHeaderHeight = () => headerElement.offsetHeight || MODAL_HEADER_HEIGHT;
 		const sash = disposables.add(new Sash(container, {
 			getVerticalSashLeft: () => sidebarWidth,
 			getVerticalSashTop: () => getHeaderHeight(),

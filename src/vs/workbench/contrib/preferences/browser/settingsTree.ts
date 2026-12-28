@@ -2699,6 +2699,9 @@ export class SettingsTree extends WorkbenchObjectTree<SettingsTreeElement> {
 			{
 				horizontalScrolling: false,
 				supportDynamicHeights: true,
+				// Line height is owned by settingsEditor2.css. An inline line-height from the list
+				// inherits into row contents and inflates the first dynamic height probe.
+				setRowLineHeight: false,
 				scrollToActiveElement: true,
 				identityProvider: {
 					getId(e) {

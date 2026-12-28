@@ -43,6 +43,7 @@ type SimpleSettingsState = {
 	compilerFlags: string;
 	cppTemplate: string;
 	clangdVariableTypeHints: boolean;
+	completeFunctionParameters: boolean;
 	errorLensEnabled: boolean;
 	executableCleanupEnabled: boolean;
 	executableCleanupDelaySeconds: number;
@@ -65,17 +66,8 @@ type SimpleSettingsState = {
 	themes: ThemeOption[];
 };
 
-// A compact support action sits in the settings header. Dismissing it hides
-// the action for a week; the deadline is persisted so
-// it survives window reloads and restarts.
+// A support action sits in the settings header.
 const buyMeACoffeeUrl = 'https://kevinhuang.feishu.cn/wiki/Z6a6w3M9riOFXXkXLAoc1G7inJd';
-const buyMeACoffeeDismissedUntilKey = 'shortestpath.buyMeACoffee.dismissedUntil';
-const buyMeACoffeeHideDuration = 7 * 24 * 60 * 60 * 1000;
-
-function isBuyMeACoffeeVisible(context: vscode.ExtensionContext): boolean {
-	const dismissedUntil = context.globalState.get<unknown>(buyMeACoffeeDismissedUntilKey);
-	return typeof dismissedUntil !== 'number' || !Number.isFinite(dismissedUntil) || Date.now() >= dismissedUntil;
-}
 
 async function openBuyMeACoffeePage(): Promise<void> {
 	try {
@@ -85,15 +77,13 @@ async function openBuyMeACoffeePage(): Promise<void> {
 	}
 }
 
-// The documentation entry opens the ShortestPath IDE user guide in the
-// system browser.
-const documentationUrl = 'https://kevinhuang.feishu.cn/wiki/LLBBwJQQGil2NnkJXWxcAeaLndd';
+const reportIssueUrl = 'https://github.com/KevinHuangIsLearning/shortestpath-ide/issues/new';
 
-async function openDocumentationPage(): Promise<void> {
+async function openReportIssuePage(): Promise<void> {
 	try {
-		await vscode.env.openExternal(vscode.Uri.parse(documentationUrl));
+		await vscode.env.openExternal(vscode.Uri.parse(reportIssueUrl));
 	} catch (error) {
-		void vscode.window.showErrorMessage(localizeFormat('无法打开文档页面：{0}', error instanceof Error ? error.message : String(error)));
+		void vscode.window.showErrorMessage(localizeFormat('无法打开问题反馈页面：{0}', error instanceof Error ? error.message : String(error)));
 	}
 }
 
@@ -487,7 +477,8 @@ export async function openSimpleSettings(context: vscode.ExtensionContext): Prom
 	let returnScroll = 0;
 	let detailOpening = false;
 	let pendingSave: Promise<void> = Promise.resolve();
-	const mainHtml = () => withBundledCodeFont(localizeWebviewHtml(getHtml(getState(), isBuyMeACoffeeVisible(context), returnCategory, returnScroll)), panel.webview, context.extensionUri);
+	const schema = await loadSettingsPageSchema(context);
+	const mainHtml = () => withBundledCodeFont(localizeWebviewHtml(getHtml(getState(), schema, returnCategory, returnScroll)), panel.webview, context.extensionUri);
 	const restore = () => {
 		if (isDisposed) { return; }
 		panel.webview.html = mainHtml();
@@ -511,10 +502,9 @@ export async function openSimpleSettings(context: vscode.ExtensionContext): Prom
 		}
 	});
 	panel.webview.onDidReceiveMessage(async message => {
-		if (message?.type === 'settingsHeaderAction') {
-			if (message.action === 'openDocumentation') { await openDocumentationPage(); }
-			else if (message.action === 'openBuyMeACoffee') { await openBuyMeACoffeePage(); }
-			else if (message.action === 'dismissBuyMeACoffee') { await context.globalState.update(buyMeACoffeeDismissedUntilKey, Date.now() + buyMeACoffeeHideDuration); }
+		if (message?.type === 'reportBug' || message?.type === 'settingsHeaderAction') {
+			if (message?.type === 'reportBug' || message.action === 'reportBug') { await openReportIssuePage(); return; }
+			if (message.action === 'openBuyMeACoffee') { await openBuyMeACoffeePage(); }
 			else if (message.action === 'advanced') { await vscode.commands.executeCommand('workbench.action.openSettings2'); }
 			return;
 		}
@@ -570,8 +560,6 @@ export async function openSimpleSettings(context: vscode.ExtensionContext): Prom
 		} else if (message?.type === 'gettingStarted') {
 			panel.dispose();
 			await vscode.commands.executeCommand('shortestpath.openGettingStarted');
-		} else if (message?.type === 'openDocumentation') {
-			await openDocumentationPage();
 		} else if (message?.type === 'autoFormat') {
 			await openDetail(localize('格式化规则'), host => openAutoFormatSettings(context, host), message);
 		} else if (message?.type === 'toolchainDiagnostics') {
@@ -611,8 +599,6 @@ export async function openSimpleSettings(context: vscode.ExtensionContext): Prom
 			}
 		} else if (message?.type === 'buyMeACoffee') {
 			await openBuyMeACoffeePage();
-		} else if (message?.type === 'dismissBuyMeACoffee') {
-			await context.globalState.update(buyMeACoffeeDismissedUntilKey, Date.now() + buyMeACoffeeHideDuration);
 		}
 	}, undefined, context.subscriptions);
 	async function openDetail(title: string, render: (host: SettingsPageHost) => void | Promise<void>, message: { category?: string; scrollTop?: number }): Promise<void> {
@@ -640,6 +626,7 @@ export async function openSimpleSettings(context: vscode.ExtensionContext): Prom
 			|| event.affectsConfiguration('judger.general.shortestPathImportCategoryEnabled')
 			|| event.affectsConfiguration('c-cpp-compile-run.cpp-flags')
 			|| event.affectsConfiguration('editor.inlayHints.enabled')
+			|| event.affectsConfiguration('clangd.completeFunctionParameters')
 			|| event.affectsConfiguration('errorLens.enabled')
 			|| event.affectsConfiguration('shortestpath.executableCleanupEnabled')
 			|| event.affectsConfiguration('shortestpath.executableCleanupDelaySeconds')
@@ -692,6 +679,7 @@ function getState(): SimpleSettingsState {
 		compilerFlags,
 		cppTemplate: vscode.workspace.getConfiguration('judger.language.cpp', null).get<string>('Template') ?? defaultCppTemplate,
 		clangdVariableTypeHints: inlayHintsEnabled !== false && inlayHintsEnabled !== 'off',
+		completeFunctionParameters: vscode.workspace.getConfiguration('clangd', null).get<boolean>('completeFunctionParameters') ?? false,
 		errorLensEnabled,
 		executableCleanupEnabled,
 		executableCleanupDelaySeconds,
@@ -751,6 +739,7 @@ async function saveState(value: Partial<SimpleSettingsState>): Promise<void> {
 	}
 	set('cppTemplate', 'judger.language.cpp.Template');
 	if (typeof value.clangdVariableTypeHints === 'boolean') { update('editor.inlayHints.enabled', value.clangdVariableTypeHints ? 'on' : 'off'); }
+	set('completeFunctionParameters', 'clangd.completeFunctionParameters');
 	set('errorLensEnabled', 'errorLens.enabled');
 	set('executableCleanupEnabled', 'shortestpath.executableCleanupEnabled');
 	if (typeof value.executableCleanupDelaySeconds === 'number' && Number.isFinite(value.executableCleanupDelaySeconds)) {
@@ -786,7 +775,7 @@ function decorateSettingsSubpage(html: string, parentHtml: string, title: string
 	const styles = [...parentHtml.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(match => match[1]).join('\n');
 	const sidebar = parentHtml.match(/<aside class="sidebar">[\s\S]*?<\/aside>/)?.[0] ?? '';
 	const parentHeader = parentHtml.match(/<header class="settings-header">[\s\S]*?<\/header>/)?.[0] ?? '';
-	const header = `<header class="settings-header detail-header"><button id="settingsBack" class="secondary" type="button" aria-label="${escape(localize('返回'))}">‹</button><h1>${escape(title)}</h1></header>`;
+	const header = `<header class="settings-header detail-header"><button id="settingsBack" class="secondary" type="button" aria-label="${escape(localize('返回'))}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button><h1>${escape(title)}</h1></header>`;
 	const navigationScript = `<script>
 function flushDetailSave() {
   if (typeof flushSettingsSave === 'function') {
@@ -796,10 +785,12 @@ function flushDetailSave() {
   }
 }
 document.getElementById('settingsBack').onclick = () => { flushDetailSave(); vscode.postMessage({ type: 'settingsBack' }); };
-['openDocumentation', 'openBuyMeACoffee', 'dismissBuyMeACoffee', 'advanced'].forEach(action => {
+['openBuyMeACoffee', 'advanced'].forEach(action => {
   const button = document.getElementById(action);
-  if (button) button.onclick = event => { event.preventDefault(); vscode.postMessage({ type: 'settingsHeaderAction', action }); if (action === 'dismissBuyMeACoffee') document.getElementById('buyMeACoffee')?.remove(); };
+  if (button) button.onclick = event => { event.preventDefault(); vscode.postMessage({ type: 'settingsHeaderAction', action }); };
 });
+const reportBugButton = document.getElementById('reportBug');
+if (reportBugButton) reportBugButton.onclick = () => vscode.postMessage({ type: 'reportBug' });
 document.querySelectorAll('.sidebar .category').forEach(button => {
   const active = button.dataset.category === ${JSON.stringify(category)};
   button.classList.toggle('active', active);
@@ -815,35 +806,178 @@ document.querySelectorAll('input[type="checkbox"]').forEach(input => {
 document.querySelectorAll('.toggle').forEach(label => { [...label.childNodes].filter(node => node.nodeType === 3).forEach(node => node.remove()); });
 document.addEventListener('click', event => { if (event.target.closest('#ojMapping, #vjudgeMapping')) flushDetailSave(); }, true);
 </script>`;
-	return html.replace('</head>', `<style>${styles}
-.detail-layout { display: grid; grid-template-columns: 156px minmax(0, 760px); grid-template-rows: auto auto minmax(0, 1fr); gap: 24px; height: 100vh; max-width: 1010px; margin: auto; padding: 24px; box-sizing: border-box; }
-.detail-layout > main { display: block; grid-column: 2; grid-row: 3; min-width: 0; min-height: 0; width: auto; height: auto; max-width: none; margin: 0; padding: 2px 4px 24px 2px; overflow: auto; }
-.detail-layout > main > h1, .settings-sidebar { display: none; }
-.detail-header { grid-column: 2; grid-row: 2; align-items: center; justify-content: flex-start; gap: 12px; }
-.detail-header h1 { margin: 0; font-size: 18px; }
-.detail-header button { min-width: 32px; font-size: 24px; line-height: 24px; padding: 0 8px; }
-.detail-layout .sidebar { grid-column: 1; grid-row: 2 / 4; }
-.detail-layout .card, .detail-layout .entry { border: 0; padding: 0; border-radius: var(--settings-group-radius); background: var(--settings-group-background); overflow: hidden; }
-.detail-layout .card > h2 { margin: 16px; font-size: 14px; }
-.detail-layout .row { grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); border-bottom: 0; margin: 0; }
-.detail-layout .toggle { justify-content: flex-end; }
-.detail-layout input[type="checkbox"] { width: 36px; }
-@media(max-width: 900px) { .detail-layout .row { grid-template-columns: minmax(0, 1fr); } }
-@media(max-width: 600px) { .detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); gap: 16px; padding: 16px; } .detail-layout .detail-header { grid-column: 1; grid-row: 3; } .detail-layout .sidebar { grid-row: 2; } .detail-layout > main { grid-column: 1; grid-row: 4; } }
+	return html.replace(/<style[^>]*>[\s\S]*?<\/style>\s*/gi, '').replace('</head>', `<style>${styles}
+.detail-layout { display: grid; grid-template-columns: 196px minmax(0, 720px); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "header header" "sidebar detail" "sidebar main"; column-gap: 40px; row-gap: 16px; height: 100vh; max-width: 1020px; margin: 0 auto; padding: 28px 32px 0; box-sizing: border-box; }
+.detail-layout > .sidebar { grid-area: sidebar; }
+.detail-layout > .settings-header { grid-area: header; }
+.detail-layout > .detail-header { grid-area: detail; display: flex; align-items: center; justify-content: flex-start; gap: 12px; min-width: 0; padding-left: 0; }
+.detail-layout > main { grid-area: main; display: block; min-width: 0; min-height: 0; width: auto; height: auto; max-width: none; margin: 0; padding: 0 0 40px; overflow: auto; }
+.detail-layout > main > h1, .detail-layout .settings-sidebar { display: none; }
+.detail-header h1 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+.detail-header button { display: inline-flex; align-items: center; justify-content: center; width: 32px; min-width: 32px; height: 32px; padding: 0; }
+.detail-header button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.detail-layout .card, .detail-layout .entry { border: 1px solid var(--settings-line); padding: 0; border-radius: var(--settings-radius-group); background: var(--settings-surface); overflow: hidden; }
+.detail-layout .card > h2 { margin: 0; padding: 14px 16px 6px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--settings-muted); }
+.detail-layout .row { grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); column-gap: 24px; align-items: center; padding: 12px 16px; margin: 0; border-bottom: 0; }
+.detail-layout .row > button { justify-self: end; }
+.detail-layout .entry { padding: 12px 16px; margin: 12px 0; }
+.detail-layout > main > h1 { display: none; }
+.detail-layout > main > p { margin: 0 0 14px; color: var(--settings-muted); font-size: 12px; line-height: 18px; }
+.detail-layout > main > h2 { margin: 24px 0 8px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--settings-muted); }
+.detail-layout > main > h2:first-of-type { margin-top: 0; }
+.detail-layout > main > .card > h2 { margin: 0; padding: 14px 16px 6px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--settings-muted); }
+.detail-layout > main > section + section, .detail-layout > main > .card + .card { margin-top: 12px; }
+.detail-layout code { padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--settings-fg) 8%, transparent); font-family: var(--settings-font-code); font-size: 12px; }
+.detail-layout details { margin: 4px 0 12px; }
+.detail-layout summary { padding: 8px 0; color: var(--settings-muted); font-size: 12px; cursor: pointer; }
+.detail-layout .row > div:first-child, .detail-layout .row > label:first-child { min-width: 0; }
+.detail-layout .row > label:not(.toggle) { display: block; color: var(--settings-fg); font-size: 13px; line-height: 20px; font-weight: 400; }
+.detail-layout .row b { font-weight: 500; }
+.detail-layout .row .hint { margin-top: 2px; }
+.detail-layout .row .toggle { margin-left: auto; }
+.detail-layout .template-preview { padding: 8px 10px; border: 1px solid var(--settings-line); border-radius: var(--settings-radius-control); background: var(--settings-surface); font-family: var(--settings-font-code); font-size: 12px; overflow-wrap: anywhere; }
+.detail-layout .mapping-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; margin-top: 8px; }
+.detail-layout .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.detail-layout .list { border: 1px solid var(--settings-line); border-radius: var(--settings-radius-group); background: var(--settings-surface); overflow: hidden; }
+.detail-layout .item { display: grid; grid-template-columns: minmax(64px, auto) minmax(120px, 1fr) minmax(0, 2fr) auto; gap: 16px; align-items: start; padding: 13px 16px; border-bottom: 1px solid var(--settings-line); }
+.detail-layout .item:last-child { border-bottom: 0; }
+.detail-layout .result { font-size: 12px; }
+.detail-layout .ok { color: var(--settings-success); }
+.detail-layout .warning { color: var(--settings-warning); }
+.detail-layout .error, .detail-layout #error { color: var(--vscode-errorForeground, #f14c4c); white-space: pre-wrap; }
+.detail-layout .item .label { font-size: 13px; font-weight: 500; }
+.detail-layout .item .detail { color: var(--settings-muted); font-family: var(--settings-font-code); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.detail-layout button.open, .detail-layout button.danger { padding: 5px 12px; font-size: 12px; color: var(--settings-button-secondary-fg); background: var(--settings-button-secondary-bg); }
+.detail-layout button.open:hover:not(:disabled), .detail-layout button.danger:hover:not(:disabled) { background: var(--settings-button-secondary-hover); }
+.detail-layout button.repair { color: var(--vscode-inputValidation-warningForeground, #1b1b1b); background: var(--settings-warning); }
+.detail-layout #status { color: var(--settings-success); font-size: 12px; }
+.detail-layout #error { margin: 10px 0 0; font-size: 12px; line-height: 18px; }
+.detail-layout .actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.detail-layout textarea { min-height: 80px; }
+.detail-layout textarea#script, .detail-layout textarea#code { min-height: 200px; font-family: var(--settings-font-code); font-size: 12px; }
+@media (max-width: 900px) { .detail-layout { grid-template-columns: 160px minmax(0, 1fr); column-gap: 24px; padding: 24px 20px 0; } .detail-layout .row { grid-template-columns: minmax(0, 1fr) 260px; column-gap: 16px; } }
+@media (max-width: 640px) { .detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); grid-template-areas: "header" "sidebar" "detail" "main"; height: auto; row-gap: 12px; padding: 20px 16px 0; } .detail-layout .row { grid-template-columns: minmax(0, 1fr); row-gap: 8px; } .detail-layout > main { overflow: visible; } }
 </style></head>`).replace('<body>', `<body><div class="detail-layout">${parentHeader}${header}${sidebar}`).replace('</body>', `</div>${navigationScript}</body>`);
 }
 
-function getHtml(state: SimpleSettingsState, showBuyMeACoffee: boolean, initialCategory = 'editor', initialScroll = 0): string {
+type SettingsOption = { value: string; label: string };
+type SettingsRow = {
+	type: 'toggle' | 'select' | 'text' | 'number' | 'textarea' | 'disclosure' | 'button' | 'update' | 'font' | 'template';
+	id?: string;
+	labelId?: string;
+	label: string;
+	hint?: string;
+	hints?: string[];
+	hintHtml?: string;
+	statusId?: string;
+	placeholder?: string;
+	min?: number;
+	max?: number;
+	step?: number;
+	options?: SettingsOption[];
+	className?: string;
+	rows?: number;
+	spellcheck?: boolean;
+	ignoreI18n?: boolean;
+	buttonLabel?: string;
+};
+type SettingsSection = { category: string; title: string; rows: SettingsRow[] };
+type SettingsPageSchema = {
+	categories: Array<{ id: string; label: string }>;
+	sections: SettingsSection[];
+};
+
+async function loadSettingsPageSchema(context: vscode.ExtensionContext): Promise<SettingsPageSchema> {
+	const raw = Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(context.extensionUri, 'resources', 'settings-page.json'))).toString('utf8');
+	return JSON.parse(raw) as SettingsPageSchema;
+}
+
+function escapeHtmlText(value: string): string {
+	return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function escapeHtmlAttribute(value: string): string {
+	return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+function renderRowText(row: SettingsRow): string {
+	const forId = row.type === 'button' || row.type === 'update' || row.type === 'disclosure'
+		? undefined
+		: row.id ?? (row.type === 'font' ? 'fontFamily' : undefined);
+	const label = row.labelId
+		? `<label id="${escapeHtmlAttribute(row.labelId)}">${escapeHtmlText(row.label)}</label>`
+		: forId
+			? `<label for="${escapeHtmlAttribute(forId)}">${escapeHtmlText(row.label)}</label>`
+			: `<label>${escapeHtmlText(row.label)}</label>`;
+	const hints = row.hintHtml !== undefined
+		? `<div class="hint">${row.hintHtml}</div>`
+		: [row.hint, ...(row.hints ?? [])].filter((hint): hint is string => typeof hint === 'string')
+			.map(hint => `<div class="hint">${escapeHtmlText(hint)}</div>`).join('');
+	return `<div class="row-text">${label}${hints}</div>`;
+}
+
+function renderRowAttributes(row: SettingsRow): string {
+	let attributes = '';
+	if (row.className) { attributes += ` class="${escapeHtmlAttribute(row.className)}"`; }
+	if (row.placeholder) { attributes += ` placeholder="${escapeHtmlAttribute(row.placeholder)}"`; }
+	if (row.spellcheck === false) { attributes += ' spellcheck="false"'; }
+	if (row.ignoreI18n) { attributes += ' data-i18n-ignore'; }
+	return attributes;
+}
+
+function renderRow(row: SettingsRow, previewText: string): string {
+	const id = row.id ? escapeHtmlAttribute(row.id) : '';
+	switch (row.type) {
+		case 'font':
+			return `<div class="row font-row">\n${renderRowText(row)}\n<div id="fontControl" class="row-control" aria-busy="true"><select id="fontFamily" aria-describedby="fontLoadStatus"><option value="Fira Code">Fira Code</option></select><div id="fontLoadStatus" class="hint" role="status" aria-live="polite">正在读取系统字体，请稍候。</div><pre id="fontPreview" class="font-preview" data-i18n-ignore>${previewText}</pre><div id="fontPreviewStatus" class="hint" role="status"></div></div>\n</div>`;
+		case 'template':
+			return `<div class="row template-row">\n${renderRowText(row)}\n<div class="row-control"><div id="cppTemplate" class="code-template" role="group" aria-labelledby="${escapeHtmlAttribute(row.labelId ?? '')}" data-i18n-ignore></div></div>\n</div>`;
+		case 'toggle': {
+			const status = row.statusId ? `<div id="${escapeHtmlAttribute(row.statusId)}" class="hint" role="status"></div>` : '';
+			return `<div class="row">\n<div class="row-text"><label for="${id}">${escapeHtmlText(row.label)}</label>${row.hint ? `<div class="hint">${escapeHtmlText(row.hint)}</div>` : ''}${status}</div>\n<div class="row-control"><label class="toggle"><input id="${id}" type="checkbox" role="switch"></label></div>\n</div>`;
+		}
+		case 'disclosure':
+			return `<button id="${id}" class="row disclosure-row" type="button"><span><span>${escapeHtmlText(row.label)}</span><span class="hint">${escapeHtmlText(row.hint ?? '')}</span></span><span aria-hidden="true">›</span></button>`;
+		case 'select': {
+			const options = (row.options ?? []).map(option => `<option value="${escapeHtmlAttribute(option.value)}">${escapeHtmlText(option.label)}</option>`).join('');
+			return `<div class="row">\n${renderRowText(row)}\n<div class="row-control"><select id="${id}">${options}</select></div>\n</div>`;
+		}
+		case 'text':
+			return `<div class="row">\n${renderRowText(row)}\n<div class="row-control"><input id="${id}" type="text"${renderRowAttributes(row)}></div>\n</div>`;
+		case 'number': {
+			const attributes = `${row.min !== undefined ? ` min="${row.min}"` : ''}${row.max !== undefined ? ` max="${row.max}"` : ''}${row.step !== undefined ? ` step="${row.step}"` : ''}`;
+			return `<div class="row">\n${renderRowText(row)}\n<div class="row-control"><input id="${id}" type="number"${attributes}></div>\n</div>`;
+		}
+		case 'textarea':
+			return `<div class="row">\n${renderRowText(row)}\n<div class="row-control"><textarea${renderRowAttributes(row)} id="${id}"${row.rows !== undefined ? ` rows="${row.rows}"` : ''}></textarea></div>\n</div>`;
+		case 'button':
+			return `<div class="row">\n${renderRowText(row)}\n<div class="row-control"><button id="${id}" class="secondary">${escapeHtmlText(row.buttonLabel ?? '')}</button></div>\n</div>`;
+		case 'update':
+			return `<div class="row">\n${renderRowText(row)}\n<div class="row-control"><div class="update-actions"><button id="${id}" class="secondary">${escapeHtmlText(row.buttonLabel ?? '')}</button><span id="${id}Status" class="inline-status" aria-live="polite"></span></div></div>\n</div>`;
+	}
+}
+
+function renderCategories(schema: SettingsPageSchema, activeCategory: string): string {
+	return schema.categories.map(category => {
+		const active = category.id === activeCategory;
+		return `<button class="category${active ? ' active' : ''}" data-category="${escapeHtmlAttribute(category.id)}"${active ? ' aria-current="page"' : ''} aria-controls="settingsContent">${escapeHtmlText(category.label)}</button>`;
+	}).join('\n');
+}
+
+function renderSections(schema: SettingsPageSchema, previewText: string, activeCategory: string): string {
+	return schema.sections.map(section => {
+		const hidden = section.category === activeCategory ? '' : ' hidden';
+		return `<section class="card" data-category="${escapeHtmlAttribute(section.category)}"${hidden}>\n<h3>${escapeHtmlText(section.title)}</h3>\n${section.rows.map(row => renderRow(row, previewText)).join('\n')}\n</section>`;
+	}).join('\n');
+}
+
+function getHtml(state: SimpleSettingsState, schema: SettingsPageSchema, initialCategory = 'editor', initialScroll = 0): string {
 	const serializedState = JSON.stringify(state).replace(/</g, '\\u003c');
 	const previewText = fontPreviewSource.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 	const advancedLink = '<a id="advanced" href="#">' + localize('高级设置') + '</a>';
 	const description = localizeFormat('更改会自动保存。更多选项见{0}。', advancedLink);
-	const buyMeACoffeeHtml = showBuyMeACoffee
-		? '<div class="support-actions" id="buyMeACoffee">'
-		+ '<button id="openBuyMeACoffee" class="header-action support-action" type="button" aria-label="Buy Me a Coffee" aria-describedby="supportTooltip"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h8v5a3 3 0 0 1-3 3h-2a3 3 0 0 1-3-3zM10.5 6h1.5a2 2 0 0 1 0 4h-1.5M4 1.5v2m3-2v2m3-2v2M1.5 14.5h10"/></svg><span id="supportTooltip" class="action-tooltip" role="tooltip"><strong>Buy Me a Coffee</strong><span>如果 ShortestPath IDE 对你有帮助，欢迎支持项目持续维护与更新。</span></span></button>'
-		+ '<button id="dismissBuyMeACoffee" class="header-action dismiss-support" type="button" title="7 天内不再显示" aria-label="7 天内不再显示"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>'
-		+ '</div>'
-		: '';
+	const reportBugHtml = `<button id="reportBug" class="header-action bug-action" type="button" aria-label="${localize('报告问题')}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5c1.7 0 3 1.3 3 3v3a3 3 0 0 1-6 0V8c0-1.7 1.3-3 3-3zM6.6 4.3 5.6 2.8M9.4 4.3l1-1.5M5 8.8H2.6M5 11.2H3M11 8.8h2.4M11 11.2h2"/></svg>${localize('报告问题')}</button>`;
+	const buyMeACoffeeHtml = '<button id="openBuyMeACoffee" class="header-action support-action" type="button" aria-label="请我喝杯咖啡" aria-describedby="supportTooltip"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h8v5a3 3 0 0 1-3 3h-2a3 3 0 0 1-3-3zM10.5 6h1.5a2 2 0 0 1 0 4h-1.5M4 1.5v2m3-2v2m3-2v2M1.5 14.5h10"/></svg>请我喝杯咖啡<span id="supportTooltip" class="action-tooltip" role="tooltip"><strong>请我喝杯咖啡</strong><span>如果 ShortestPath IDE 对你有帮助，欢迎支持项目持续维护与更新。</span></span></button>';
 	return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -853,151 +987,174 @@ function getHtml(state: SimpleSettingsState, showBuyMeACoffee: boolean, initialC
 <title>ShortestPath IDE 设置</title>
 <style>
 :root {
-  --settings-control-radius: var(--vscode-cornerRadius-large, 8px);
-  --settings-group-radius: var(--vscode-cornerRadius-xLarge, 12px);
-  --settings-popover-radius: calc(var(--vscode-cornerRadius-xLarge, 12px) + 4px);
-  --settings-action-radius: var(--vscode-cornerRadius-circle, 999px);
-  --settings-separator: var(--vscode-editorWidget-border, var(--vscode-panel-border, transparent));
-  --settings-group-background: color-mix(in srgb, var(--vscode-foreground) 4%, var(--vscode-editor-background));
-  --settings-feedback-duration: 120ms;
+  --settings-font-body: var(--vscode-font-family);
+  --settings-font-code: var(--vscode-editor-font-family);
+  --settings-bg: var(--vscode-editor-background);
+  --settings-fg: var(--vscode-foreground);
+  --settings-muted: var(--vscode-descriptionForeground);
+  --settings-surface: color-mix(in srgb, var(--vscode-foreground) 4%, var(--vscode-editor-background));
+  --settings-line: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  --settings-line-strong: color-mix(in srgb, var(--vscode-foreground) 24%, transparent);
+  --settings-hover: var(--vscode-list-hoverBackground);
+  --settings-selected-bg: var(--vscode-list-activeSelectionBackground);
+  --settings-selected-fg: var(--vscode-list-activeSelectionForeground);
+  --settings-accent: var(--vscode-focusBorder);
+  --settings-control-bg: var(--vscode-input-background);
+  --settings-control-fg: var(--vscode-input-foreground);
+  --settings-control-line: var(--vscode-input-border, var(--settings-line));
+  --settings-dropdown-bg: var(--vscode-dropdown-background);
+  --settings-dropdown-fg: var(--vscode-dropdown-foreground);
+  --settings-dropdown-line: var(--vscode-dropdown-border, var(--settings-control-line));
+  --settings-code-fg: var(--vscode-editor-foreground);
+  --settings-button-bg: var(--vscode-button-background);
+  --settings-button-fg: var(--vscode-button-foreground);
+  --settings-button-hover: var(--vscode-button-hoverBackground);
+  --settings-button-secondary-bg: var(--vscode-button-secondaryBackground);
+  --settings-button-secondary-fg: var(--vscode-button-secondaryForeground);
+  --settings-button-secondary-hover: var(--vscode-button-secondaryHoverBackground);
+  --settings-link: var(--vscode-textLink-foreground);
+  --settings-link-hover: var(--vscode-textLink-activeForeground);
+  --settings-tooltip-bg: var(--vscode-editorHoverWidget-background);
+  --settings-tooltip-fg: var(--vscode-editorHoverWidget-foreground);
+  --settings-tooltip-line: var(--vscode-editorHoverWidget-border);
+  --settings-shadow: var(--vscode-widget-shadow);
+  --settings-success: var(--vscode-testing-iconPassed);
+  --settings-warning: var(--vscode-editorWarning-foreground);
+  --settings-contrast-border: var(--vscode-contrastBorder, transparent);
+  --settings-toolbar-hover: var(--vscode-toolbar-hoverBackground);
+  --settings-radius-control: var(--vscode-cornerRadius-large, 8px);
+  --settings-radius-group: var(--vscode-cornerRadius-xLarge, 12px);
+  --settings-radius-nav: 6px;
+  --settings-radius-action: var(--vscode-cornerRadius-circle, 999px);
+  --settings-duration: 120ms;
   --settings-ease: cubic-bezier(.2, .8, .2, 1);
+  --settings-control-radius: var(--settings-radius-control);
+  --settings-group-radius: var(--settings-radius-group);
+  --settings-popover-radius: calc(var(--settings-radius-group) + 4px);
+  --settings-action-radius: var(--settings-radius-action);
+  --settings-separator: var(--settings-line);
+  --settings-group-background: var(--settings-surface);
+  --settings-feedback-duration: var(--settings-duration);
 }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100vh; overflow: hidden; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size, 13px); }
-main { display: grid; grid-template-columns: 156px minmax(0, 760px); grid-template-rows: auto minmax(0, 1fr); column-gap: 24px; row-gap: 24px; height: 100vh; max-width: 1010px; margin: 0 auto; padding: 24px; }
-.settings-header { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.settings-header h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
-.settings-header p { margin: 0; color: var(--vscode-descriptionForeground); line-height: 1.6; }
-.header-actions, .support-actions { display: flex; align-items: center; gap: 4px; flex: none; }
-.header-action { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; background: transparent; color: var(--vscode-foreground); border-radius: var(--settings-action-radius); }
-.header-action:hover { background: var(--vscode-toolbar-hoverBackground); }
-.header-action svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
-.dismiss-support { width: 24px; color: var(--vscode-descriptionForeground); }
-.dismiss-support svg { width: 12px; height: 12px; }
-.documentation-action { color: var(--vscode-textLink-foreground); background: color-mix(in srgb, var(--vscode-textLink-foreground) 12%, transparent); }
-.support-action { color: var(--vscode-editorWarning-foreground); background: color-mix(in srgb, var(--vscode-editorWarning-foreground) 12%, transparent); }
-.action-tooltip { display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 10; width: 240px; max-width: calc(100vw - 32px); padding: 12px; border: 1px solid var(--vscode-editorHoverWidget-border); border-radius: var(--settings-popover-radius); background: var(--vscode-editorHoverWidget-background); color: var(--vscode-editorHoverWidget-foreground); font-size: 12px; line-height: 1.6; text-align: left; white-space: normal; pointer-events: none; box-shadow: 0 4px 12px var(--vscode-widget-shadow); }
+body { margin: 0; height: 100vh; overflow: hidden; color: var(--settings-fg); background: var(--settings-bg); font-family: var(--settings-font-body); font-size: var(--vscode-font-size, 13px); line-height: 1.5; }
+main { display: grid; grid-template-columns: 196px minmax(0, 720px); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "header header" "sidebar content"; column-gap: 40px; row-gap: 20px; height: 100vh; max-width: 1020px; margin: 0 auto; padding: 28px 32px 0; }
+.settings-header { grid-area: header; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; min-width: 0; padding-left: 12px; }
+.settings-header > div:first-child { min-width: 0; }
+.settings-header h1 { margin: 0 0 4px; font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: -.01em; }
+.settings-header p { margin: 0; max-width: 56ch; color: var(--settings-muted); font-size: 13px; line-height: 1.55; }
+a { color: var(--settings-link); text-decoration: none; }
+a:hover { color: var(--settings-link-hover); text-decoration: underline; }
+.header-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.header-action { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; min-height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: var(--settings-radius-action); background: transparent; color: var(--settings-fg); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 20px; white-space: nowrap; cursor: pointer; }
+.header-action:hover { background: var(--settings-toolbar-hover); }
+.header-action svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.support-action { color: var(--settings-warning); background: color-mix(in srgb, var(--settings-warning) 12%, transparent); }
+.support-action:hover { background: color-mix(in srgb, var(--settings-warning) 20%, transparent); }
+.bug-action { color: var(--settings-fg); background: color-mix(in srgb, var(--settings-fg) 7%, transparent); }
+.bug-action:hover { background: color-mix(in srgb, var(--settings-fg) 13%, transparent); }
+.action-tooltip { display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 10; width: 240px; max-width: calc(100vw - 32px); padding: 12px; border: 1px solid var(--settings-tooltip-line); border-radius: var(--settings-popover-radius); background: var(--settings-tooltip-bg); color: var(--settings-tooltip-fg); font-size: 12px; line-height: 1.6; text-align: left; white-space: normal; pointer-events: none; box-shadow: 0 4px 12px var(--settings-shadow); }
 .action-tooltip strong, .action-tooltip span { display: block; }
-.action-tooltip strong { margin-bottom: 4px; }
+.action-tooltip strong { margin-bottom: 4px; font-weight: 600; }
 .header-action:hover .action-tooltip, .header-action:focus-visible .action-tooltip { display: block; }
-a { color: var(--vscode-textLink-foreground); text-decoration: none; }
-a:hover { color: var(--vscode-textLink-activeForeground); text-decoration: underline; }
-a:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
-.sidebar { grid-column: 1; grid-row: 2; min-height: 0; overflow-y: auto; padding-right: 16px; border-right: 1px solid var(--settings-separator); }
-.categories { display: grid; gap: 4px; }
-.category { width: 100%; min-height: 32px; border: 1px solid transparent; border-radius: var(--settings-control-radius); padding: 8px 10px; color: var(--vscode-foreground); background: transparent; text-align: left; font: inherit; cursor: pointer; }
-.category:hover { background: var(--vscode-list-hoverBackground); }
-.category.active { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); border-color: var(--vscode-contrastActiveBorder, transparent); }
-.settings-content { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; overflow-y: auto; padding: 2px 4px 12px 2px; }
-h2 { font-size: 18px; font-weight: 600; margin: 0 0 20px; }
-h3 { font-size: 13px; font-weight: 500; color: var(--vscode-descriptionForeground); margin: 0 4px 8px; }
-.card { border: 0; padding: 0; margin: 0 0 24px; }
-.row { position: relative; display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, 1fr); gap: 20px; align-items: center; padding: 14px 16px; background: var(--settings-group-background); }
-.row + .row::after { content: ''; position: absolute; top: 0; left: 16px; right: 16px; height: 1px; background: var(--settings-separator); pointer-events: none; }
-.row > select, .row > button { justify-self: end; width: auto; min-width: min(140px, 100%); }
-.disclosure-row { width: 100%; text-align: left; color: var(--vscode-foreground); border: 0; border-radius: 0; }
-.disclosure-row:hover { background: var(--vscode-list-hoverBackground); }
-.disclosure-row > span:last-child { justify-self: end; color: var(--vscode-descriptionForeground); font-size: 22px; }
-.disclosure-row .hint { display: block; }
-.card > h3 + .row { border-top-left-radius: var(--settings-group-radius); border-top-right-radius: var(--settings-group-radius); }
-.row:last-child { border-bottom: 0; border-bottom-left-radius: var(--settings-group-radius); border-bottom-right-radius: var(--settings-group-radius); }
-.row > div { min-width: 0; }
-label { font-weight: 400; }
-.hint { color: var(--vscode-descriptionForeground); font-size: 12px; line-height: 1.6; margin-top: 4px; }
-input, select, textarea { max-width: 100%; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--settings-control-radius); font: inherit; }
-input, select { width: 100%; min-height: 30px; padding: 5px 9px; }
-select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border-color: var(--vscode-dropdown-border, transparent); }
-${settingsSwitchStyles}
-.excluded-hosts { width: 100%; padding: 8px 10px; resize: vertical; }
-.code-template { height: 360px; min-width: 0; background: var(--vscode-editor-background); border: 1px solid var(--settings-separator); border-radius: var(--settings-control-radius); overflow: hidden; }
-.template-row { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
-.font-row { grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); align-items: start; }
-.font-preview { color: var(--vscode-editor-foreground); background: var(--vscode-editor-background); border: 1px solid var(--settings-separator); border-radius: var(--settings-control-radius); font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size, 14px); font-weight: var(--vscode-editor-font-weight, normal); line-height: 1.6; margin: 12px 0 0; padding: 12px; white-space: pre; overflow-x: auto; }
+.sidebar { grid-area: sidebar; min-height: 0; overflow-y: auto; padding: 2px 0 24px; }
+.categories { display: grid; gap: 2px; }
+.category { display: flex; align-items: center; width: 100%; min-height: 32px; padding: 6px 12px; border: 0; border-radius: var(--settings-radius-nav); background: transparent; color: var(--settings-fg); font: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; transition: background-color var(--settings-duration) var(--settings-ease), color var(--settings-duration) var(--settings-ease); }
+.category:hover { background: var(--settings-hover); }
+.category.active { background: var(--settings-selected-bg); color: var(--settings-selected-fg); font-weight: 500; }
+.category:focus-visible { outline: 2px solid var(--settings-accent); outline-offset: -2px; }
+.settings-content { grid-area: content; min-width: 0; min-height: 0; overflow-y: auto; padding: 2px 0 40px; }
+#categoryTitle { margin: 0 0 20px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.card { margin: 0 0 24px; padding: 0; border: 1px solid var(--settings-line); border-radius: var(--settings-radius-group); background: var(--settings-surface); overflow: hidden; }
+.card:last-of-type { margin-bottom: 0; }
+.card > h3 { margin: 0; padding: 14px 16px 6px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--settings-muted); }
+.row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 24px; align-items: start; margin: 0; padding: 13px 16px 14px; background: transparent; }
+.row + .row::before, .row + .disclosure-row::before, .disclosure-row + .row::before, .disclosure-row + .disclosure-row::before { content: ''; position: absolute; top: 0; left: 16px; right: 16px; height: 1px; background: var(--settings-line); pointer-events: none; }
+.row-text { min-width: 0; padding-top: 6px; }
+.row-text > label, .row-label { display: block; color: var(--settings-fg); font-size: 13px; line-height: 20px; font-weight: 400; }
+.hint { margin-top: 2px; color: var(--settings-muted); font-size: 12px; line-height: 18px; }
+.row-control { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; min-height: 32px; }
+input, select, textarea { max-width: 100%; color: var(--settings-control-fg); background: var(--settings-control-bg); border: 1px solid var(--settings-control-line); border-radius: var(--settings-radius-control); font: inherit; font-size: 13px; line-height: 20px; }
+input:not([type="checkbox"]), select { width: 100%; height: 32px; min-height: 32px; padding: 0 10px; }
+select { color: var(--settings-dropdown-fg); background: var(--settings-dropdown-bg); border-color: var(--settings-dropdown-line); }
+textarea { display: block; width: 100%; padding: 8px 10px; resize: vertical; }
+input:not([type="checkbox"]):hover, select:hover, textarea:hover { border-color: var(--settings-line-strong); }
+input:not([type="checkbox"]):focus, select:focus, textarea:focus, input:not([type="checkbox"]):focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--settings-accent); box-shadow: 0 0 0 1px var(--settings-accent); }
+.row-control > input:not([type="checkbox"]), .row-control > select, .row-control > textarea { width: 100%; }
 .row.disabled { opacity: .6; }
 .row.disabled input, .row.disabled select { cursor: not-allowed; }
-.update-actions { display: grid; gap: 8px; }
-.update-actions button { width: 100%; }
-.inline-status { display: block; color: var(--vscode-descriptionForeground); font-size: 12px; }
-.actions { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
-button { min-height: 30px; border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: var(--settings-action-radius); padding: 5px 12px; font: inherit; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); transition: background-color var(--settings-feedback-duration) var(--settings-ease), color var(--settings-feedback-duration) var(--settings-ease); }
-button:hover:not(:disabled):not(.category):not(.header-action):not(.secondary):not(.disclosure-row) { background: var(--vscode-button-hoverBackground); }
-button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
-button.secondary:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
+.excluded-hosts { min-height: 80px; }
+${settingsSwitchStyles}
+.row-control .toggle { margin-left: auto; }
+.code-template { width: 100%; height: 360px; overflow: hidden; border: 1px solid var(--settings-line); border-radius: var(--settings-radius-control); background: var(--settings-bg); }
+.font-preview { margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--settings-line); border-radius: var(--settings-radius-control); background: var(--settings-bg); color: var(--settings-code-fg); font-family: var(--settings-font-code); font-size: var(--vscode-editor-font-size, 14px); font-weight: var(--vscode-editor-font-weight, normal); line-height: 1.6; white-space: pre; overflow-x: auto; }
+.font-row, .template-row { grid-template-columns: minmax(0, 1fr); row-gap: 10px; padding: 16px; }
+.font-row .row-text, .template-row .row-text { padding-top: 0; }
+.font-row .row-control, .template-row .row-control { display: block; min-height: 0; }
+#fontLoadStatus { margin-top: 6px; }
+.update-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 100%; }
+.inline-status { display: block; color: var(--settings-muted); font-size: 12px; line-height: 18px; text-align: right; }
+.actions { margin-top: 4px; min-height: 20px; }
+#saved { color: var(--settings-success); font-size: 12px; }
+button { min-height: 32px; padding: 5px 14px; border: 1px solid var(--settings-contrast-border); border-radius: var(--settings-radius-action); font: inherit; font-size: 13px; line-height: 20px; color: var(--settings-button-fg); background: var(--settings-button-bg); cursor: pointer; transition: background-color var(--settings-duration) var(--settings-ease), color var(--settings-duration) var(--settings-ease), border-color var(--settings-duration) var(--settings-ease); }
+button:hover:not(:disabled):not(.category):not(.header-action):not(.secondary):not(.disclosure-row) { background: var(--settings-button-hover); }
+button.secondary { color: var(--settings-button-secondary-fg); background: var(--settings-button-secondary-bg); }
+button.secondary:hover:not(:disabled):not(.disclosure-row) { background: var(--settings-button-secondary-hover); }
 button:disabled { opacity: .5; cursor: default; }
-#saved { color: var(--vscode-testing-iconPassed); }
+.row-control > button.secondary, .update-actions > button { width: 100%; min-width: 120px; }
+.disclosure-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 0; margin: 0; padding: 13px 16px 14px; border: 0; border-radius: 0; background: transparent; color: var(--settings-fg); font: inherit; text-align: left; cursor: pointer; }
+.disclosure-row:hover { background: var(--settings-hover); }
+.disclosure-row > span:first-child { display: block; min-width: 0; }
+.disclosure-row > span:first-child > span:first-child { display: block; font-size: 13px; line-height: 20px; }
+.disclosure-row .hint { display: block; }
+.disclosure-row > span:last-child { flex: none; color: var(--settings-muted); font-size: 18px; line-height: 20px; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--settings-accent); outline-offset: 2px; }
 [hidden] { display: none !important; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+body.vscode-high-contrast .card, body.vscode-high-contrast-light .card { border-color: var(--vscode-contrastBorder); }
 body.vscode-high-contrast .row, body.vscode-high-contrast-light .row { outline: 1px solid var(--vscode-contrastBorder); outline-offset: -1px; }
-body.vscode-reduce-motion { --settings-feedback-duration: 0ms; }
-@media (prefers-reduced-motion: reduce) { :root { --settings-feedback-duration: 0ms; } }
-@media (max-width: 900px) { .row { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
-@media (max-width: 600px) {
-  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 16px; padding: 16px; }
-  .settings-header { grid-column: 1; grid-row: 1; gap: 12px; }
-  .settings-header h1 { font-size: 18px; }
-  .sidebar { grid-column: 1; grid-row: 2; padding: 0 0 12px; border-right: 0; border-bottom: 1px solid var(--settings-separator); overflow: visible; }
+body.vscode-reduce-motion { --settings-duration: 0ms; }
+@media (prefers-reduced-motion: reduce) { :root { --settings-duration: 0ms; } }
+@media (max-width: 900px) {
+  main { grid-template-columns: 160px minmax(0, 1fr); column-gap: 24px; padding: 24px 20px 0; }
+  .row { grid-template-columns: minmax(0, 1fr) 260px; column-gap: 16px; }
+}
+@media (max-width: 640px) {
+  body { overflow: auto; }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "header" "sidebar" "content"; height: auto; min-height: 100vh; padding: 20px 16px 0; row-gap: 16px; }
+  .settings-header h1 { font-size: 19px; }
+  .sidebar { overflow: visible; padding: 0; }
   .categories { display: flex; flex-wrap: wrap; gap: 4px; }
-  .category { width: auto; padding: 6px 10px; }
-  .settings-content { grid-column: 1; grid-row: 3; }
-  .row { padding: 12px; }
+  .category { width: auto; }
+  .settings-content { overflow: visible; padding-bottom: 32px; }
+  .row { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
+  .row-text { padding-top: 0; }
+  .row-control { justify-content: flex-start; }
+  .row-control .toggle { margin-left: 0; }
+  .row-control > button.secondary { min-width: 0; }
+  .update-actions { align-items: flex-start; }
+  .inline-status { text-align: left; }
 }
 </style>
 </head>
 <body><main>
-<header class="settings-header"><div><h1>ShortestPath IDE 设置</h1><p>${description}</p></div><div class="header-actions"><button id="openDocumentation" class="header-action documentation-action" type="button" aria-label="查看文档" aria-describedby="documentationTooltip"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v11M8 3C6 1.5 3.5 1.5 1.5 2.5v10C3.5 11.5 6 11.5 8 13c2-1.5 4.5-1.5 6.5-.5v-10C12.5 1.5 10 1.5 8 3z"/></svg><span id="documentationTooltip" class="action-tooltip" role="tooltip"><strong>查看文档</strong><span>在外部浏览器中查看 ShortestPath IDE 的功能说明与使用教程。</span></span></button>${buyMeACoffeeHtml}</div></header>
-<aside class="sidebar"><nav class="categories" aria-label="设置分类"><button class="category active" data-category="editor" aria-current="page" aria-controls="settingsContent">编辑器</button><button class="category" data-category="compiler" aria-controls="settingsContent">编译器</button><button class="category" data-category="tools" aria-controls="settingsContent">工具</button></nav></aside>
+<header class="settings-header">
+<div>
+<h1>ShortestPath IDE 设置</h1>
+<p>${description}</p>
+</div>
+<div class="header-actions">
+${reportBugHtml}
+${buyMeACoffeeHtml}
+</div>
+</header>
+<aside class="sidebar">
+<nav class="categories" aria-label="设置分类">
+${renderCategories(schema, initialCategory)}
+</nav>
+</aside>
 <div class="settings-content" id="settingsContent" role="region" aria-labelledby="categoryTitle">
-<h2 id="categoryTitle">编辑器</h2>
-<section class="card" data-category="editor"><h3>字体</h3>
-<div class="row font-row"><div><label for="fontFamily">代码字体</label><div class="hint">可使用内置字体 Fira Code，也可从系统字体中选择。</div></div><div id="fontControl" aria-busy="true"><select id="fontFamily" aria-describedby="fontLoadStatus"><option value="Fira Code">Fira Code</option></select><div id="fontLoadStatus" class="hint" role="status" aria-live="polite">正在读取系统字体，请稍候。</div><pre id="fontPreview" class="font-preview" data-i18n-ignore>${previewText}</pre><div id="fontPreviewStatus" class="hint" role="status"></div></div></div>
-<div class="row"><div><label for="fontLigatures">字体连字</label><div id="fontLigaturesStatus" class="hint" role="status"></div></div><label class="toggle"><input id="fontLigatures" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="fontSize">字体大小</label></div><input id="fontSize" type="number" min="1" step="1"></div>
-<div class="row"><div><label for="tabSize">缩进</label></div><input id="tabSize" type="number" min="1" max="100" step="1"></div>
-</section>
-<section class="card" data-category="editor"><h3>外观与保存</h3>
-<div class="row"><div><label for="colorTheme">主题</label></div><select id="colorTheme"></select></div>
-<div class="row"><div><label>显示语言</label><div class="hint">当前：<span id="displayLanguage"></span>。更改语言需要重新启动。</div></div><button id="configureLocale" class="secondary">切换显示语言</button></div>
-<div class="row"><div><label for="compactMode">紧凑导航</label><div class="hint">缩窄左侧导航栏，为编辑区留出更多空间。</div></div><label class="toggle"><input id="compactMode" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="windowMaterial">毛玻璃</label><div class="hint">自动模式会根据设备表现调整。所有模式都遵循系统的辅助功能设置。</div><div class="hint">切换后若未生效，请重新打开 IDE 窗口。</div></div><select id="windowMaterial"><option value="auto">自动</option><option value="on">启用</option><option value="off">禁用</option></select></div>
-<div class="row"><div><label for="autoDetectColorScheme">同步系统主题</label></div><label class="toggle"><input id="autoDetectColorScheme" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="autoSave">自动保存</label></div><select id="autoSave"><option value="off">关闭</option><option value="afterDelay">稍后保存</option><option value="onFocusChange">离开编辑区时保存</option><option value="onWindowChange">切换窗口时保存</option></select></div>
-</section>
-<section class="card" data-category="editor"><h3>编辑行为</h3>
-<div class="row"><div><label for="autoFormat">自动格式化</label><div class="hint">保存文件或粘贴代码时自动整理格式。</div></div><label class="toggle"><input id="autoFormat" type="checkbox" role="switch"></label></div>
-<button id="autoFormatSettings" class="row disclosure-row" type="button"><span><span>格式化规则</span><span class="hint">设置默认的缩进、换行和大括号样式。</span></span><span aria-hidden="true">›</span></button>
-<div class="row"><div><label for="clangdVariableTypeHints">显示变量类型</label><div class="hint">在使用 auto 等写法时，在变量旁显示实际类型。</div></div><label class="toggle"><input id="clangdVariableTypeHints" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="errorLensEnabled">突出显示错误行</label><div class="hint">在代码行中直接显示错误和警告。</div></div><label class="toggle"><input id="errorLensEnabled" type="checkbox" role="switch"></label></div>
-</section>
-<section class="card" data-category="compiler" hidden><h3>编译与运行</h3>
-<div class="row"><div><label for="cppStandard">C++ 版本</label></div><select id="cppStandard"><option>c++11</option><option>c++14</option><option>c++17</option><option>c++20</option><option>c++23</option></select></div>
-<div class="row"><div><label for="compilerFlags">编译选项</label><div class="hint">用于评测和直接运行代码。</div></div><input id="compilerFlags" type="text"></div>
-<div class="row"><div><label for="executableCleanupEnabled">自动删除编译产物</label><div class="hint">适用于评测和直接运行生成的程序。</div></div><label class="toggle"><input id="executableCleanupEnabled" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="executableCleanupDelaySeconds">生成文件保留时间</label><div class="hint">程序运行结束后保留多少秒。填 0 可立即删除。</div></div><input id="executableCleanupDelaySeconds" type="number" min="0" max="86400" step="1"></div>
-</section>
-<section class="card" data-category="compiler" hidden><h3>编程环境检查</h3>
-<button id="toolchainDiagnostics" class="row disclosure-row" type="button"><span><span>编程环境检查</span><span class="hint">检查代码能否正常编译、运行和显示提示。</span></span><span aria-hidden="true">›</span></button>
-</section>
-<section class="card" data-category="tools" hidden><h3>新建文件</h3>
-<div class="row template-row"><div><label id="cppTemplateLabel">默认代码模板</label><div class="hint">通过评测工具新建 C++ 文件时，会自动填入这段代码。</div></div><div id="cppTemplate" class="code-template" role="group" aria-labelledby="cppTemplateLabel" data-i18n-ignore></div></div>
-</section>
-<section class="card" data-category="tools" hidden><h3>提交与评测</h3>
-<button id="cphSettings" class="row disclosure-row" type="button"><span><span>评测设置</span><span class="hint">设置题目下载、运行评测和提交方式。</span></span><span aria-hidden="true">›</span></button>
-<button id="customSubmitScripts" class="row disclosure-row" type="button"><span><span>自定义提交脚本</span><span class="hint">为不同评测网站设置自动填写提交表单的脚本。</span></span><span aria-hidden="true">›</span></button>
-<div class="row"><div><label for="shortestPathCppSubmissionLanguage">ShortestPath OJ 提交语言</label><div class="hint">“每次询问”会在 C++ 提交前选择 C++14 或 C++20。</div></div><select id="shortestPathCppSubmissionLanguage"><option value="ask">每次询问</option><option value="cpp14">C++14</option><option value="cpp20">C++20</option></select></div>
-<div class="row"><div><label for="shortestPathImportCategoryEnabled">按题目分类存放</label><div class="hint">将 ShortestPath OJ 的新题目按分类放入专题文件夹，已有解答的位置不变。</div></div><label class="toggle"><input id="shortestPathImportCategoryEnabled" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="defaultSubmitMethod">Judger 默认提交方式</label><div class="hint">当原网站和 VJudge 都支持提交时，选择默认使用哪一个。</div></div><select id="defaultSubmitMethod"><option value="ask">每次询问</option><option value="vjudge">VJudge</option><option value="native">原评测网站</option></select></div>
-</section>
-<section class="card" data-category="tools" hidden><h3>内置浏览器</h3>
-<div class="row"><div><label for="notesDefaultWebsite">速记默认网页</label><div class="hint">每道题首次打开速记网页时使用此网址。之后恢复上次访问的网址。</div></div><input id="notesDefaultWebsite" type="text" placeholder="https://docs.new" spellcheck="false" data-i18n-ignore></div>
-<div class="row"><div><label for="browserDarkReaderMode">网页深色模式</label><div class="hint">选择内置浏览器中的网页何时使用深色。</div></div><select id="browserDarkReaderMode"><option value="auto">跟随 IDE 主题</option><option value="on">始终开启</option><option value="off">关闭</option></select></div>
-<div class="row"><div><label for="browserDarkReaderDetectDarkTheme">自动检测网页深色主题</label><div class="hint">保留网站自带的深色主题。</div></div><label class="toggle"><input id="browserDarkReaderDetectDarkTheme" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="browserDarkReaderExcludedHosts">保持原样的网站</label><div class="hint">每行填写一个网站，例如 www.example.com。请去掉 https:// 和后面的页面路径。</div></div><textarea class="excluded-hosts" id="browserDarkReaderExcludedHosts" rows="3" spellcheck="false" data-i18n-ignore></textarea></div>
-<div class="row"><div><label for="atcoderBetterEnabled">AtCoder Better</label><div class="hint">在 AtCoder 页面启用额外的浏览功能。已打开的页面需要刷新。</div></div><label class="toggle"><input id="atcoderBetterEnabled" type="checkbox" role="switch"></label></div>
-<div class="row"><div><label for="codeforcesBetterEnabled">Codeforces Better</label><div class="hint">在 Codeforces 页面启用额外的浏览功能。已打开的页面需要刷新。</div></div><label class="toggle"><input id="codeforcesBetterEnabled" type="checkbox" role="switch"></label></div>
-</section>
-<section class="card" data-category="tools" hidden><h3>应用管理</h3>
-<div class="row"><div><label for="useExtensionMarketplace">使用插件市场</label><div class="hint">在插件页面浏览和安装插件。</div></div><label class="toggle"><input id="useExtensionMarketplace" type="checkbox" role="switch"></label></div><div class="row"><div><label>初始配置</label><div class="hint">检查编译环境，并设置编辑器、代码模板和保存位置。</div></div><button id="gettingStarted" class="secondary">打开引导</button></div><div class="row"><div><label>ShortestPath IDE 更新</label><div class="hint">有新版本时可前往下载。</div></div><div class="update-actions"><button id="checkForUpdates" class="secondary">检查更新</button><span id="checkForUpdatesStatus" class="inline-status" aria-live="polite"></span></div></div>
-</section>
+<h2 id="categoryTitle">${escapeHtmlText(schema.categories.find(category => category.id === initialCategory)?.label ?? schema.categories[0]?.label ?? '')}</h2>
+${renderSections(schema, previewText, initialCategory)}
 <div class="actions"><span id="saved" aria-live="polite"></span></div>
 </div>
 </main>
@@ -1190,6 +1347,7 @@ function apply(state) {
 	byId('defaultSubmitMethod').value = state.defaultSubmitMethod;
   byId('compilerFlags').value = state.compilerFlags;
   byId('clangdVariableTypeHints').checked = !!state.clangdVariableTypeHints;
+  byId('completeFunctionParameters').checked = !!state.completeFunctionParameters;
   byId('errorLensEnabled').checked = !!state.errorLensEnabled;
   byId('executableCleanupEnabled').checked = !!state.executableCleanupEnabled;
   byId('executableCleanupDelaySeconds').value = state.executableCleanupDelaySeconds;
@@ -1234,9 +1392,9 @@ byId('fontSize').addEventListener('input', () => setPreview());
 byId('cppStandard').addEventListener('change', () => { const flags = byId('compilerFlags'); const standard = byId('cppStandard').value; const withoutStandard = flags.value.replace(/(^|\\s)-std=(?:gnu\\+\\+|c\\+\\+)\\d+\\b/g, ' ').replace(/\\s+/g, ' ').trim(); flags.value = '-std=' + standard + (withoutStandard ? ' ' + withoutStandard : ''); });
 document.querySelectorAll('.category').forEach(button => button.addEventListener('click', () => { selectCategory(button.dataset.category); scheduleTemplateLayout(); }));
 byId('advanced').addEventListener('click', event => { event.preventDefault(); vscode.postMessage({ type: 'advanced' }); });
+byId('reportBug').addEventListener('click', () => vscode.postMessage({ type: 'reportBug' }));
 byId('configureLocale').addEventListener('click', () => vscode.postMessage({ type: 'configureLocale' }));
 byId('gettingStarted').addEventListener('click', () => vscode.postMessage({ type: 'gettingStarted' }));
-byId('openDocumentation').addEventListener('click', () => vscode.postMessage({ type: 'openDocumentation' }));
 function openSettingsDetail(type) {
   flushSettingsSave();
   vscode.postMessage({ type, category: selectedCategory, scrollTop: byId('settingsContent').scrollTop });
@@ -1259,8 +1417,6 @@ checkForUpdatesButton.addEventListener('click', () => vscode.postMessage({ type:
 byId('toolchainDiagnostics').addEventListener('click', () => openSettingsDetail('toolchainDiagnostics'));
 const openBuyMeACoffeeButton = byId('openBuyMeACoffee');
 if (openBuyMeACoffeeButton) openBuyMeACoffeeButton.addEventListener('click', () => vscode.postMessage({ type: 'buyMeACoffee' }));
-const dismissBuyMeACoffeeButton = byId('dismissBuyMeACoffee');
-if (dismissBuyMeACoffeeButton) dismissBuyMeACoffeeButton.addEventListener('click', () => { vscode.postMessage({ type: 'dismissBuyMeACoffee' }); const entry = byId('buyMeACoffee'); if (entry) entry.hidden = true; });
 window.addEventListener('message', event => { if (event.data?.type === 'state') apply(event.data.value); if (event.data?.type === 'systemFonts') void applySystemFonts(event.data.value); if (event.data?.type === 'fontPreview') applyFontPreview(event.data); if (event.data?.type === 'refreshFontPreview') requestFontPreview(); });
 apply(${serializedState});
 selectCategory(selectedCategory);
@@ -1332,13 +1488,8 @@ button { border: 0; border-radius: var(--vscode-cornerRadius-circle, 999px); pad
 const vscode = acquireVsCodeApi();
 const byId = id => document.getElementById(id);
 ${settingsSaveScript()}
-const settingsSidebar = document.createElement('aside'); settingsSidebar.className = 'settings-sidebar'; settingsSidebar.innerHTML = '<strong>格式化规则</strong><input id="settingsSearch" type="search" placeholder="搜索设置"><nav></nav>'; document.body.prepend(settingsSidebar);
-const formatCategoryLabels = ['通用', '默认风格', '行为', '行长与缩进', '大括号、指针与代码块']; const formatSections = [...document.querySelectorAll('main > section')].map((section, index) => ({ section, label: formatCategoryLabels[index] || '格式化' }));
-const formatHeadings = [...document.querySelectorAll('main > h2')];
-let selectedFormatCategory = 'all'; const formatNav = settingsSidebar.querySelector('nav'); const addFormatCategory = (id, label) => { const button = document.createElement('button'); button.textContent = label; button.classList.toggle('active', id === 'all'); button.onclick = () => { selectedFormatCategory = id; formatNav.querySelectorAll('button').forEach(item => item.classList.toggle('active', item === button)); filterFormatSettings(); }; formatNav.append(button); }; addFormatCategory('all', '全部'); formatSections.forEach((item, index) => addFormatCategory(String(index), item.label));
-function filterFormatSettings() { const query = document.getElementById('settingsSearch').value.trim().toLocaleLowerCase(); formatSections.forEach((item, index) => { const categoryMatches = selectedFormatCategory === 'all' || selectedFormatCategory === String(index); let hasVisibleRow = false; item.section.querySelectorAll('.row').forEach(row => { const visible = categoryMatches && (!query || row.textContent.toLocaleLowerCase().includes(query)); row.hidden = !visible; hasVisibleRow ||= visible; }); item.section.hidden = !hasVisibleRow; if (index > 0) formatHeadings[index - 1].hidden = !hasVisibleRow; }); } document.getElementById('settingsSearch').oninput = filterFormatSettings;
 function apply(state) { Object.entries(state).forEach(([key, value]) => { const control = byId(key); if (!control) return; if (control.type === 'checkbox') control.checked = !!value; else control.value = value; }); }
-document.querySelectorAll('input:not(#settingsSearch), select').forEach(control => {
+document.querySelectorAll('input, select').forEach(control => {
   const immediate = control.type === 'checkbox' || control.tagName === 'SELECT';
   const read = () => control.type === 'checkbox' ? control.checked : control.type === 'number' ? Number(control.value) : control.value;
   control.addEventListener('input', () => saveSetting(control.id, read(), immediate ? 0 : 250));
@@ -1346,6 +1497,5 @@ document.querySelectorAll('input:not(#settingsSearch), select').forEach(control 
 });
 byId('openFile').addEventListener('click', () => { flushSettingsSave(); vscode.postMessage({ type: 'openFile' }); });
 apply(${serializedState});
-filterFormatSettings();
 </script></body></html>`;
 }

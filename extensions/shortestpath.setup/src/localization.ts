@@ -19,6 +19,8 @@ const english: Readonly<Record<string, string>> = {
 	'设置默认的缩进、换行和大括号样式。': 'Set the default indentation, line wrapping, and brace style.',
 	'显示变量类型': 'Show Variable Types',
 	'在使用 auto 等写法时，在变量旁显示实际类型。': 'Show the inferred type next to variables declared with auto or similar syntax.',
+	'补全函数参数': 'Complete Function Parameters',
+	'补全函数时插入参数名占位符。': 'Insert parameter placeholders when completing function calls.',
 	'突出显示错误行': 'Highlight Error Lines',
 	'在代码行中直接显示错误和警告。': 'Show errors and warnings directly on the affected lines.',
 	'用于评测和直接运行代码。': 'Applies when judging or running code directly.',
@@ -775,6 +777,8 @@ const english: Readonly<Record<string, string>> = {
 	, '尚未设置触发前缀': 'No prefix set'
 	, '这个放松源已经添加过了。': 'This relax source has already been added.'
 	, '请我喝杯咖啡': 'Buy Me a Coffee'
+	, '报告问题': 'Report a Bug'
+	, '无法打开问题反馈页面：{0}': 'Could not open the issue report page: {0}'
 	, '如果 ShortestPath IDE 对你有帮助，欢迎支持项目持续维护与更新。': 'If ShortestPath IDE has been useful to you, please consider supporting its continued maintenance and updates.'
 	, '打开支持页面': 'Open Support Page'
 	, '关闭 7 天': 'Hide for 7 Days'

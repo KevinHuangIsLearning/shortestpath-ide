@@ -1,0 +1,297 @@
+{
+	"categories": [
+		{ "id": "editor", "label": "编辑器" },
+		{ "id": "compiler", "label": "编译器" },
+		{ "id": "tools", "label": "工具" }
+	],
+	"sections": [
+		{
+			"category": "editor",
+			"title": "字体",
+			"rows": [
+				{
+					"type": "font",
+					"label": "代码字体",
+					"hint": "可使用内置字体 Fira Code，也可从系统字体中选择。"
+				},
+				{
+					"type": "toggle",
+					"id": "fontLigatures",
+					"label": "字体连字",
+					"statusId": "fontLigaturesStatus"
+				},
+				{ "type": "number", "id": "fontSize", "label": "字体大小", "min": 1, "step": 1 },
+				{ "type": "number", "id": "tabSize", "label": "缩进", "min": 1, "max": 100, "step": 1 }
+			]
+		},
+		{
+			"category": "editor",
+			"title": "外观与保存",
+			"rows": [
+				{ "type": "select", "id": "colorTheme", "label": "主题" },
+				{
+					"type": "button",
+					"id": "configureLocale",
+					"label": "显示语言",
+					"hintHtml": "当前：<span id=\"displayLanguage\"></span>。更改语言需要重新启动。",
+					"buttonLabel": "切换显示语言"
+				},
+				{
+					"type": "toggle",
+					"id": "compactMode",
+					"label": "紧凑导航",
+					"hint": "缩窄左侧导航栏，为编辑区留出更多空间。"
+				},
+				{
+					"type": "select",
+					"id": "windowMaterial",
+					"label": "毛玻璃",
+					"hint": "自动模式会根据设备表现调整。所有模式都遵循系统的辅助功能设置。",
+					"hints": ["切换后若未生效，请重新打开 IDE 窗口。"],
+					"options": [
+						{ "value": "auto", "label": "自动" },
+						{ "value": "on", "label": "启用" },
+						{ "value": "off", "label": "禁用" }
+					]
+				},
+				{ "type": "toggle", "id": "autoDetectColorScheme", "label": "同步系统主题" },
+				{
+					"type": "select",
+					"id": "autoSave",
+					"label": "自动保存",
+					"options": [
+						{ "value": "off", "label": "关闭" },
+						{ "value": "afterDelay", "label": "稍后保存" },
+						{ "value": "onFocusChange", "label": "离开编辑区时保存" },
+						{ "value": "onWindowChange", "label": "切换窗口时保存" }
+					]
+				}
+			]
+		},
+		{
+			"category": "editor",
+			"title": "编辑行为",
+			"rows": [
+				{
+					"type": "toggle",
+					"id": "autoFormat",
+					"label": "自动格式化",
+					"hint": "保存文件或粘贴代码时自动整理格式。"
+				},
+				{
+					"type": "disclosure",
+					"id": "autoFormatSettings",
+					"label": "格式化规则",
+					"hint": "设置默认的缩进、换行和大括号样式。"
+				},
+				{
+					"type": "toggle",
+					"id": "clangdVariableTypeHints",
+					"label": "显示变量类型",
+					"hint": "在使用 auto 等写法时，在变量旁显示实际类型。"
+				},
+				{
+					"type": "toggle",
+					"id": "completeFunctionParameters",
+					"label": "补全函数参数",
+					"hint": "补全函数时插入参数名占位符。"
+				},
+				{
+					"type": "toggle",
+					"id": "errorLensEnabled",
+					"label": "突出显示错误行",
+					"hint": "在代码行中直接显示错误和警告。"
+				}
+			]
+		},
+		{
+			"category": "compiler",
+			"title": "编译与运行",
+			"rows": [
+				{
+					"type": "select",
+					"id": "cppStandard",
+					"label": "C++ 版本",
+					"options": [
+						{ "value": "c++11", "label": "c++11" },
+						{ "value": "c++14", "label": "c++14" },
+						{ "value": "c++17", "label": "c++17" },
+						{ "value": "c++20", "label": "c++20" },
+						{ "value": "c++23", "label": "c++23" }
+					]
+				},
+				{
+					"type": "text",
+					"id": "compilerFlags",
+					"label": "编译选项",
+					"hint": "用于评测和直接运行代码。"
+				},
+				{
+					"type": "toggle",
+					"id": "executableCleanupEnabled",
+					"label": "自动删除编译产物",
+					"hint": "适用于评测和直接运行生成的程序。"
+				},
+				{
+					"type": "number",
+					"id": "executableCleanupDelaySeconds",
+					"label": "生成文件保留时间",
+					"hint": "程序运行结束后保留多少秒。填 0 可立即删除。",
+					"min": 0,
+					"max": 86400,
+					"step": 1
+				}
+			]
+		},
+		{
+			"category": "compiler",
+			"title": "编程环境检查",
+			"rows": [
+				{
+					"type": "disclosure",
+					"id": "toolchainDiagnostics",
+					"label": "编程环境检查",
+					"hint": "检查代码能否正常编译、运行和显示提示。"
+				}
+			]
+		},
+		{
+			"category": "tools",
+			"title": "新建文件",
+			"rows": [
+				{
+					"type": "template",
+					"labelId": "cppTemplateLabel",
+					"label": "默认代码模板",
+					"hint": "通过评测工具新建 C++ 文件时，会自动填入这段代码。"
+				}
+			]
+		},
+		{
+			"category": "tools",
+			"title": "提交与评测",
+			"rows": [
+				{
+					"type": "disclosure",
+					"id": "cphSettings",
+					"label": "评测设置",
+					"hint": "设置题目下载、运行评测和提交方式。"
+				},
+				{
+					"type": "disclosure",
+					"id": "customSubmitScripts",
+					"label": "自定义提交脚本",
+					"hint": "为不同评测网站设置自动填写提交表单的脚本。"
+				},
+				{
+					"type": "select",
+					"id": "shortestPathCppSubmissionLanguage",
+					"label": "ShortestPath OJ 提交语言",
+					"hint": "“每次询问”会在 C++ 提交前选择 C++14 或 C++20。",
+					"options": [
+						{ "value": "ask", "label": "每次询问" },
+						{ "value": "cpp14", "label": "C++14" },
+						{ "value": "cpp20", "label": "C++20" }
+					]
+				},
+				{
+					"type": "toggle",
+					"id": "shortestPathImportCategoryEnabled",
+					"label": "按题目分类存放",
+					"hint": "将 ShortestPath OJ 的新题目按分类放入专题文件夹，已有解答的位置不变。"
+				},
+				{
+					"type": "select",
+					"id": "defaultSubmitMethod",
+					"label": "Judger 默认提交方式",
+					"hint": "当原网站和 VJudge 都支持提交时，选择默认使用哪一个。",
+					"options": [
+						{ "value": "ask", "label": "每次询问" },
+						{ "value": "vjudge", "label": "VJudge" },
+						{ "value": "native", "label": "原评测网站" }
+					]
+				}
+			]
+		},
+		{
+			"category": "tools",
+			"title": "内置浏览器",
+			"rows": [
+				{
+					"type": "text",
+					"id": "notesDefaultWebsite",
+					"label": "速记默认网页",
+					"hint": "每道题首次打开速记网页时使用此网址。之后恢复上次访问的网址。",
+					"placeholder": "https://docs.new",
+					"spellcheck": false,
+					"ignoreI18n": true
+				},
+				{
+					"type": "select",
+					"id": "browserDarkReaderMode",
+					"label": "网页深色模式",
+					"hint": "选择内置浏览器中的网页何时使用深色。",
+					"options": [
+						{ "value": "auto", "label": "跟随 IDE 主题" },
+						{ "value": "on", "label": "始终开启" },
+						{ "value": "off", "label": "关闭" }
+					]
+				},
+				{
+					"type": "toggle",
+					"id": "browserDarkReaderDetectDarkTheme",
+					"label": "自动检测网页深色主题",
+					"hint": "保留网站自带的深色主题。"
+				},
+				{
+					"type": "textarea",
+					"id": "browserDarkReaderExcludedHosts",
+					"className": "excluded-hosts",
+					"label": "保持原样的网站",
+					"hint": "每行填写一个网站，例如 www.example.com。请去掉 https:// 和后面的页面路径。",
+					"rows": 3,
+					"spellcheck": false,
+					"ignoreI18n": true
+				},
+				{
+					"type": "toggle",
+					"id": "atcoderBetterEnabled",
+					"label": "AtCoder Better",
+					"hint": "在 AtCoder 页面启用额外的浏览功能。已打开的页面需要刷新。"
+				},
+				{
+					"type": "toggle",
+					"id": "codeforcesBetterEnabled",
+					"label": "Codeforces Better",
+					"hint": "在 Codeforces 页面启用额外的浏览功能。已打开的页面需要刷新。"
+				}
+			]
+		},
+		{
+			"category": "tools",
+			"title": "应用管理",
+			"rows": [
+				{
+					"type": "toggle",
+					"id": "useExtensionMarketplace",
+					"label": "使用插件市场",
+					"hint": "在插件页面浏览和安装插件。"
+				},
+				{
+					"type": "button",
+					"id": "gettingStarted",
+					"label": "初始配置",
+					"hint": "检查编译环境，并设置编辑器、代码模板和保存位置。",
+					"buttonLabel": "打开引导"
+				},
+				{
+					"type": "update",
+					"id": "checkForUpdates",
+					"label": "ShortestPath IDE 更新",
+					"hint": "有新版本时可前往下载。",
+					"buttonLabel": "检查更新"
+				}
+			]
+		}
+	]
+}
