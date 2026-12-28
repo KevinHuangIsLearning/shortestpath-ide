@@ -84,7 +84,6 @@ interface NotesEntry {
 	webviewReady?: boolean;
 	website?: NotesWebsite;
 	fileId?: string;
-	layout?: () => void;
 }
 
 /** One workbench window with a retained document for each open source. */
@@ -102,6 +101,8 @@ export class ProblemNotesContribution extends Disposable {
 	private height = 480;
 	private position?: { left: number; top: number };
 	private readonly surface = this._register(new DisposableStore());
+	private readonly launcherStore = this._register(new DisposableStore());
+	private floating?: { root: HTMLElement; bind(entry?: NotesEntry): void; layout(): void };
 	private current?: EditorInput;
 	private claimed?: WebviewInput;
 	private anchor?: HTMLElement;
@@ -518,21 +519,22 @@ export class ProblemNotesContribution extends Disposable {
 		const container = pane instanceof EditorPane ? pane.getContainer() : undefined;
 		// Active-webview updates must not replace live buttons between press and release.
 		if (!force && input === this.current && container === this.host && this.root?.isConnected) { return; }
-		this.clearSurface();
+		this.launcherStore.clear();
+		if (!this.opened) { this.clearSurface(); }
 		this.current = input;
 		this.host = container;
 		this.root = undefined;
-		if (!input?.resource || input.isDisposed() || input.resource.scheme !== 'file' || !container) { this.changed.fire(); return; }
+		if (!input?.resource || input.isDisposed() || input.resource.scheme !== 'file' || !container) { this.clearSurface(); this.changed.fire(); return; }
 		const sourceEditor = this.codeEditors.listCodeEditors().find(editor => {
 			const node = editor.getDomNode();
 			return node && container.contains(node) && isEqual(editor.getModel()?.uri, input.resource);
 		});
 		const codeNode = sourceEditor?.getDomNode();
-		if (!sourceEditor || !codeNode) { this.changed.fire(); return; }
+		if (!sourceEditor || !codeNode) { this.clearSurface(); this.changed.fire(); return; }
 		container.classList.add('shortestpath-notes-host');
-		this.surface.add({ dispose: () => container.classList.remove('shortestpath-notes-host') });
+		this.launcherStore.add({ dispose: () => container.classList.remove('shortestpath-notes-host') });
 		const launcher = this.root = append(container, $('.shortestpath-notes-surface'));
-		this.surface.add({ dispose: () => launcher.remove() });
+		this.launcherStore.add({ dispose: () => launcher.remove() });
 		const button = append(launcher, $('button.shortestpath-notes-entry')) as HTMLButtonElement;
 		button.type = 'button';
 		// allow-any-unicode-next-line
@@ -557,13 +559,13 @@ export class ProblemNotesContribution extends Disposable {
 			button.style.left = `${Math.max(0, Math.min(left, codeBounds.width - 30))}px`;
 			button.style.top = `${Math.max(0, Math.min(top, codeBounds.height - 30))}px`;
 		};
-		const relayout = () => (this.entry(input)?.layout ?? layout)();
-		this.surface.add(sourceEditor.onDidLayoutChange(relayout));
+		const relayout = () => { layout(); this.floating?.layout(); };
+		this.launcherStore.add(sourceEditor.onDidLayoutChange(relayout));
 		const hostObserver = new mainWindow.ResizeObserver(relayout);
 		hostObserver.observe(container);
-		this.surface.add({ dispose: () => hostObserver.disconnect() });
+		this.launcherStore.add({ dispose: () => hostObserver.disconnect() });
 		layout();
-		this.surface.add(addDisposableListener(button, 'pointerdown', (event: PointerEvent) => {
+		this.launcherStore.add(addDisposableListener(button, 'pointerdown', (event: PointerEvent) => {
 			if (event.button !== 0) { return; }
 			event.preventDefault();
 			event.stopPropagation();
@@ -574,7 +576,7 @@ export class ProblemNotesContribution extends Disposable {
 			let moved = false;
 			button.setPointerCapture(event.pointerId);
 			const drag = new DisposableStore();
-			this.surface.add(drag);
+			this.launcherStore.add(drag);
 			drag.add(addDisposableListener(button, 'pointermove', (move: PointerEvent) => {
 				const dx = move.clientX - startX;
 				const dy = move.clientY - startY;
@@ -593,164 +595,179 @@ export class ProblemNotesContribution extends Disposable {
 			drag.add(addDisposableListener(button, 'lostpointercapture', () => drag.dispose()));
 			drag.add(addDisposableListener(button, 'pointercancel', () => drag.dispose()));
 		}));
-		this.surface.add(addDisposableListener(button, EventType.CLICK, event => {
+		this.launcherStore.add(addDisposableListener(button, EventType.CLICK, event => {
 			event.preventDefault();
 			event.stopPropagation();
 			if (Date.now() < ignoreClickUntil) { return; }
-			if (this.opened && this.entry(input)) { this.close(); }
+			if (this.opened) { this.close(); }
 			else { this.open(input.resource!); }
 		}));
 		const entry = this.entry(input);
-		if (this.opened && !entry) { this.open(input.resource); }
-		if (this.opened && entry) {
-			this.bindSource(entry, input);
-			const root = append(this.layoutService.mainContainer, $('.shortestpath-notes-surface'));
-			root.style.inset = '0';
-			const frame = append(root, $('.shortestpath-notes-frame'));
-			this.surface.add({ dispose: () => { frame.remove(); root.remove(); } });
-			const toolbar = append(frame, $('.shortestpath-notes-toolbar'));
-			append(toolbar, $('.shortestpath-notes-drag')).textContent = label;
-			const addButton = (icon: ThemeIcon, title: string, run: () => void) => {
-				const control = append(toolbar, $('button' + ThemeIcon.asCSSSelector(icon), { type: 'button', title, 'aria-label': title })) as HTMLButtonElement;
-				this.surface.add(addDisposableListener(control, EventType.CLICK, run));
-				return control;
-			};
-			const notesContainer = append(frame, $('.shortestpath-notes-webview'));
-			const browserContainer = append(frame, $('.shortestpath-notes-browser'));
-			const updateContentLayout = () => {
-				// Clipping the overlay at the frame would put it behind the frame's own stacking context.
-				if (this.anchor) { entry.input.webview.setAnchorElement(this.anchor); }
-				if (this.tab === 'website' && entry.website) {
-					const bounds = browserContainer.getBoundingClientRect();
-					entry.website.part.layout(bounds.width, bounds.height, bounds.top, bounds.left);
-					entry.website.part.setVisible(bounds.width > 0 && bounds.height > 0);
-				}
-			};
-			const layoutPanel = () => {
-				layout();
-				root.style.top = `${this.layoutService.getContainer(mainWindow, Parts.TITLEBAR_PART)?.offsetHeight ?? 0}px`;
-				frame.classList.toggle('maximized', this.maximized);
-				frame.style.width = this.maximized ? '100%' : `${this.width}px`;
-				frame.style.height = this.maximized ? '100%' : `${this.height}px`;
-				if (!this.maximized && !this.position) {
-					const bounds = codeNode.getBoundingClientRect();
-					const origin = root.getBoundingClientRect();
-					this.position = { left: bounds.right - origin.left - frame.offsetWidth - 12, top: bounds.bottom - origin.top - frame.offsetHeight - 48 };
-				}
-				const position = !this.maximized ? this.position : undefined;
-				frame.style.left = position ? `${Math.max(resizeHandleInset, Math.min(position.left, root.clientWidth - frame.offsetWidth - resizeHandleInset))}px` : '';
-				frame.style.top = position ? `${Math.max(resizeHandleInset, Math.min(position.top, root.clientHeight - frame.offsetHeight - resizeHandleInset))}px` : '';
-				frame.classList.toggle('positioned', !!position);
-				updateContentLayout();
-			};
-			const contentButtons = new Map<NotesTab, HTMLButtonElement>();
-			const updateContent = () => {
-				for (const [tab, control] of contentButtons) { control.setAttribute('aria-pressed', String(this.tab === tab)); }
-				const showWebsite = this.tab === 'website';
-				notesContainer.hidden = showWebsite;
-				browserContainer.hidden = !showWebsite;
-				resetButton.hidden = !showWebsite;
-				if (showWebsite) {
-					this.claimed?.webview.release(this);
-					this.claimed = this.anchor = undefined;
-					entry.website = this.ensureWebsite(entry.input, entry.fileId ? 'draft:' + entry.fileId : this.key(entry.resource), browserContainer);
-				} else {
-					if (entry.website?.container.parentElement === browserContainer) { entry.website.part.setVisible(false); }
-					entry.input.claim(this, mainWindow, undefined);
-					this.claimed = entry.input;
-					this.anchor = notesContainer;
-					this.showNotesTab(entry);
-				}
-				layoutPanel();
-				this.changed.fire();
-			};
-			const addContentButton = (title: string, tab: NotesTab) => {
-				const control = append(toolbar, $('button.shortestpath-notes-content', { type: 'button' })) as HTMLButtonElement;
-				control.textContent = title;
-				contentButtons.set(tab, control);
-				this.surface.add(addDisposableListener(control, EventType.CLICK, () => {
-					if (this.tab === tab) { return; }
-					this.tab = tab;
-					this.rememberTab(tab);
-					updateContent();
-				}));
-			};
-			addContentButton('Markdown', 'markdown');
-			// allow-any-unicode-next-line
-			addContentButton(chinese ? '画图' : localize('problemNotes.drawing', "Drawing"), 'drawing');
-			// allow-any-unicode-next-line
-			addContentButton(chinese ? '网页' : localize('problemNotes.website', "Website"), 'website');
-			// allow-any-unicode-next-line
-			addButton(Codicon.settingsGear, chinese ? '设置速记默认网页' : localize('problemNotes.defaultWebsiteButton', "Set Default Notes Website"), () => { void this.setDefaultWebsite().catch(onUnexpectedError); });
-			// allow-any-unicode-next-line
-			const resetButton = addButton(Codicon.discard, chinese ? '重置速记网页' : localize('problemNotes.resetWebsite', "Reset Notes Website"), () => { void this.resetWebsite(entry.website).catch(onUnexpectedError); });
-			// allow-any-unicode-next-line
-			addButton(Codicon.screenFull, chinese ? '切换速记最大化' : localize('problemNotes.maximize', "Toggle Notes Maximization"), () => {
-				this.maximized = !this.maximized;
-				layoutPanel();
-			});
-			// allow-any-unicode-next-line
-			addButton(Codicon.close, chinese ? '关闭速记' : localize('problemNotes.close', "Close Notes"), () => this.close());
-			entry.layout = layoutPanel;
-			this.surface.add({
-				dispose: () => {
-					if (entry.layout === layoutPanel) { entry.layout = undefined; }
-					if (!entry.input.isDisposed() && entry.website?.container.parentElement === browserContainer) { entry.website.part.setVisible(false); }
-				}
-			});
-			updateContent();
-			this.surface.add(this.layoutService.onDidLayoutMainContainer(layoutPanel));
-			const observer = new mainWindow.ResizeObserver(updateContentLayout);
-			observer.observe(frame);
-			this.surface.add({ dispose: () => observer.disconnect() });
-			this.surface.add(addDisposableListener(toolbar, 'pointerdown', (event: PointerEvent) => {
-				if (event.button !== 0 || this.maximized || event.target instanceof mainWindow.HTMLButtonElement) { return; }
-				const left = frame.offsetLeft;
-				const top = frame.offsetTop;
-				this.trackFrameDrag(toolbar, event, (dx, dy) => {
-					this.position = {
-						left: Math.max(0, Math.min(left + dx, root.clientWidth - frame.offsetWidth)),
-						top: Math.max(0, Math.min(top + dy, root.clientHeight - frame.offsetHeight)),
-					};
-					layoutPanel();
-				});
-			}));
-			for (const [direction, horizontal, vertical] of [
-				['top', 0, -1], ['right', 1, 0], ['bottom', 0, 1], ['left', -1, 0],
-				['top-left', -1, -1], ['top-right', 1, -1], ['bottom-left', -1, 1], ['bottom-right', 1, 1],
-			] as const) {
-				const handle = append(frame, $(`.shortestpath-notes-resize.${direction}`));
-				this.surface.add(addDisposableListener(handle, 'pointerdown', (event: PointerEvent) => {
-					if (event.button !== 0 || this.maximized) { return; }
-					const start = { left: frame.offsetLeft, top: frame.offsetTop, width: frame.offsetWidth, height: frame.offsetHeight };
-					this.trackFrameDrag(handle, event, (dx, dy) => {
-						const position = { left: start.left, top: start.top };
-						if (horizontal) {
-							const availableWidth = horizontal < 0 ? start.left + start.width : root.clientWidth - start.left;
-							const maxWidth = Math.max(0, Math.min(root.clientWidth - 24, availableWidth - resizeHandleInset));
-							this.width = Math.min(Math.max(Math.min(240, start.width), start.width + horizontal * dx), maxWidth);
-							if (horizontal < 0) { position.left += start.width - this.width; }
-						}
-						if (vertical) {
-							const availableHeight = vertical < 0 ? start.top + start.height : root.clientHeight - start.top;
-							const maxHeight = Math.max(0, Math.min(root.clientHeight - 60, availableHeight - resizeHandleInset));
-							this.height = Math.min(Math.max(Math.min(180, start.height), start.height + vertical * dy), maxHeight);
-							if (vertical < 0) { position.top += start.height - this.height; }
-						}
-						this.position = position;
-						layoutPanel();
-					});
-				}));
-			}
+		if (this.opened) {
+			if (entry) { this.bindSource(entry, input); }
+			this.floating ??= this.createFrame(label, codeNode.getBoundingClientRect());
+			this.floating.root.hidden = false;
+			this.floating.bind(entry);
+			if (!entry) { this.open(input.resource); }
 		}
 		this.changed.fire();
 	}
 
+	private createFrame(label: string, initialBounds: DOMRect) {
+		const root = append(this.layoutService.mainContainer, $('.shortestpath-notes-surface'));
+		root.style.inset = '0';
+		const frame = append(root, $('.shortestpath-notes-frame'));
+		this.surface.add({ dispose: () => { frame.remove(); root.remove(); } });
+		const toolbar = append(frame, $('.shortestpath-notes-toolbar'));
+		append(toolbar, $('.shortestpath-notes-drag')).textContent = label;
+		const addButton = (icon: ThemeIcon, title: string, run: () => void) => {
+			const control = append(toolbar, $('button' + ThemeIcon.asCSSSelector(icon), { type: 'button', title, 'aria-label': title })) as HTMLButtonElement;
+			this.surface.add(addDisposableListener(control, EventType.CLICK, run));
+			return control;
+		};
+		const notesContainer = append(frame, $('.shortestpath-notes-webview'));
+		const browserContainer = append(frame, $('.shortestpath-notes-browser'));
+		let entry: NotesEntry | undefined;
+		const updateContentLayout = () => {
+			if (!entry) { return; }
+			// Clipping the overlay at the frame would put it behind the frame's own stacking context.
+			if (this.anchor) { entry.input.webview.setAnchorElement(this.anchor); }
+			if (this.tab === 'website' && entry.website) {
+				const bounds = browserContainer.getBoundingClientRect();
+				entry.website.part.layout(bounds.width, bounds.height, bounds.top, bounds.left);
+				entry.website.part.setVisible(bounds.width > 0 && bounds.height > 0);
+			}
+		};
+		const layoutPanel = () => {
+			root.style.top = `${this.layoutService.getContainer(mainWindow, Parts.TITLEBAR_PART)?.offsetHeight ?? 0}px`;
+			frame.classList.toggle('maximized', this.maximized);
+			frame.style.width = this.maximized ? '100%' : `${this.width}px`;
+			frame.style.height = this.maximized ? '100%' : `${this.height}px`;
+			if (!this.maximized && !this.position) {
+				const bounds = initialBounds;
+				const origin = root.getBoundingClientRect();
+				this.position = { left: bounds.right - origin.left - frame.offsetWidth - 12, top: bounds.bottom - origin.top - frame.offsetHeight - 48 };
+			}
+			const position = !this.maximized ? this.position : undefined;
+			frame.style.left = position ? `${Math.max(resizeHandleInset, Math.min(position.left, root.clientWidth - frame.offsetWidth - resizeHandleInset))}px` : '';
+			frame.style.top = position ? `${Math.max(resizeHandleInset, Math.min(position.top, root.clientHeight - frame.offsetHeight - resizeHandleInset))}px` : '';
+			frame.classList.toggle('positioned', !!position);
+			updateContentLayout();
+		};
+		const contentButtons = new Map<NotesTab, HTMLButtonElement>();
+		const updateContent = () => {
+			for (const [tab, control] of contentButtons) { control.setAttribute('aria-pressed', String(this.tab === tab)); }
+			if (!entry) { return; }
+			const showWebsite = this.tab === 'website';
+			notesContainer.hidden = showWebsite;
+			browserContainer.hidden = !showWebsite;
+			resetButton.hidden = !showWebsite;
+			if (showWebsite) {
+				this.claimed?.webview.release(this);
+				this.claimed = this.anchor = undefined;
+				entry.website = this.ensureWebsite(entry.input, entry.fileId ? 'draft:' + entry.fileId : this.key(entry.resource), browserContainer);
+			} else {
+				if (entry.website?.container.parentElement === browserContainer) { entry.website.part.setVisible(false); }
+				entry.input.claim(this, mainWindow, undefined);
+				this.claimed = entry.input;
+				this.anchor = notesContainer;
+				this.showNotesTab(entry);
+			}
+			layoutPanel();
+			this.changed.fire();
+		};
+		const addContentButton = (title: string, tab: NotesTab) => {
+			const control = append(toolbar, $('button.shortestpath-notes-content', { type: 'button' })) as HTMLButtonElement;
+			control.textContent = title;
+			contentButtons.set(tab, control);
+			this.surface.add(addDisposableListener(control, EventType.CLICK, () => {
+				if (this.tab === tab) { return; }
+				this.tab = tab;
+				this.rememberTab(tab);
+				updateContent();
+			}));
+		};
+		addContentButton('Markdown', 'markdown');
+		// allow-any-unicode-next-line
+		addContentButton(chinese ? '画图' : localize('problemNotes.drawing', "Drawing"), 'drawing');
+		// allow-any-unicode-next-line
+		addContentButton(chinese ? '网页' : localize('problemNotes.website', "Website"), 'website');
+		// allow-any-unicode-next-line
+		addButton(Codicon.settingsGear, chinese ? '设置速记默认网页' : localize('problemNotes.defaultWebsiteButton', "Set Default Notes Website"), () => { void this.setDefaultWebsite().catch(onUnexpectedError); });
+		// allow-any-unicode-next-line
+		const resetButton = addButton(Codicon.discard, chinese ? '重置速记网页' : localize('problemNotes.resetWebsite', "Reset Notes Website"), () => { void this.resetWebsite(entry?.website).catch(onUnexpectedError); });
+		// allow-any-unicode-next-line
+		addButton(Codicon.screenFull, chinese ? '切换速记最大化' : localize('problemNotes.maximize', "Toggle Notes Maximization"), () => {
+			this.maximized = !this.maximized;
+			layoutPanel();
+		});
+		// allow-any-unicode-next-line
+		addButton(Codicon.close, chinese ? '关闭速记' : localize('problemNotes.close', "Close Notes"), () => this.close());
+		const bind = (next?: NotesEntry) => {
+			if (entry === next) { layoutPanel(); return; }
+			this.claimed?.webview.release(this);
+			this.claimed = this.anchor = undefined;
+			if (entry && !entry.input.isDisposed() && entry.website?.container.parentElement === browserContainer) {
+				entry.website.part.setVisible(false);
+			}
+			browserContainer.replaceChildren();
+			entry = next;
+			updateContent();
+		};
+		this.surface.add(this.layoutService.onDidLayoutMainContainer(layoutPanel));
+		const observer = new mainWindow.ResizeObserver(updateContentLayout);
+		observer.observe(frame);
+		this.surface.add({ dispose: () => observer.disconnect() });
+		this.surface.add(addDisposableListener(toolbar, 'pointerdown', (event: PointerEvent) => {
+			if (event.button !== 0 || this.maximized || event.target instanceof mainWindow.HTMLButtonElement) { return; }
+			const left = frame.offsetLeft;
+			const top = frame.offsetTop;
+			this.trackFrameDrag(toolbar, event, (dx, dy) => {
+				this.position = {
+					left: Math.max(0, Math.min(left + dx, root.clientWidth - frame.offsetWidth)),
+					top: Math.max(0, Math.min(top + dy, root.clientHeight - frame.offsetHeight)),
+				};
+				layoutPanel();
+			});
+		}));
+		for (const [direction, horizontal, vertical] of [
+			['top', 0, -1], ['right', 1, 0], ['bottom', 0, 1], ['left', -1, 0],
+			['top-left', -1, -1], ['top-right', 1, -1], ['bottom-left', -1, 1], ['bottom-right', 1, 1],
+		] as const) {
+			const handle = append(frame, $(`.shortestpath-notes-resize.${direction}`));
+			this.surface.add(addDisposableListener(handle, 'pointerdown', (event: PointerEvent) => {
+				if (event.button !== 0 || this.maximized) { return; }
+				const start = { left: frame.offsetLeft, top: frame.offsetTop, width: frame.offsetWidth, height: frame.offsetHeight };
+				this.trackFrameDrag(handle, event, (dx, dy) => {
+					const position = { left: start.left, top: start.top };
+					if (horizontal) {
+						const availableWidth = horizontal < 0 ? start.left + start.width : root.clientWidth - start.left;
+						const maxWidth = Math.max(0, Math.min(root.clientWidth - 24, availableWidth - resizeHandleInset));
+						this.width = Math.min(Math.max(Math.min(240, start.width), start.width + horizontal * dx), maxWidth);
+						if (horizontal < 0) { position.left += start.width - this.width; }
+					}
+					if (vertical) {
+						const availableHeight = vertical < 0 ? start.top + start.height : root.clientHeight - start.top;
+						const maxHeight = Math.max(0, Math.min(root.clientHeight - 60, availableHeight - resizeHandleInset));
+						this.height = Math.min(Math.max(Math.min(180, start.height), start.height + vertical * dy), maxHeight);
+						if (vertical < 0) { position.top += start.height - this.height; }
+					}
+					this.position = position;
+					layoutPanel();
+				});
+			}));
+		}
+		return { root, bind, layout: layoutPanel };
+	}
+
 	private clearSurface(): void {
-		this.claimed?.webview.release(this);
-		this.claimed = undefined;
-		this.anchor = undefined;
-		this.surface.clear();
+		this.launcherStore.clear();
+		this.floating?.bind(undefined);
+		if (this.floating) { this.floating.root.hidden = true; }
+		if (!this.opened) {
+			this.floating = undefined;
+			this.surface.clear();
+		}
 	}
 }
 
