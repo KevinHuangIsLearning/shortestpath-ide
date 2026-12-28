@@ -81,7 +81,8 @@ int main(int argc, char** argv) {
 	if (maxOutput == 0 || cpuLimit <= 0 || wallLimit <= 0) return 2;
 	bool timedOut = false;
 	long long cpu = 0, memory = 0;
-	int code = -1, signal = 0;
+	long long code = -1;
+	int signal = 0;
 #ifdef _WIN32
 	SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
 	HANDLE input = CreateFileW(wide[2], GENERIC_READ, FILE_SHARE_READ, &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -117,7 +118,7 @@ int main(int argc, char** argv) {
 	ULARGE_INTEGER k{}, u{}; k.LowPart = kernel.dwLowDateTime; k.HighPart = kernel.dwHighDateTime; u.LowPart = user.dwLowDateTime; u.HighPart = user.dwHighDateTime;
 	cpu = (k.QuadPart + u.QuadPart) / 10000;
 	PROCESS_MEMORY_COUNTERS counters{}; if (GetProcessMemoryInfo(process.hProcess, &counters, sizeof(counters))) memory = counters.PeakWorkingSetSize;
-	DWORD exitCode; GetExitCodeProcess(process.hProcess, &exitCode); code = static_cast<int>(exitCode);
+	DWORD exitCode; GetExitCodeProcess(process.hProcess, &exitCode); code = static_cast<unsigned long>(exitCode);
 	CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(job); CloseHandle(input); CloseHandle(output); CloseHandle(error);
 #else
 #ifdef __APPLE__
