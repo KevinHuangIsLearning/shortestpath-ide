@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { randomUUID } from 'crypto';
+import type { SessionLinkPage } from './sessionLinkPage';
 
 interface Peer {
 	id: number;
@@ -23,13 +24,40 @@ export class SessionLinkRelay {
 	private readonly peers = new Map<number, Peer>();
 	private readonly pending = new Map<number, PendingLink>();
 	private readonly paused = new Map<number, Set<number>>();
-	private readonly externalPeerListeners = new Set<(origin: string) => void>();
+	private association?: { origin: string; page: SessionLinkPage };
 
-	get nativeConnected(): boolean { return [...this.peers.values()].some(peer => peer.integrated); }
+	attachPage(origin: string, page: SessionLinkPage): void {
+		this.association = { origin, page };
+	}
 
-	onExternalPeer(listener: (origin: string) => void): { dispose(): void } {
-		this.externalPeerListeners.add(listener);
-		return { dispose: () => this.externalPeerListeners.delete(listener) };
+	nativeSessionChanged(): void {
+		const association = this.association;
+		if (!association || !this.hasExternal(association.origin)) { return; }
+		const native = [...this.peers.values()].find(peer => peer.integrated && peer.origin === association.origin);
+		if (!native) { association.page.start(); return; }
+		// Redemption itself changes the cookie. Don't cancel the scheduled close
+		// or rotate a challenge while the target is still redeeming its grant.
+		if (!this.pending.has(native.id)) { native.send('session.link.changed', {}); }
+	}
+
+	private hasExternal(origin: string): boolean {
+		return [...this.peers.values()].some(peer => !peer.integrated && peer.origin === origin && peer.challenge);
+	}
+
+	private updatePage(origin: string, wake: boolean): void {
+		if (this.association?.origin !== origin) { return; }
+		const { page } = this.association;
+		if (!this.hasExternal(origin)) { page.stop(); return; }
+		const native = [...this.peers.values()].find(peer => peer.integrated && peer.origin === origin);
+		if (!native) {
+			if (wake) { page.start(); }
+			return;
+		}
+		// A grant is not completion. Wait for the recipient's new state after redemption.
+		if (!native.challenge || [...this.pending].some(([id, link]) => id === native.id || link.source === native.id)
+			|| [...this.paused].some(([id, targets]) => id === native.id || targets.has(native.id))) {
+			page.start();
+		} else { page.settle(); }
 	}
 
 	handle(id: number, origin: string, type: string, data: unknown, send: Peer['send']): boolean {
@@ -42,22 +70,27 @@ export class SessionLinkRelay {
 			if (integrated && [...this.peers.values()].some(peer => peer.integrated && peer.id !== id)) { send('session.link.error', { code: 'already_connected' }); return true; }
 			this.peers.set(id, { id, origin, integrated, userId: null, sessionRef: '', challenge: '', send });
 			send('session.link.ready', {});
-			if (!integrated) {
-				for (const listener of this.externalPeerListeners) { listener(origin); }
-			}
 			return true;
 		}
 		const peer = this.peers.get(id);
 		if (!peer) { return true; }
 		if (type === 'session.link.state') {
 			if (!(value.userId === null || typeof value.userId === 'string' && /^[1-9]\d*$/.test(value.userId)) || typeof value.sessionRef !== 'string' || !/^(?:\d+:\d+)?$/.test(value.sessionRef) || typeof value.challenge !== 'string' || !proofPattern.test(value.challenge)) { return true; }
+			const first = !peer.challenge;
 			const changed = peer.userId !== value.userId || peer.sessionRef !== value.sessionRef;
 			if (changed || peer.challenge !== value.challenge) { this.pending.delete(id); }
-			peer.userId = value.userId; peer.sessionRef = value.sessionRef; peer.challenge = value.challenge;
 			if (changed) {
+				// Offers from the previous session cannot be redeemed after a switch.
+				for (const [target, link] of this.pending) {
+					if (link.source === id) { this.pending.delete(target); }
+				}
+			}
+			peer.userId = value.userId; peer.sessionRef = value.sessionRef; peer.challenge = value.challenge;
+			if (changed || (first && peer.integrated)) {
 				for (const other of this.peers.values()) { if (this.paired(peer, other)) { other.send('session.link.changed', {}); } }
 			}
 			this.link();
+			this.updatePage(origin, !peer.integrated && (first || changed));
 		} else if (type === 'session.link.grant') {
 			if (typeof value.targetId !== 'number' || typeof value.code !== 'string' || !proofPattern.test(value.code)) { return true; }
 			const pending = this.pending.get(value.targetId);
@@ -73,17 +106,21 @@ export class SessionLinkRelay {
 			const targets = this.paused.get(id) ?? new Set<number>();
 			for (const other of this.peers.values()) { if (this.paired(peer, other) && (!other.userId || other.userId === peer.userId)) { targets.add(other.id); other.send('session.link.pause', {}); } }
 			this.paused.set(id, targets);
+			this.updatePage(origin, false);
 		} else if (type === 'session.link.resume') {
 			this.resume(id);
+			this.updatePage(origin, false);
 		}
 		return true;
 	}
 
 	remove(id: number): void {
+		const peer = this.peers.get(id);
 		this.resume(id);
 		for (const targets of this.paused.values()) { targets.delete(id); }
 		this.peers.delete(id); this.pending.delete(id);
 		for (const [target, pending] of this.pending) { if (pending.source === id) { this.pending.delete(target); } }
+		if (peer && !peer.integrated) { this.updatePage(peer.origin, false); }
 	}
 
 	private resume(id: number): void {

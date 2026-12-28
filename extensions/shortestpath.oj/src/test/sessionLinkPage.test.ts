@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { SessionLinkPage } from '../sessionLinkPage';
+import { SessionLinkRelay } from '../sessionLinkRelay';
 
 test('session page retries failed opens, reopens closed pages, and closes late disposed results', async context => {
 	context.mock.timers.enable({ apis: ['setTimeout'] });
@@ -23,7 +24,7 @@ test('session page retries failed opens, reopens closed pages, and closes late d
 	context.mock.timers.tick(1000); await setImmediate();
 	assert.equal(attempts, 2);
 	page.pageClosed('unrelated'); context.mock.timers.tick(1000); assert.equal(attempts, 2);
-	page.pageClosed('page'); context.mock.timers.tick(1000); await setImmediate();
+	page.pageClosed('page'); context.mock.timers.tick(2000); await setImmediate();
 	assert.equal(attempts, 3);
 	page.dispose(); resolveLate?.({ id: 'late', close: async () => { closes++; } });
 	await setImmediate();
@@ -31,19 +32,57 @@ test('session page retries failed opens, reopens closed pages, and closes late d
 	context.mock.timers.tick(60_000); assert.equal(attempts, 3);
 });
 
-test('a page handle with failed navigation is rebuilt until the native relay connects', async context => {
+test('failed navigation retries are bounded and a later exchange can still start', async context => {
 	context.mock.timers.enable({ apis: ['setTimeout'] });
-	let connected = false;
 	let opens = 0;
 	let closes = 0;
-	const page = new SessionLinkPage('https://shortestpath.cn/ide/session', async () => ({ id: String(++opens), close: async () => { closes++; } }), () => { }, () => connected);
+	const page = new SessionLinkPage('https://shortestpath.cn/ide/session', async () => ({ id: String(++opens), close: async () => { closes++; } }), () => { });
 	page.start(); await setImmediate();
-	context.mock.timers.tick(30_000); await setImmediate();
-	assert.equal(opens, 2); assert.equal(closes, 1);
-	connected = true;
-	context.mock.timers.tick(30_000); await setImmediate();
-	assert.equal(opens, 2);
+	for (let attempt = 0; attempt < 5; attempt++) {
+		context.mock.timers.tick(35_000); context.mock.timers.tick(5000); await setImmediate();
+	}
+	assert.deepEqual([opens, closes], [4, 4]);
+	page.start(); await setImmediate();
 	page.dispose();
-	context.mock.timers.tick(60_000); await setImmediate();
-	assert.equal(opens, 2); assert.equal(closes, 2);
+	assert.deepEqual([opens, closes], [5, 5]);
+});
+
+test('a completed exchange closes the page and a later native login can sync back', async context => {
+	context.mock.timers.enable({ apis: ['setTimeout'] });
+	const relay = new SessionLinkRelay();
+	const origin = 'https://shortestpath.cn';
+	const messages: string[] = [];
+	const send = (id: number, type: string, data: object) => relay.handle(id, origin, 'session.link.' + type, data, event => messages.push(id + ':' + event));
+	const state = (id: number, sessionRef: string) => send(id, 'state', { userId: sessionRef ? '7' : null, sessionRef, challenge: String(id).repeat(43) });
+	let opens = 0;
+	let closes = 0;
+	const page = new SessionLinkPage(origin + '/ide/session', async () => {
+		const id = ++opens;
+		return { id: String(id), close: async () => { closes++; relay.remove(id); page.pageClosed(String(id)); } };
+	}, () => {});
+	relay.attachPage(origin, page);
+	relay.nativeSessionChanged();
+	await setImmediate();
+	assert.equal(opens, 0);
+	send(9, 'hello', {}); state(9, '10:1'); await setImmediate();
+	assert.equal(opens, 1);
+	send(1, 'hello', { token: relay.token }); state(1, '');
+	send(9, 'grant', { targetId: 1, code: 'c'.repeat(43) });
+	assert.equal(messages.at(-1), '1:session.link.redeem');
+	context.mock.timers.tick(2000);
+	assert.equal(closes, 0);
+	state(1, '10:1'); relay.nativeSessionChanged();
+	context.mock.timers.tick(1000);
+	assert.equal(closes, 1);
+	state(9, '10:1'); context.mock.timers.tick(60_000); await setImmediate();
+	assert.equal(opens, 1);
+	relay.nativeSessionChanged(); await setImmediate();
+	assert.equal(opens, 2);
+	send(2, 'hello', { token: relay.token }); state(2, '11:1');
+	send(2, 'grant', { targetId: 9, code: 'd'.repeat(43) });
+	assert.equal(messages.at(-1), '9:session.link.redeem');
+	state(9, '11:1');
+	context.mock.timers.tick(1000);
+	assert.equal(closes, 2);
+	page.dispose();
 });

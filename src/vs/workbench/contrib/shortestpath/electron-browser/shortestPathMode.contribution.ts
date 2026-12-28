@@ -192,6 +192,10 @@ export class ShortestPathModeService extends Disposable implements IShortestPath
 	) {
 		super();
 		this.nativeBrowsers = ProxyChannel.toService<IBrowserViewService>(mainProcess.getChannel(ipcBrowserViewChannelName));
+		this._register(Event.debounce(this.nativeBrowsers.onDidChangeOjSession, () => undefined, 150)(() => {
+			const command = '_shortestpath.oj.sessionChanged';
+			if (CommandsRegistry.getCommand(command)) { void this.commands.executeCommand(command).catch(onUnexpectedError); }
+		}));
 		const navigation = navigationContext.bindTo(contextKeys);
 		navigation.set(true);
 		this._register(toDisposable(() => navigation.reset()));

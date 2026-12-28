@@ -1849,19 +1849,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 	const sessionOrigin = process.env.SHORTESTPATH_OJ_DEV_ORIGIN ?? 'https://shortestpath.cn';
 	const sessionPage = new SessionLinkPage(`${sessionOrigin}/ide/session#${bridge.sessionLink.token}`,
 		url => vscode.window.openBrowserTab(url, { hidden: true, preserveFocus: true }),
-		() => log('Session association page unavailable; retrying.'), () => bridge.sessionLink.nativeConnected);
+		() => log('Session association page unavailable.'));
 	bridge.onListening(() => {
 		log(`WebSocket bridge listening at ws://127.0.0.1:${bridgePort}/shortestpath-oj with shortestpath-oj-v3.`);
 	});
-	// The native page only pairs with an external browser on the same origin.
-	// Keep the bridge listening without creating another renderer until then.
-	const sessionPageActivation = bridge.sessionLink.onExternalPeer(origin => {
-		if (origin === sessionOrigin && getAllowedBridgeOrigins().has(origin)) {
-			sessionPageActivation.dispose();
-			sessionPage.start();
-		}
-	});
-	context.subscriptions.push(sessionPageActivation);
+	if (getAllowedBridgeOrigins().has(sessionOrigin)) {
+		bridge.sessionLink.attachPage(sessionOrigin, sessionPage);
+		context.subscriptions.push(vscode.commands.registerCommand('_shortestpath.oj.sessionChanged', () => bridge.sessionLink.nativeSessionChanged()));
+	}
 	context.subscriptions.push(sessionPage, vscode.window.onDidCloseBrowserTab(tab => sessionPage.pageClosed(tab.id)));
 	bridge.onError(error => {
 		log(`WebSocket bridge error: ${error.message}`);

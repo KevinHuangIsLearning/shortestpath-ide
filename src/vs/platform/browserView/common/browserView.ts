@@ -800,6 +800,7 @@ export function reviveBrowserViewInfo(info: IBrowserViewSerializedInfo, lastScre
 }
 
 export interface IBrowserViewService {
+	readonly onDidChangeOjSession: Event<void>;
 	onDynamicDidChangeDownload(windowId: number): Event<IBrowserViewDownloadEvent>;
 	setSessionNetworkRestrictions(sessionId: string, restrictions: ISandboxNetworkRestrictions): Promise<void>;
 	/** Read-only accessibility snapshot that does not grant agent access. */

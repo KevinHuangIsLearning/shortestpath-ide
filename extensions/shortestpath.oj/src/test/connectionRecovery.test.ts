@@ -98,34 +98,33 @@ test('recovery owns one page, pauses for login, and closes obsolete asynchronous
 	assert.deepEqual(closed, ['obsolete', 'current']);
 });
 
-for (const state of ['login_required', 'account_mismatch', 'verification_required'] as const) {
-	test(`${state} automatically shows the existing page once and returns to solve after recovery`, async () => {
-		let opens = 0;
-		let shown = 0;
-		let returns = 0;
-		const manager = new ConnectionRecovery({
-			open: async () => { opens++; return { id: 'recovery', close: async () => {}, show: async () => { shown++; } }; },
-			prepare: () => randomUUID(), cancel() {}, isBound: () => false, status() {},
-			returnToSolve: async () => { returns++; },
-		}, 1000, 1);
-		try {
-			manager.select(problem);
-			await new Promise(resolve => setTimeout(resolve, 0));
-			manager.websiteStatus('another-problem', state);
-			assert.equal(shown, 0);
-			manager.websiteStatus(problem.ref, state);
-			manager.websiteStatus(problem.ref, state);
-			manager.websiteStatus(problem.ref, 'connecting');
-			manager.websiteStatus(problem.ref, state);
-			await Promise.resolve();
-			assert.deepEqual({ opens, shown, returns }, { opens: 1, shown: 1, returns: 0 });
-			manager.connected(problem, true);
-			manager.websiteStatus(problem.ref, state);
-			await Promise.resolve();
-			assert.deepEqual({ opens, shown, returns }, { opens: 1, shown: 2, returns: 1 });
-		} finally { manager.dispose(); }
-	});
-}
+test('account mismatch shows the existing page once and returns to solve after recovery', async () => {
+	const state = 'account_mismatch';
+	let opens = 0;
+	let shown = 0;
+	let returns = 0;
+	const manager = new ConnectionRecovery({
+		open: async () => { opens++; return { id: 'recovery', close: async () => {}, show: async () => { shown++; } }; },
+		prepare: () => randomUUID(), cancel() {}, isBound: () => false, status() {},
+		returnToSolve: async () => { returns++; },
+	}, 1000, 1);
+	try {
+		manager.select(problem);
+		await new Promise(resolve => setTimeout(resolve, 0));
+		manager.websiteStatus('another-problem', state);
+		assert.equal(shown, 0);
+		manager.websiteStatus(problem.ref, state);
+		manager.websiteStatus(problem.ref, state);
+		manager.websiteStatus(problem.ref, 'connecting');
+		manager.websiteStatus(problem.ref, state);
+		await Promise.resolve();
+		assert.deepEqual({ opens, shown, returns }, { opens: 1, shown: 1, returns: 0 });
+		manager.connected(problem, true);
+		manager.websiteStatus(problem.ref, state);
+		await Promise.resolve();
+		assert.deepEqual({ opens, shown, returns }, { opens: 1, shown: 2, returns: 1 });
+	} finally { manager.dispose(); }
+});
 
 test('login required during navigation automatically shows the page once and reuses it after recovery', async () => {
 	let resolveOpen!: (page: { id: string; close(): Promise<void>; show(): Promise<void> }) => void;

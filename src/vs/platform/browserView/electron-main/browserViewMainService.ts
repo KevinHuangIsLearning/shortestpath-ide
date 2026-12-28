@@ -73,6 +73,9 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 
 	private readonly _onDidCreateBrowserView = this._register(new Emitter<IBrowserViewCreatedEvent>());
 	readonly onDidCreateBrowserView: Event<IBrowserViewCreatedEvent> = this._onDidCreateBrowserView.event;
+	private readonly ojSessionChanged = this._register(new Emitter<void>());
+	readonly onDidChangeOjSession = this.ojSessionChanged.event;
+	private watchingOjSession = false;
 
 	private readonly _onDidChangeDownload = this._register(new Emitter<{ windowId: number; download: IBrowserViewDownloadEvent }>());
 
@@ -463,6 +466,20 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 
 		browserSession.connectStorage(this.applicationStorageMainService);
 		const windowConfiguration = this._windowConfigurations.get(host.windowId);
+		if (!this.watchingOjSession && browserSession.storageScope === BrowserViewStorageScope.Global) {
+			this.watchingOjSession = true;
+			const cookies = browserSession.electronSession.cookies;
+			const dev = process.env.SHORTESTPATH_OJ_DEV_ORIGIN;
+			const hostName = dev && URL.canParse(dev) ? new URL(dev).hostname : 'shortestpath.cn';
+			// Only signal a change. Cookie names and values stay in the main process.
+			const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
+				if (cookie.httpOnly && cookie.domain?.replace(/^\./, '') === hostName) {
+					this.ojSessionChanged.fire();
+				}
+			};
+			cookies.on('changed', changed);
+			this._register({ dispose: () => cookies.removeListener('changed', changed) });
+		}
 		if (typeof windowConfiguration?.maxHistoryEntries === 'number') {
 			browserSession.history.setMaxEntries(windowConfiguration.maxHistoryEntries);
 		}

@@ -5,58 +5,79 @@
 
 interface SessionPage { readonly id: string; close(): PromiseLike<void> }
 
-/** Keeps the native association page available after load failure or closure. */
+/** One hidden tab for the duration of an exchange, including its final status messages. */
 export class SessionLinkPage {
 	private page?: SessionPage;
 	private opening = false;
+	private wanted = false;
 	private disposed = false;
 	private retry?: ReturnType<typeof setTimeout>;
-	private health?: ReturnType<typeof setTimeout>;
+	private deadline?: ReturnType<typeof setTimeout>;
+	private idle?: ReturnType<typeof setTimeout>;
 	private attempt = 0;
 
-	constructor(private readonly url: string, private readonly open: (url: string) => PromiseLike<SessionPage>, private readonly unavailable: () => void, private readonly connected?: () => boolean) { }
+	constructor(private readonly url: string, private readonly open: (url: string) => PromiseLike<SessionPage>, private readonly unavailable: () => void) { }
 
 	start(): void {
-		if (this.disposed || this.opening || this.page) { return; }
-		clearTimeout(this.retry);
+		if (this.disposed) { return; }
+		clearTimeout(this.idle);
+		this.idle = undefined;
+		this.wanted = true;
+		if (this.opening || this.page || this.retry) { return; }
 		this.opening = true;
 		void Promise.resolve().then(() => this.open(this.url)).then(page => {
 			this.opening = false;
-			if (this.disposed) { void page.close(); } else { this.page = page; this.attempt = 0; this.checkHealth(); }
+			this.page = page;
+			if (!this.wanted) { this.stop(); return; }
+			this.deadline = setTimeout(() => {
+				this.closePage();
+				this.schedule();
+			}, 35_000);
 		}, () => {
 			this.opening = false;
+			if (!this.wanted) { return; }
 			this.unavailable();
 			this.schedule();
 		});
 	}
 
+	settle(): void {
+		if (!this.wanted || this.idle) { return; }
+		this.idle = setTimeout(() => this.stop(), 500);
+	}
+
 	pageClosed(id: string): void {
 		if (this.page?.id !== id) { return; }
+		clearTimeout(this.deadline);
 		this.page = undefined;
+		if (this.idle) { this.stop(); return; }
 		this.schedule();
 	}
 
-	private checkHealth(): void {
-		if (!this.connected || this.disposed) { return; }
-		clearTimeout(this.health);
-		this.health = setTimeout(() => {
-			if (!this.connected?.() && this.page) {
-				const page = this.page; this.page = undefined;
-				void page.close(); this.start();
-			} else { this.checkHealth(); }
-		}, 30_000);
+	private closePage(): void {
+		const page = this.page;
+		this.page = undefined;
+		if (page) { void Promise.resolve(page.close()).catch(this.unavailable); }
 	}
 
 	private schedule(): void {
-		if (this.disposed) { return; }
-		this.retry = setTimeout(() => this.start(), Math.min(1000 * 2 ** this.attempt++, 30_000));
+		if (!this.wanted || this.attempt >= 3) { this.stop(); return; }
+		this.retry = setTimeout(() => {
+			this.retry = undefined;
+			this.start();
+		}, 1000 * 2 ** this.attempt++);
 	}
 
-	dispose(): void {
-		this.disposed = true;
+	stop(): void {
+		this.wanted = false;
+		this.attempt = 0;
 		clearTimeout(this.retry);
-		clearTimeout(this.health);
-		void this.page?.close();
-		this.page = undefined;
+		this.retry = undefined;
+		clearTimeout(this.deadline);
+		clearTimeout(this.idle);
+		this.idle = undefined;
+		this.closePage();
 	}
+
+	dispose(): void { this.disposed = true; this.stop(); }
 }
