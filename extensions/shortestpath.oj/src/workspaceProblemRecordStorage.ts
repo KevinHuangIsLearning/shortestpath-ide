@@ -47,14 +47,19 @@ export async function listProblemRecords(root: string, fileSystem: ProblemRecord
 	} catch (error) {
 		if (!fileSystem.isMissing(error)) { throw error; }
 	}
-	// Recovery without an index: find every problem-owned record in the workspace.
+	// Bound filesystem requests during recovery and retain directory order for duplicate records.
 	const owned: ProblemRecordLocation[] = [];
-	for (const [name, type] of entries) {
-		if (type !== 2) { continue; }
-		const directory = path.join(root, name);
-		for (const [file, fileType] of await fileSystem.readDirectory(directory)) {
-			if (fileType === 1 && file.startsWith('oj-') && file.endsWith('.json')) {
-				owned.push({ name: file, file: path.join(directory, file), legacy: false });
+	const directories = entries.filter(([, type]) => type === 2).map(([name]) => path.join(root, name));
+	const batchSize = 8;
+	for (let start = 0; start < directories.length; start += batchSize) {
+		const batch = directories.slice(start, start + batchSize);
+		const listings = await Promise.allSettled(batch.map(directory => fileSystem.readDirectory(directory)));
+		for (const [index, listing] of listings.entries()) {
+			if (listing.status === 'rejected') { throw listing.reason; }
+			for (const [file, fileType] of listing.value) {
+				if (fileType === 1 && file.startsWith('oj-') && file.endsWith('.json')) {
+					owned.push({ name: file, file: path.join(batch[index], file), legacy: false });
+				}
 			}
 		}
 	}
