@@ -1501,6 +1501,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 	let problemViewTemplate: string | undefined;
 	const getProblemViewTemplate = () => {
 		if (problemViewTemplate === undefined) {
+			// eslint-disable-next-line local/code-no-sync-fs -- The template is loaded on first use while building webview HTML.
 			problemViewTemplate = readFileSync(context.asAbsolutePath('resources/problemView.html'), 'utf8');
 			log('Problem view template loaded.');
 		}
@@ -1694,7 +1695,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ brid
 	initializeMarkdownRenderer = () => {
 		initializeMarkdownRenderer = undefined;
 		void import('./markdownRenderer').then(({ createProblemMarkdownRenderer }) =>
-			createProblemMarkdownRenderer(() => codeTheme.value)
+			createProblemMarkdownRenderer(() => codeTheme.value, () => fs.readFile(path.join(context.extensionPath, 'out', 'onig.wasm')))
 		).then(renderer => {
 			renderPlainMarkdown = renderer;
 			markdownContentCache = new WeakMap();
@@ -3115,7 +3116,7 @@ function getEditorialPanelHtml(editorial: EditorialResult, problem: ImportedProb
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${webview.cspSource} 'unsafe-inline'; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource}; img-src https: data:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${webview.cspSource} 'unsafe-inline' 'wasm-unsafe-eval'; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource}; img-src https: data:; connect-src ${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'out', 'onig.wasm'))};">
 <link rel="stylesheet" href="${katexStyles}">
 <link id="oj-main-styles" rel="stylesheet" href="${styles}">
 </head>

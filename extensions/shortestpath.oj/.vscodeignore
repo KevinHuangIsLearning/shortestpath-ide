@@ -18,5 +18,8 @@ dist/metafile.json
 !out/styleHotReload.js
 
 !out/protectedReader.bundle.js
+!out/onig.wasm
+!out/shiki/**
 !out/protectedReader.bundle.js.LEGAL.txt
 .reader-build.mts
+.shiki-assets.mts

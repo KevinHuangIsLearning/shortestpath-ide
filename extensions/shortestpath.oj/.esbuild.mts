@@ -6,8 +6,9 @@
 import esbuild from 'esbuild';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { sharedShikiAssets } from './.shiki-assets.mts';
 
-const { readerBuild } = await import('./.reader-build.mts');
+const { readerBuild, shikiBuild } = await import('./.reader-build.mts');
 const root = import.meta.dirname;
 await fs.rm(path.join(root, 'dist'), { recursive: true, force: true });
 const result = await esbuild.build({
@@ -15,7 +16,7 @@ const result = await esbuild.build({
 	entryPoints: ['src/extension.ts', 'src/markdownRenderer.ts'],
 	outdir: 'dist',
 	// Keep the extension CommonJS while loading the renderer only on first use.
-	plugins: [{
+	plugins: [sharedShikiAssets(), {
 		name: 'lazy-markdown-renderer',
 		setup(build) {
 			build.onResolve({ filter: /^\.\/markdownRenderer$/ }, args =>
@@ -35,7 +36,7 @@ const result = await esbuild.build({
 // Preserve the notices of every package included in the bundle, including
 // transitively bundled grammar, WASM, Markdown and mathematical dependencies.
 const packages = new Set<string>();
-for (const input of Object.keys({ ...result.metafile.inputs, ...readerBuild.metafile.inputs })) {
+for (const input of Object.keys({ ...result.metafile.inputs, ...readerBuild.metafile.inputs, ...shikiBuild.metafile.inputs })) {
 	if (!input.includes('node_modules/')) { continue; }
 	let directory = path.dirname(path.resolve(root, input));
 	while (true) {

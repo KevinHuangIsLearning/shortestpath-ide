@@ -62,7 +62,15 @@ function applyEditorTheme(value: unknown): void {
 	editorThemeJSON = json; editorTheme = value as string | ThemeRegistration; themeRevision++;
 }
 
-const renderMarkdown = createProtectedMarkdownRenderer(() => editorTheme ?? (document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light') ? 'github-light' : 'github-dark'));
+const readerScript = (document.currentScript as HTMLScriptElement).src;
+const renderMarkdown = createProtectedMarkdownRenderer(
+	() => editorTheme ?? (document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light') ? 'github-light' : 'github-dark'),
+	async () => {
+		const response = await fetch(new URL('onig.wasm', readerScript));
+		if (!response.ok) { throw new Error('Unable to load the local syntax highlighter'); }
+		return response.arrayBuffer();
+	},
+);
 const renderReportMarkdown = createMarkdownRendererWithHighlighter(undefined, () => 'github-dark');
 const codeOwners = new WeakMap<HTMLElement, { element: HTMLElement; revision: string }>();
 const pendingCode = new Set<HTMLElement>();
@@ -219,8 +227,7 @@ async function paint(element: HTMLElement): Promise<void> {
 		let markdown = template.content;
 		const replacements = await Promise.all([...markdown.matchAll(boxes)].map(async match => [match[0], await reader.decrypt(match[1])] as const));
 		for (const [sealed, text] of replacements) { markdown = markdown.replaceAll(sealed, text); }
-		const renderer = template.mode === 'dom' ? renderReportMarkdown : await renderMarkdown(markdown);
-		stage.innerHTML = renderer(markdown, template.baseUrl);
+		stage.innerHTML = template.mode === 'dom' ? renderReportMarkdown(markdown, template.baseUrl) : await renderMarkdown(markdown, template.baseUrl);
 		markdown = '';
 		replacements.length = 0;
 		if (template.mode === 'dom') {

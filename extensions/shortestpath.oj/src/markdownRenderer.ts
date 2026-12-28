@@ -8,7 +8,7 @@ import markdownItKatex from '@vscode/markdown-it-katex';
 import type { HighlighterCore, ThemeRegistration } from 'shiki';
 import { registerLatexDelimiterMath } from './markdownItLatexDelimiters';
 
-type RenderEnvironment = { baseUrl: string };
+export type RenderEnvironment = { baseUrl: string; highlighter?: Pick<HighlighterCore, 'codeToHtml'> };
 
 const shortestPathOrigin = 'https://shortestpath.cn';
 
@@ -33,32 +33,47 @@ function escapeHtml(value: string): string {
 
 export type ProblemMarkdownRenderer = (markdown: string, baseUrl: string) => string;
 
-export async function createProblemMarkdownRenderer(getTheme: () => string | ThemeRegistration): Promise<ProblemMarkdownRenderer> {
+export const markdownGrammars = {
+	cpp: () => import('shiki/langs/cpp.mjs'),
+	python: () => import('shiki/langs/python.mjs'),
+	java: () => import('shiki/langs/java.mjs'),
+	javascript: () => import('shiki/langs/javascript.mjs'),
+	typescript: () => import('shiki/langs/typescript.mjs'),
+	bash: () => import('shiki/langs/bash.mjs'),
+	json: () => import('shiki/langs/json.mjs'),
+};
+
+export function loadMarkdownThemes() {
+	return [import('shiki/themes/github-dark.mjs'), import('shiki/themes/github-light.mjs')];
+}
+
+export async function createProblemMarkdownRenderer(getTheme: () => string | ThemeRegistration, loadWasm: () => Promise<Uint8Array<ArrayBuffer>>): Promise<ProblemMarkdownRenderer> {
 	// Import the same grammars and themes as before without the full registry of
 	// unused languages. Grammar modules include their embedded dependencies.
 	const { createHighlighterCore } = await import('shiki/core');
 	const { createOnigurumaEngine } = await import('shiki/engine/oniguruma');
 	const highlighter = await createHighlighterCore({
-		themes: [import('shiki/themes/github-dark.mjs'), import('shiki/themes/github-light.mjs')],
-		langs: [
-			import('shiki/langs/cpp.mjs'), import('shiki/langs/python.mjs'), import('shiki/langs/java.mjs'),
-			import('shiki/langs/javascript.mjs'), import('shiki/langs/typescript.mjs'),
-			import('shiki/langs/bash.mjs'), import('shiki/langs/json.mjs'),
-		],
-		engine: createOnigurumaEngine(import('shiki/wasm')),
+		themes: loadMarkdownThemes(),
+		langs: Object.values(markdownGrammars).map(load => load()),
+		engine: createOnigurumaEngine(loadWasm),
 	});
 
 	return createMarkdownRendererWithHighlighter(highlighter, getTheme);
 }
 
 export function createMarkdownRendererWithHighlighter(highlighter: Pick<HighlighterCore, 'codeToHtml'> | undefined, getTheme: () => string | ThemeRegistration): ProblemMarkdownRenderer {
+	const markdown = createProblemMarkdownParser(getTheme);
+	return (content, baseUrl) => markdown.render(content, { baseUrl, highlighter });
+}
+
+export function createProblemMarkdownParser(getTheme: () => string | ThemeRegistration): MarkdownIt {
 	const markdown = new MarkdownIt({
 		html: false,
 		breaks: true,
 		linkify: false,
 	});
 
-	markdown.renderer.rules.fence = (tokens, idx) => {
+	markdown.renderer.rules.fence = (tokens, idx, _options, { highlighter }: RenderEnvironment) => {
 		const token = tokens[idx];
 		const lang = token.info.trim().split(/\s+/g)[0] || 'text';
 		const code = token.content;
@@ -96,5 +111,5 @@ export function createMarkdownRendererWithHighlighter(highlighter: Pick<Highligh
 		return `<img src="${escapeAttribute(src ? resolveProblemMarkdownUrl(src, env.baseUrl) : '#')}" alt="${escapeAttribute(token.content)}">`;
 	};
 
-	return (content: string, baseUrl: string): string => markdown.render(content, { baseUrl });
+	return markdown;
 }

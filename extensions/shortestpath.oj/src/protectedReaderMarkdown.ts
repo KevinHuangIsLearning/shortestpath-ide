@@ -3,21 +3,12 @@
  *  Licensed under the GPL-3.0-or-later license. See LICENSE in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import MarkdownIt from 'markdown-it';
 import { createHighlighterCore } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
+import { createOnigurumaEngine } from 'shiki/engine/oniguruma';
 import type { ThemeRegistration } from 'shiki';
-import { createMarkdownRendererWithHighlighter } from './markdownRenderer';
+import { createProblemMarkdownParser, loadMarkdownThemes, markdownGrammars as grammars, type RenderEnvironment } from './markdownRenderer';
 
-const grammars = {
-	cpp: () => import('shiki/langs/cpp.mjs'),
-	python: () => import('shiki/langs/python.mjs'),
-	java: () => import('shiki/langs/java.mjs'),
-	javascript: () => import('shiki/langs/javascript.mjs'),
-	typescript: () => import('shiki/langs/typescript.mjs'),
-	bash: () => import('shiki/langs/bash.mjs'),
-	json: () => import('shiki/langs/json.mjs'),
-};
 // Include the embedded languages that were available with the eager C++ grammar.
 const aliases: Record<string, keyof typeof grammars | undefined> = {
 	cpp: 'cpp', 'c++': 'cpp', c: 'cpp', 'cpp-macro': 'cpp', glsl: 'cpp', sql: 'cpp', regexp: 'cpp', regex: 'cpp',
@@ -28,36 +19,42 @@ const aliases: Record<string, keyof typeof grammars | undefined> = {
 };
 
 /** Prepare only the grammars present in this surface, sharing them across later paints. */
-export function createProtectedMarkdownRenderer(getTheme: () => string | ThemeRegistration) {
-	const highlighter = createHighlighterCore({
-		themes: [import('shiki/themes/github-dark.mjs'), import('shiki/themes/github-light.mjs')],
+export function createProtectedMarkdownRenderer(getTheme: () => string | ThemeRegistration, loadWasm: () => Promise<ArrayBuffer | Uint8Array<ArrayBuffer>>) {
+	const parser = createProblemMarkdownParser(getTheme);
+	let highlighter: ReturnType<typeof createHighlighterCore> | undefined;
+	const getHighlighter = () => highlighter ??= createHighlighterCore({
+		themes: loadMarkdownThemes(),
 		langs: [],
-		engine: createJavaScriptRegexEngine(),
+		// Keep the JS engine available in webviews that cannot load local WASM.
+		engine: createOnigurumaEngine(loadWasm).catch(() => createJavaScriptRegexEngine()),
 	});
-	const renderer = highlighter.then(value => createMarkdownRendererWithHighlighter(value, getTheme));
-	const parser = new MarkdownIt({ html: false });
 	const loading = new Map<keyof typeof grammars, Promise<void>>();
-	const loadLanguages = async (languages: Set<string>) => {
-		await Promise.all([...languages].map(async language => {
+	const loadLanguages = async (languages: string[]) => {
+		const core = getHighlighter();
+		await Promise.all(languages.map(language => {
 			const grammar = Object.hasOwn(aliases, language) ? aliases[language] : undefined;
 			if (!grammar) { return; }
 			let pending = loading.get(grammar);
 			if (!pending) {
-				pending = (async () => { await (await highlighter).loadLanguage(await grammars[grammar]()); })();
+				pending = Promise.all([core, grammars[grammar]()]).then(([value, module]) => value.loadLanguage(module));
 				loading.set(grammar, pending);
 			}
-			await pending;
+			return pending;
 		}));
+		return core;
 	};
-	const prepare = async (markdown: string) => {
-		await loadLanguages(new Set(parser.parse(markdown, {}).filter(token => token.type === 'fence').map(token => token.info.trim().split(/\s+/g)[0])));
-		return renderer;
+	const render = async (markdown: string, baseUrl: string) => {
+		const env: RenderEnvironment = { baseUrl };
+		const tokens = parser.parse(markdown, env);
+		const languages = tokens.filter(token => token.type === 'fence').map(token => token.info.trim().split(/\s+/g)[0]);
+		if (languages.length) { env.highlighter = await loadLanguages(languages); }
+		return parser.renderer.render(tokens, parser.options, env);
 	};
-	prepare.highlight = async (code: string, language: string) => {
+	render.highlight = async (code: string, language: string) => {
 		if (!Object.hasOwn(aliases, language)) { return undefined; }
-		await loadLanguages(new Set([language]));
-		return (await highlighter).codeToHtml(code, { lang: language, theme: getTheme() });
+		const core = await loadLanguages([language]);
+		return core.codeToHtml(code, { lang: language, theme: getTheme() });
 	};
-	prepare.dispose = () => { void highlighter.then(value => value.dispose()); };
-	return prepare;
+	render.dispose = () => { void highlighter?.then(value => value.dispose()); };
+	return render;
 }

@@ -6,6 +6,7 @@
 import markdownItKatex from '@vscode/markdown-it-katex';
 import MarkdownIt from 'markdown-it';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { suite, test } from 'node:test';
 import type { ThemeRegistration } from 'shiki';
 import { registerLatexDelimiterMath } from '../markdownItLatexDelimiters';
@@ -42,7 +43,7 @@ suite('ShortestPath OJ editor code theme', () => {
 			],
 		});
 		let theme = makeTheme('#ff1234');
-		const render = await createProblemMarkdownRenderer(() => theme);
+		const render = await createProblemMarkdownRenderer(() => theme, () => readFile(require.resolve('../onig.wasm')));
 		const code = '```cpp\nif (value < 2) return 0; // <script>\n```';
 		const first = render(code, 'https://shortestpath.cn/');
 		theme = makeTheme('#12ff34');
