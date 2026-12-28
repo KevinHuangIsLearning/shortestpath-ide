@@ -12,6 +12,20 @@ const CopyPlugin = require('copy-webpack-plugin');
 const child_process = require('child_process');
 const fs = require('fs');
 
+const vditorSource = path.join(__dirname, 'node_modules', 'vditor', 'dist');
+
+/** @param {string} file */
+function isVditorRuntimeAsset(file) {
+	const name = path.relative(vditorSource, file).split(path.sep).join('/');
+	// Both problem-notes.js (also used by Draw) and markdown-editor.js use
+	// KaTeX and switch between these two highlight.js themes.
+	if (name.startsWith('js/highlight.js/styles/') && name.endsWith('.css')) {
+		return name.endsWith('/github.min.css') || name.endsWith('/github-dark.min.css');
+	}
+	return !name.endsWith('.d.ts') && name !== 'index.js' && name !== 'method.js'
+		&& !(name.startsWith('js/mathjax/') && name.endsWith('.js'));
+}
+
 /**@type {import('webpack').Configuration}*/
 const config = {
 	// allow-any-unicode-next-line
@@ -22,6 +36,8 @@ const config = {
 		// allow-any-unicode-next-line
 		// the bundle is stored in the 'dist' folder (check package.json), 📖 -> https://webpack.js.org/configuration/output/
 		path: path.resolve(__dirname, 'dist'),
+		// Other builds share dist. Clean only Vditor and obsolete extension chunks.
+		clean: { keep: file => !file.startsWith('vditor/') && !/^[^/]+\.extension\.js$/.test(file) },
 		filename: 'extension.js',
 		libraryTarget: 'commonjs2',
 		// devtoolModuleFilenameTemplate: '../[resource-path]',
@@ -59,14 +75,6 @@ const config = {
 						'--target', 'wasm32-unknown-unknown', '--crate-type', 'cdylib',
 						'-O', '-C', 'strip=symbols', 'src/output_comparison.rs', '-o', 'dist/output_comparison.wasm',
 					], { cwd: __dirname });
-					// Older builds copied these files directly under vditor/.
-					// Current references use vditor/dist/; remove only the old copy.
-					const vditorSource = path.join(__dirname, 'node_modules', 'vditor', 'dist');
-					for (const entry of fs.readdirSync(vditorSource)) {
-						if (entry !== 'dist') {
-							fs.rmSync(path.join(__dirname, 'dist', 'vditor', entry), { recursive: true, force: true });
-						}
-					}
 					const gitCommitHash =
 						child_process
 							.execSync('git rev-parse HEAD')
@@ -114,7 +122,7 @@ const config = {
 					to: 'frontend/index.html',
 				},
 				{ from: 'static', to: 'static', globOptions: { ignore: ['**/*.user.js'] } },
-				{ from: 'node_modules/vditor/dist', to: 'vditor/dist', info: { minimized: true } },
+				{ from: vditorSource, to: 'vditor/dist', filter: isVditorRuntimeAsset, info: { minimized: true } },
 				{ from: 'static/userscripts', to: 'static/userscripts', info: { minimized: true } },
 			],
 		}),
