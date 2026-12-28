@@ -23,7 +23,22 @@ function visit(file: string): void {
 		if (dependency) { visit(dependency.replace(/\.js$/, '.ts')); }
 	}
 }
-visit(path.join(root, 'src/vs/workbench/workbench.desktop.main.ts'));
+const desktop = path.join(root, 'src/vs/workbench/workbench.desktop.main.ts');
+visit(desktop);
+const startup = new Set(modules.keys());
+// Follow only the loader awaited by the extension host handshake. An unrelated
+// optional import must not make a missing customer or service look reachable.
+const entry = modules.get(desktop)!;
+for (const statement of entry.statements) {
+	if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) { continue; }
+	const call = statement.expression;
+	if (call.expression.getText(entry) !== 'ExtHostCustomersRegistry.setLoader') { continue; }
+	const loader = call.arguments[0];
+	assert.ok(ts.isArrowFunction(loader) && ts.isCallExpression(loader.body) && loader.body.expression.kind === ts.SyntaxKind.ImportKeyword);
+	const target = loader.body.arguments[0];
+	assert.ok(ts.isStringLiteral(target));
+	visit(path.resolve(path.dirname(desktop), target.text.replace(/\.js$/, '.ts')));
+}
 // Restoring extension API services must never restore the Chat sidebar.
 assert.ok(!modules.has(path.join(root, 'src/vs/workbench/contrib/chat/browser/chat.view.contribution.ts')), 'Chat view registration must stay outside the desktop import closure');
 const participantModule = modules.get(path.join(root, 'src/vs/workbench/contrib/chat/browser/chatParticipant.contribution.ts'));
@@ -38,6 +53,7 @@ for (const [file, source] of modules) {
 			const name = node.expression.getText(source);
 			const token = node.arguments[0];
 			if ((name === 'registerSingleton' || name === 'registerEditorWindowSessionsSingleton' || name === 'serviceCollection.set') && token && ts.isIdentifier(token)) {
+				assert.ok(startup.has(file), `Service registered too late: ${token.text} in ${file}`);
 				const files = services.get(token.text) ?? new Set<string>();
 				files.add(file); services.set(token.text, files);
 			}

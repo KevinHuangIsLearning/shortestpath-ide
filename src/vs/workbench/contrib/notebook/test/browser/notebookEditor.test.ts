@@ -22,7 +22,7 @@ import { IEditorGroupsService } from '../../../../services/editor/common/editorG
 import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { workbenchInstantiationService } from '../../../../test/browser/workbenchTestServices.js';
 import { NotebookEditor } from '../../browser/notebookEditor.js';
-import { getDefaultNotebookCreationOptions, NotebookEditorWidget } from '../../browser/notebookEditorWidget.js';
+import { getDefaultNotebookCreationOptions, NotebookEditorWidget } from '../../browser/notebookEditorWidgetImpl.js';
 import { INotebookEditorService } from '../../browser/services/notebookEditorService.js';
 import { INotebookService } from '../../common/notebookService.js';
 import { EDITOR_FONT_DEFAULTS } from '../../../../../editor/common/config/fontInfo.js';

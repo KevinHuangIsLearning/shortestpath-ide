@@ -69,7 +69,8 @@ import { AgentSessionsFilter } from '../../../browser/agentSessions/agentSession
 import { IAgentSessionsService } from '../../../browser/agentSessions/agentSessionsService.js';
 import { LocalChatAvailabilityService } from '../../../common/localChatAvailability.js';
 import { IAgentSession } from '../../../browser/agentSessions/agentSessionsModel.js';
-import { CLOUD_SANDBOX_REPOSITORY_OPTION_GROUP, CLOUD_SANDBOX_SELECT_REPOSITORY_COMMAND_ID, CLOUD_SANDBOX_SESSION_TYPE, EditorCloudSandboxContribution, EditorCloudSandboxSessionContribution } from '../../../browser/remoteAgentHost/editorCloudSandboxContribution.js';
+import { CLOUD_SANDBOX_REPOSITORY_OPTION_GROUP, CLOUD_SANDBOX_SELECT_REPOSITORY_COMMAND_ID, CLOUD_SANDBOX_SESSION_TYPE, EditorCloudSandboxSessionContribution } from '../../../browser/remoteAgentHost/editorCloudSandboxContribution.js';
+import { EditorCloudSandboxContribution } from '../../../browser/remoteAgentHost/remoteAgentHost.contribution.js';
 import { CloudSandboxSessionFeed } from '../../../browser/remoteAgentHost/cloudSandboxSessionFeed.js';
 import { getSubagentEditorResource } from '../../../browser/widget/chatContentParts/chatSubagentOpenChat.js';
 import '../../../browser/remoteAgentHost/remoteAgentHostChatContribution.js';
@@ -1966,7 +1967,7 @@ suite('Editor cloud sandbox discovery', () => {
 		{ name: 'the server distro', embedderIdentifier: 'server-distro', isSessionsWindow: false, expected: !isWeb },
 		{ name: 'the Agents Window', embedderIdentifier: undefined, isSessionsWindow: true, expected: false },
 	]) {
-		test(`only installs the editor sandbox adapter when supported in ${name}`, () => {
+		test(`only installs the editor sandbox adapter when supported in ${name}`, async () => {
 			const instantiationService = store.add(new TestInstantiationService());
 			instantiationService.stub(IWorkbenchEnvironmentService, { isSessionsWindow });
 			instantiationService.stub(IProductService, { embedderIdentifier });
@@ -1974,7 +1975,7 @@ suite('Editor cloud sandbox discovery', () => {
 			const createInstance = sinon.spy(instantiationService, 'createInstance');
 			store.add(toDisposable(() => createInstance.restore()));
 
-			store.add(instantiationService.createInstance(EditorCloudSandboxContribution));
+			await store.add(instantiationService.createInstance(EditorCloudSandboxContribution)).sandboxSessions;
 
 			assert.strictEqual(createInstance.calledWith(EditorCloudSandboxSessionContribution), expected);
 		});

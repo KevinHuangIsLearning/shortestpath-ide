@@ -26,6 +26,9 @@ import { createFileSystemProviderError, FileOperationError, FileOperationResult,
 import { TestInstantiationService } from '../../../../../../platform/instantiation/test/common/instantiationServiceMock.js';
 import { COPILOT_SANDBOX_ENABLED_KEY, IManagedSettingsService } from '../../../../../../platform/policy/common/copilotManagedSettings.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
+// History replay loads chat pill colors on demand. Initialize the workbench-wide
+// color registry before per-test disposable tracking when this suite runs alone.
+import '../../../../../../platform/theme/common/colorRegistry.js';
 import { IUriIdentityService } from '../../../../../../platform/uriIdentity/common/uriIdentity.js';
 import { IWorkspaceTrustManagementService, IWorkspaceTrustRequestService } from '../../../../../../platform/workspace/common/workspaceTrust.js';
 import { AgentHostPolicyContinuationService, IAgentHostPolicyContinuationPresenter } from '../../../browser/agentSessions/agentHost/agentHostPolicyContinuation.js';

@@ -31,7 +31,7 @@ import { EditorInput } from '../../../common/editor/editorInput.js';
 import { SELECT_KERNEL_ID } from './controller/coreActions.js';
 import { INotebookEditorOptions, INotebookEditorPane, INotebookEditorViewState } from './notebookBrowser.js';
 import { IBorrowValue, INotebookEditorService } from './services/notebookEditorService.js';
-import { NotebookEditorWidget } from './notebookEditorWidget.js';
+import { NotebookEditorWidget, notebookWidgetFactory } from './notebookEditorWidgetImpl.js';
 import { NotebooKernelActionViewItem } from './viewParts/notebookKernelView.js';
 import { NotebookTextModel } from '../common/model/notebookTextModel.js';
 import { CellKind, NOTEBOOK_EDITOR_ID, NotebookWorkingCopyTypeIdentifier } from '../common/notebookCommon.js';
@@ -277,7 +277,7 @@ export class NotebookEditor extends EditorPane implements INotebookEditorPane, I
 			// we need to hide it before getting a new widget
 			this._widget.value?.onWillHide();
 
-			this._widget = <IBorrowValue<NotebookEditorWidget>>this._instantiationService.invokeFunction(this._notebookWidgetService.retrieveWidget, this.group.id, input, undefined, this._pagePosition?.dimension, this.window);
+			this._widget = this._instantiationService.invokeFunction(this._notebookWidgetService.retrieveWidget, this.group.id, input, notebookWidgetFactory(undefined, this._pagePosition?.dimension, this.window));
 
 			if (this._rootElement && this._widget.value!.getDomNode()) {
 				this._rootElement.setAttribute('aria-flowto', this._widget.value!.getDomNode().id || '');

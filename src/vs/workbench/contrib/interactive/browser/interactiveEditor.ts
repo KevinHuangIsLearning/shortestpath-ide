@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import './media/interactive.css';
 import * as DOM from '../../../../base/browser/dom.js';
 import * as domStylesheets from '../../../../base/browser/domStylesheets.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
@@ -24,7 +23,7 @@ import { InteractiveEditorInput } from './interactiveEditorInput.js';
 import { ICellViewModel, INotebookEditorOptions, INotebookEditorViewState } from '../../notebook/browser/notebookBrowser.js';
 import { NotebookEditorExtensionsRegistry } from '../../notebook/browser/notebookEditorExtensions.js';
 import { IBorrowValue, INotebookEditorService } from '../../notebook/browser/services/notebookEditorService.js';
-import { NotebookEditorWidget } from '../../notebook/browser/notebookEditorWidget.js';
+import { NotebookEditorWidget, notebookWidgetFactory } from '../../notebook/browser/notebookEditorWidgetImpl.js';
 import { GroupsOrder, IEditorGroup, IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { ExecutionStateCellStatusBarContrib, TimerCellStatusBarContrib } from '../../notebook/browser/contrib/cellStatusBar/executionStatusBarItemController.js';
 import { INotebookKernelService } from '../../notebook/common/notebookKernelService.js';
@@ -57,7 +56,6 @@ import { IExtensionService } from '../../../services/extensions/common/extension
 import { isEqual } from '../../../../base/common/resources.js';
 import { NotebookFindContrib } from '../../notebook/browser/contrib/find/notebookFindWidget.js';
 import { INTERACTIVE_WINDOW_EDITOR_ID } from '../../notebook/common/notebookCommon.js';
-import './interactiveEditor.css';
 import { IEditorOptions } from '../../../../editor/common/config/editorOptions.js';
 import { deepClone } from '../../../../base/common/objects.js';
 import { ContentHoverController } from '../../../../editor/contrib/hover/browser/contentHoverController.js';
@@ -65,7 +63,7 @@ import { GlyphHoverController } from '../../../../editor/contrib/hover/browser/g
 import { ReplInputHintContentWidget } from './replInputHintContentWidget.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { INLINE_CHAT_ID } from '../../inlineChat/common/inlineChat.js';
-import { ReplEditorControl } from '../../replNotebook/browser/replEditor.js';
+import type { ReplEditorControl } from '../../replNotebook/browser/replEditorControl.js';
 
 const DECORATION_KEY = 'interactiveInputDecoration';
 const INTERACTIVE_EDITOR_VIEW_STATE_PREFERENCE_KEY = 'InteractiveEditorViewState';
@@ -366,7 +364,7 @@ export class InteractiveEditor extends EditorPane implements IEditorPaneWithScro
 
 		this._widgetDisposableStore.clear();
 
-		this._notebookWidget = <IBorrowValue<NotebookEditorWidget>>this._instantiationService.invokeFunction(this._notebookWidgetService.retrieveWidget, this.group.id, notebookInput, {
+		this._notebookWidget = this._instantiationService.invokeFunction(this._notebookWidgetService.retrieveWidget, this.group.id, notebookInput, notebookWidgetFactory({
 			isReplHistory: true,
 			isReadOnly: true,
 			contributions: NotebookEditorExtensionsRegistry.getSomeEditorContributions([
@@ -392,7 +390,7 @@ export class InteractiveEditor extends EditorPane implements IEditorPaneWithScro
 			]),
 			options: this._notebookOptions,
 			codeWindow: this.window
-		}, undefined, this.window);
+		}));
 
 		this._codeEditorWidget = this._instantiationService.createInstance(CodeEditorWidget, this._inputEditorContainer, this._editorOptions, {
 			...{

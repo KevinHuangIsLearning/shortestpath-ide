@@ -9,7 +9,7 @@ import { IStorageService } from '../../../../../platform/storage/common/storage.
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { IThemeService, registerThemingParticipant } from '../../../../../platform/theme/common/themeService.js';
 import { EditorPaneSelectionChangeReason, EditorPaneSelectionCompareResult, IEditorOpenContext, IEditorPaneScrollPosition, IEditorPaneSelection, IEditorPaneSelectionChangeEvent, IEditorPaneWithScrolling, IEditorPaneWithSelection } from '../../../../common/editor.js';
-import { getDefaultNotebookCreationOptions } from '../notebookEditorWidget.js';
+import { getDefaultNotebookCreationOptions } from '../notebookEditorWidgetImpl.js';
 import { IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
 import { NotebookDiffEditorInput } from '../../common/notebookDiffEditorInput.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';

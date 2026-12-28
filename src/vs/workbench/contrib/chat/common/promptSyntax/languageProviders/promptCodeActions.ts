@@ -9,14 +9,13 @@ import { CodeAction, CodeActionContext, CodeActionList, CodeActionProvider, IWor
 import { ITextModel } from '../../../../../../editor/common/model.js';
 import { localize } from '../../../../../../nls.js';
 import { ILanguageModelToolsService } from '../../tools/languageModelToolsService.js';
-import { getPromptsTypeForLanguageId, PromptsType } from '../promptTypes.js';
+import { getPromptsTypeForLanguageId, MARKERS_OWNER_ID, PromptsType, PromptValidatorMarkerCode } from '../promptTypes.js';
 import { IPromptsService } from '../service/promptsService.js';
 import { parseCommaSeparatedList, ParsedPromptFile, PromptHeaderAttributes } from '../promptFileParser.js';
 import { Selection } from '../../../../../../editor/common/core/selection.js';
 import { Lazy } from '../../../../../../base/common/lazy.js';
 import { LEGACY_MODE_FILE_EXTENSION } from '../config/promptFileLocations.js';
 import { IFileService } from '../../../../../../platform/files/common/files.js';
-import { MARKERS_OWNER_ID, PromptValidatorMarkerCode } from './promptValidator.js';
 import { IMarkerData, IMarkerService } from '../../../../../../platform/markers/common/markers.js';
 import { CodeActionKind } from '../../../../../../editor/contrib/codeAction/common/types.js';
 import { getTarget, isVSCodeOrDefaultTarget } from './promptFileAttributes.js';

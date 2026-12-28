@@ -41,7 +41,8 @@ import { PANEL_BORDER } from '../../../common/theme.js';
 import { ResourceNotebookCellEdit } from '../../bulkEdit/browser/bulkCellEdits.js';
 import { ReplEditorSettings, INTERACTIVE_INPUT_CURSOR_BOUNDARY } from './interactiveCommon.js';
 import { IInteractiveDocumentService, InteractiveDocumentService } from './interactiveDocumentService.js';
-import { InteractiveEditor } from './interactiveEditor.js';
+import './media/interactive.css';
+import './interactiveEditor.css';
 import { InteractiveEditorInput } from './interactiveEditorInput.js';
 import { IInteractiveHistoryService, InteractiveHistoryService } from './interactiveHistoryService.js';
 import { NOTEBOOK_EDITOR_WIDGET_ACTION_WEIGHT } from '../../notebook/browser/controller/coreActions.js';
@@ -59,15 +60,15 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { IWorkingCopyIdentifier } from '../../../services/workingCopy/common/workingCopy.js';
 import { IWorkingCopyEditorHandler, IWorkingCopyEditorService } from '../../../services/workingCopy/common/workingCopyEditorService.js';
-import { isReplEditorControl, ReplEditorControl } from '../../replNotebook/browser/replEditor.js';
+import { isReplEditorControl, ReplEditorControl } from '../../replNotebook/browser/replEditorControl.js';
 import { getInlineChatController } from '../../inlineChat/browser/inlineChatSessionService.js';
 import { IsLinuxContext, IsWindowsContext } from '../../../../platform/contextkey/common/contextkeys.js';
 
 const interactiveWindowCategory: ILocalizedString = localize2('interactiveWindow', "Interactive Window");
 
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		InteractiveEditor,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./interactiveEditor.js')).InteractiveEditor,
 		INTERACTIVE_WINDOW_EDITOR_ID,
 		'Interactive Window'
 	),

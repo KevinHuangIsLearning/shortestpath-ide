@@ -27,8 +27,8 @@ import { listErrorForeground, listWarningForeground } from '../../../../../../pl
 import { IThemeService } from '../../../../../../platform/theme/common/themeService.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../../../common/contributions.js';
 import { IEditorPane } from '../../../../../common/editor.js';
-import { CellFoldingState, CellRevealType, ICellModelDecorations, ICellModelDeltaDecorations, ICellViewModel, INotebookEditor, INotebookEditorOptions, INotebookEditorPane, INotebookViewModel } from '../../notebookBrowser.js';
-import { NotebookEditor } from '../../notebookEditor.js';
+import { CellFoldingState, CellRevealType, ICellModelDecorations, ICellModelDeltaDecorations, ICellViewModel, INotebookEditor, INotebookEditorOptions, INotebookEditorPane, INotebookViewModel, isNotebookEditorPane } from '../../notebookBrowser.js';
+import type { NotebookEditor } from '../../notebookEditor.js';
 import { INotebookCellOutlineDataSource, NotebookCellOutlineDataSource } from '../../viewModel/notebookOutlineDataSource.js';
 import { CellKind, NotebookCellsChangeType, NotebookSetting } from '../../../common/notebookCommon.js';
 import { IEditorService, SIDE_GROUP } from '../../../../../services/editor/common/editorService.js';
@@ -834,7 +834,7 @@ export class NotebookOutlineCreator implements IOutlineCreator<NotebookEditor, O
 	}
 
 	matches(candidate: IEditorPane): candidate is NotebookEditor {
-		return candidate.getId() === NotebookEditor.ID;
+		return isNotebookEditorPane(candidate);
 	}
 
 	async createOutline(editor: INotebookEditorPane, target: OutlineTarget, cancelToken: CancellationToken): Promise<IOutline<OutlineEntry> | undefined> {

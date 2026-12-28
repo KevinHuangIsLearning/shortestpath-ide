@@ -26,7 +26,7 @@ import { ChatView, NewChatView } from '../../../../browser/chat/chatView.js';
 import { NewChatInSessionWidget } from '../../../../browser/chat/newChatInSessionWidget.js';
 import { NewChatWidget } from '../../../../browser/chat/newChatWidget.js';
 import { SharedChatInputComposer } from '../../../../browser/chat/sharedChatInputComposer.js';
-import { ChatEditorView } from '../../../../browser/chatEditor/chatEditor.js';
+import { ChatEditorView } from '../../../../browser/chatEditor/chatEditorView.js';
 import { ChatEditorContent } from '../../../../browser/chatEditor/chatEditorContent.js';
 import { ChatGroupView } from '../../../../browser/parts/chatGroupView.js';
 import { SessionsList } from '../../../../browser/views/sessionsList.js';

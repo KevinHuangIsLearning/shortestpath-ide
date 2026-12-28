@@ -26,10 +26,11 @@ import { ChatInteractivity, DEFAULT_CHAT_CAPABILITIES, IChat, ISession, ISession
 import { ISendRequestOptions } from '../../../common/sessionsManagement.js';
 import { IChatMovedEvent, ISessionChangeEvent, SessionResourceResolveReason } from '../../../common/sessionsProvider.js';
 import { BaseAgentHostSessionsProvider } from '../../agentHost/browser/baseAgentHostSessionsProvider.js';
+import { CLOUD_SANDBOX_TASK_PROVIDER_ID } from '../../copilotChatSessions/common/copilotChatSessions.js';
 import { CloudSandboxSessionsProvider } from './cloudSandboxSessionsProvider.js';
 import { RemoteAgentHostSessionsProvider } from './remoteAgentHostSessionsProvider.js';
 
-export const CLOUD_SANDBOX_TASK_PROVIDER_ID = 'agenthost-cloud-tasks';
+export { CLOUD_SANDBOX_TASK_PROVIDER_ID };
 
 interface ITaskActions {
 	readonly accountKey: () => string | undefined;

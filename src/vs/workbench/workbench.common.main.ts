@@ -7,7 +7,7 @@
 
 import '../editor/editor.all.js';
 
-import './api/browser/extensionHost.contribution.js';
+import './api/browser/extensionPoints.js';
 import './browser/workbench.contribution.js';
 import './browser/workbench.zenMode.contribution.js';
 

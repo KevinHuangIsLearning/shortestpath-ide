@@ -32,7 +32,6 @@ import { IChatSessionsService, SessionType } from '../../../common/chatSessionsS
 import { ChatAgentLocation, CONTINUE_AGENT_HOST_CHAT_IN_COPILOT_ACTION_ID } from '../../../common/constants.js';
 import { IChatModelInputState } from '../../../common/model/chatModel.js';
 import { IChatWidget, IChatWidgetService } from '../../chat.js';
-import { readAgentHostSavedChat, savedChatDraftInput } from './agentHostPolicyUnavailableSession.js';
 
 export const IAgentHostPolicyContinuationPresenter = createDecorator<IAgentHostPolicyContinuationPresenter>('agentHostPolicyContinuationPresenter');
 
@@ -129,6 +128,7 @@ export class AgentHostPolicyContinuationService extends Disposable implements IA
 		if (!await this._chatSessionsService.canResolveChatSession(SessionType.AgentHostCopilot)) {
 			throw new Error(localize('agentHost.policyContinuation.unavailable', "Copilot Agent Host is not available. Your original conversation is still available."));
 		}
+		const { readAgentHostSavedChat, savedChatDraftInput } = await import('./agentHostPolicyUnavailableSession.js');
 		ensureSourceCurrent();
 		const saved = await readAgentHostSavedChat(resource, this._connection, this._connections, CancellationToken.None);
 		ensureSourceCurrent();

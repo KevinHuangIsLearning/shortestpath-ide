@@ -6,6 +6,7 @@
 import { localize } from '../../../../../nls.js';
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { isWeb } from '../../../../../base/common/platform.js';
 import { PolicyCategory } from '../../../../../base/common/policy.js';
 import { AgentHostOpenOnWebAndMobileSettingId } from '../../../../../platform/agentHost/common/agentService.js';
 import { CloudSandboxAutoConnectOnOpenSettingId, CloudSandboxPortForwardingEnabledSettingId, CloudSandboxSessionFeedEnabledSettingId, ICloudSandboxAgentHostService, ICloudSandboxApiService, ICloudSandboxDraftPreparationService } from '../../../../../platform/agentHost/common/cloudSandboxAgentHost.js';
@@ -13,17 +14,23 @@ import { IRemoteAgentHostService, RemoteAgentHostsEnabledSettingId, WorkspaceRem
 import { AgentHostConfigurationSyncScope, ConfigurationScope, Extensions as ConfigurationExtensions, IConfigurationRegistry } from '../../../../../platform/configuration/common/configurationRegistry.js';
 import { InstantiationType, registerSingleton } from '../../../../../platform/instantiation/common/extensions.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { IProductService } from '../../../../../platform/product/common/productService.js';
 import { Registry } from '../../../../../platform/registry/common/platform.js';
-import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../../common/contributions.js';
+import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../../common/contributions.js';
+import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
 import { CloudSandboxAgentHostService } from './cloudSandboxAgentHostService.js';
 import { CloudSandboxApiService } from './cloudSandboxApiService.js';
 import { CloudSandboxDraftPreparationService } from './cloudSandboxDraftPreparationService.js';
 import { CloudSandboxModelCatalogService, ICloudSandboxModelCatalogService } from './cloudSandboxModels.js';
 import { CloudSandboxTelemetryService, ICloudSandboxTelemetryService } from './cloudSandboxTelemetry.js';
-import { EditorCloudSandboxContribution } from './editorCloudSandboxContribution.js';
+import type { EditorCloudSandboxSessionContribution } from './editorCloudSandboxContribution.js';
 import { EditorExtensionRemoteAgentHostsContribution } from './editorExtensionRemoteAgentHosts.js';
 import './remoteAgentHostActivation.js';
 // Keep services and commands available before loading the per-connection handlers.
+import './cloudSandboxStartupError.js';
+import '../agentSessions/agentHost/agentHostHookWarnings.js';
+import '../agentSessions/agentHost/agentHostManagedPluginRetry.js';
+import '../chatManagement/modelRoutersEditorInput.js';
 import '../agentSessions/agentHost/agentHostLocalModelSupport.js';
 import '../agentSessions/agentHost/agentHostSessionWorkingDirectorySynchronizer.js';
 import '../agentSessions/agentHost/agentHostShellInitSynchronizer.js';
@@ -80,6 +87,31 @@ class RemoteAgentHostChatLoader extends Disposable {
 		// An earlier contribution may already have started a connection during restore.
 		if (hosts.connections.length || hosts.pendingConnections.length) {
 			void load().catch(onUnexpectedError);
+		}
+	}
+}
+
+export class EditorCloudSandboxContribution extends Disposable implements IWorkbenchContribution {
+	static readonly ID = 'workbench.contrib.editorCloudSandbox';
+
+	readonly sandboxSessions: Promise<EditorCloudSandboxSessionContribution | undefined> | undefined;
+
+	constructor(
+		@IWorkbenchEnvironmentService environmentService: IWorkbenchEnvironmentService,
+		@IInstantiationService instantiationService: IInstantiationService,
+		@IProductService productService: IProductService,
+	) {
+		super();
+		// Check support before importing discovery and history replay. Server-web and
+		// ShortestPath do not ship the GitHub authentication provider they require.
+		const isServerWeb = isWeb && productService.embedderIdentifier === 'server-distro';
+		if (!environmentService.isSessionsWindow && !isServerWeb && !productService.shortestPathVersion) {
+			this.sandboxSessions = import('./editorCloudSandboxContribution.js').then(({ EditorCloudSandboxSessionContribution }) =>
+				this._store.isDisposed ? undefined : this._register(instantiationService.createInstance(EditorCloudSandboxSessionContribution))
+			).catch(error => {
+				onUnexpectedError(error);
+				return undefined;
+			});
 		}
 	}
 }

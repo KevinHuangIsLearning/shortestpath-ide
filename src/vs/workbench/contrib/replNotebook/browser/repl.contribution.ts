@@ -50,7 +50,9 @@ import { IS_COMPOSITE_NOTEBOOK, MOST_RECENT_REPL_EDITOR, NOTEBOOK_CELL_LIST_FOCU
 import { NotebookEditorInputOptions } from '../../notebook/common/notebookEditorInput.js';
 import { INotebookEditorModelResolverService } from '../../notebook/common/notebookEditorModelResolverService.js';
 import { INotebookService } from '../../notebook/common/notebookService.js';
-import { isReplEditorControl, ReplEditor, ReplEditorControl } from './replEditor.js';
+import './media/interactive.css';
+import './interactiveEditor.css';
+import { isReplEditorControl, ReplEditorControl } from './replEditorControl.js';
 import { ReplEditorHistoryAccessibilityHelp, ReplEditorInputAccessibilityHelp } from './replEditorAccessibilityHelp.js';
 import { ReplEditorInput } from './replEditorInput.js';
 
@@ -86,8 +88,8 @@ class ReplEditorSerializer implements IEditorSerializer {
 }
 
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		ReplEditor,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./replEditor.js')).ReplEditor,
 		REPL_EDITOR_ID,
 		'REPL Editor'
 	),

@@ -34,8 +34,8 @@ import { IKeybindingService } from '../../../../platform/keybinding/common/keybi
 import { ResultKind } from '../../../../platform/keybinding/common/keybindingResolver.js';
 import { applyZoom, zoomIn, zoomOut } from '../../../../platform/window/electron-browser/window.js';
 import { IIssueFormService, IssueReporterData, IssueReporterLayout, issueReporterLayoutSettingId } from '../common/issue.js';
-import { IssueReporter } from './issueReporterService.js';
 import type { IssueReporterController } from './issueReporterController.js';
+import type { IssueReporter } from './issueReporterService.js';
 import { localize } from '../../../../nls.js';
 import { logSettingExperimentTrigger } from '../../../../platform/telemetry/common/experimentTrigger.js';
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
@@ -454,7 +454,10 @@ export class NativeIssueFormService extends IssueFormService implements IIssueFo
 	 * window on the active window via `getActiveWindowPosition()`.
 	 */
 	override async openAuxIssueReporterLegacy(data: IssueReporterData): Promise<void> {
-		const bounds = await this.nativeHostService.getActiveWindowPosition();
+		const [bounds, { IssueReporter }] = await Promise.all([
+			this.nativeHostService.getActiveWindowPosition(),
+			import('./issueReporterService.js'),
+		]);
 		await this.openAuxIssueReporter(data, bounds);
 
 		if (this.issueReporterWindow) {

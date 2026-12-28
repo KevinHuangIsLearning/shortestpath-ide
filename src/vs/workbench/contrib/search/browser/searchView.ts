@@ -56,7 +56,7 @@ import { IViewPaneOptions, ViewPane } from '../../../browser/parts/views/viewPan
 import { IEditorPane } from '../../../common/editor.js';
 import { Memento } from '../../../common/memento.js';
 import { IViewDescriptorService } from '../../../common/views.js';
-import { NotebookEditor } from '../../notebook/browser/notebookEditor.js';
+import { isNotebookEditorPane } from '../../notebook/browser/notebookBrowser.js';
 import { ExcludePatternInputWidget, IncludePatternInputWidget } from './patternInputWidget.js';
 import { IFindInFilesArgs } from './searchActionsBase.js';
 import { searchDetailsIcon } from './searchIcons.js';
@@ -2340,7 +2340,7 @@ export class SearchView extends ViewPane {
 			return;
 		}
 
-		if (editor instanceof NotebookEditor) {
+		if (isNotebookEditorPane(editor)) {
 			const elemParent = element.parent() as INotebookFileInstanceMatch;
 			if (isSearchTreeMatch(element)) {
 				if (isIMatchInNotebook(element)) {

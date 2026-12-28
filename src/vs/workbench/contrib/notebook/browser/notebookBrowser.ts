@@ -25,6 +25,7 @@ import { NotebookTextModel } from '../common/model/notebookTextModel.js';
 import { CellKind, ICellOutput, INotebookCellStatusBarItem, INotebookRendererInfo, INotebookFindOptions, IOrderedMimeType, NotebookCellInternalMetadata, NotebookCellMetadata, NOTEBOOK_EDITOR_ID, NOTEBOOK_DIFF_EDITOR_ID } from '../common/notebookCommon.js';
 import { isCompositeNotebookEditorInput } from '../common/notebookEditorInput.js';
 import { INotebookKernel } from '../common/notebookKernelService.js';
+import type { NotebookEditor } from './notebookEditor.js';
 import { NotebookOptions } from './notebookOptions.js';
 import { cellRangesToIndexes, ICellRange, reduceCellRanges } from '../common/notebookRange.js';
 import { IWebviewElement } from '../../webview/browser/webview.js';
@@ -926,13 +927,17 @@ export enum CursorAtLineBoundary {
 	Both
 }
 
+export function isNotebookEditorPane(editorPane: IEditorPane | undefined): editorPane is NotebookEditor {
+	return editorPane?.getId() === NOTEBOOK_EDITOR_ID;
+}
+
 export function getNotebookEditorFromEditorPane(editorPane?: IEditorPane): INotebookEditor | undefined {
 	if (!editorPane) {
 		return;
 	}
 
-	if (editorPane.getId() === NOTEBOOK_EDITOR_ID) {
-		return editorPane.getControl() as INotebookEditor | undefined;
+	if (isNotebookEditorPane(editorPane)) {
+		return editorPane.getControl();
 	}
 
 	if (editorPane.getId() === NOTEBOOK_DIFF_EDITOR_ID) {

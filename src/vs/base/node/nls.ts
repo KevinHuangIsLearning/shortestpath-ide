@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { join } from '../common/path.js';
-import { promises } from 'fs';
+import { constants, promises } from 'fs';
 import { createHash } from 'crypto';
 import { mark } from '../common/performance.js';
 import { ILanguagePack, ILanguagePacks, INLSConfiguration } from '../../nls.js';
@@ -139,19 +139,29 @@ export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPa
 		// Only seed a fresh cache when both the build indices and the installed
 		// translations match. Rebuild from source after a reported cache failure.
 		const bundled = bundledTranslations.get(mainLanguagePackPath);
-		const prepared = bundled && nlsMetadataHash && !cacheCorrupted
-			? await promises.readFile(join(nlsMetadataPath, bundledMessagesFileName(nlsMetadataHash, bundled.hash))).catch(() => undefined)
-			: undefined;
-		const messages = prepared ?? localizeMessages(...await Promise.all([
-			metadata?.[0] ?? promises.readFile(keysPath),
-			metadata?.[1] ?? promises.readFile(messagesPath),
-			bundled?.content ?? promises.readFile(mainLanguagePackPath)
-		]));
-
 		await promises.mkdir(commitLanguagePackCachePath, { recursive: true });
 
+		const writeMessages = async (): Promise<void> => {
+			if (bundled && nlsMetadataHash && !cacheCorrupted) {
+				const prepared = join(nlsMetadataPath, bundledMessagesFileName(nlsMetadataHash, bundled.hash));
+				try {
+					// Clone on supporting filesystems, otherwise copy without a JS buffer.
+					await promises.copyFile(prepared, languagePackMessagesFile, constants.COPYFILE_FICLONE);
+					return;
+				} catch {
+					// A missing or unreadable build artifact can be regenerated locally.
+				}
+			}
+			const messages = localizeMessages(...await Promise.all([
+				metadata?.[0] ?? promises.readFile(keysPath),
+				metadata?.[1] ?? promises.readFile(messagesPath),
+				bundled?.content ?? promises.readFile(mainLanguagePackPath)
+			]));
+			await promises.writeFile(languagePackMessagesFile, messages);
+		};
+
 		await Promise.all([
-			promises.writeFile(languagePackMessagesFile, messages),
+			writeMessages(),
 			promises.writeFile(translationsConfigFile, JSON.stringify(languagePack.translations), 'utf-8')
 		]);
 

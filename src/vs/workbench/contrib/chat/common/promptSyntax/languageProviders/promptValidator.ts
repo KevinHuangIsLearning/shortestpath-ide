@@ -12,7 +12,7 @@ import { ChatMode, IChatMode, IChatModeService } from '../../chatModes.js';
 import { ChatModeKind } from '../../constants.js';
 import { ILanguageModelChatMetadata, ILanguageModelsService } from '../../languageModels.js';
 import { ILanguageModelToolsService, isToolSet, SpecedToolAliases, VSCodeToolReference } from '../../tools/languageModelToolsService.js';
-import { PromptsType, Target } from '../promptTypes.js';
+import { PromptsType, PromptValidatorMarkerCode, Target } from '../promptTypes.js';
 import { IMapValue, ISequenceValue, IHeaderAttribute, IScalarValue, isPromptFileTildePath, parseCommaSeparatedList, ParsedPromptFile, PromptHeader, IValue, PromptHeaderAttributes } from '../promptFileParser.js';
 import { IFileService } from '../../../../../../platform/files/common/files.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
@@ -32,15 +32,7 @@ import { getAgentFileModelReasoningEfforts, resolveAgentFileModelIdentifier, res
 import { getEffectiveAgentFileToolAvailability, resolveAgentFileToolIdentifiers, resolveAgentFileTools } from './promptToolResolver.js';
 import { getEffectiveAgentFileSkillAvailability, resolveAgentFileSkillIdentifiers, resolveAgentFileSkills } from './promptSkillResolver.js';
 
-export const MARKERS_OWNER_ID = 'prompts-diagnostics-provider';
-
-export const enum PromptValidatorMarkerCode {
-	MissingGithubMcpServer = 'promptValidator.missingGithubMcpServer',
-	MissingPlaywrightMcpServer = 'promptValidator.missingPlaywrightMcpServer',
-	UnknownExtensionReference = 'promptValidator.unknownExtensionReference',
-	UnknownMcpServerReference = 'promptValidator.unknownMcpServerReference',
-	UnknownExtensionOrMcpServerReference = 'promptValidator.unknownExtensionOrMcpServerReference'
-}
+export { MARKERS_OWNER_ID, PromptValidatorMarkerCode } from '../promptTypes.js';
 
 export class PromptValidator {
 	constructor(

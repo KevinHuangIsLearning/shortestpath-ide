@@ -27,9 +27,12 @@ let product: IProductConfiguration;
 // Native sandbox environment
 const vscodeGlobal = (globalThis as { vscode?: { context?: { configuration(): ISandboxConfiguration | undefined } } }).vscode;
 if (typeof vscodeGlobal !== 'undefined' && typeof vscodeGlobal.context !== 'undefined') {
-	const configuration: ISandboxConfiguration | undefined = vscodeGlobal.context.configuration();
+	// Both desktop entry points already published the product before importing
+	// the workbench. Avoid copying the full window configuration (including NLS)
+	// across the context bridge again. Other sandbox hosts may omit the global.
+	const configuration = (globalThis._VSCODE_PRODUCT_JSON as IProductConfiguration | undefined) ?? vscodeGlobal.context.configuration()?.product;
 	if (configuration) {
-		product = configuration.product;
+		product = configuration;
 	} else {
 		throw new Error('Sandbox: unable to resolve product configuration from preload script.');
 	}

@@ -17,16 +17,13 @@ import { IInstantiationService } from '../../../../../platform/instantiation/com
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
-import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
 import { EditorPane } from '../../../../browser/parts/editor/editorPane.js';
-import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../../common/contributions.js';
 import { IEditorOpenContext } from '../../../../common/editor.js';
 import { IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
-import { IEditorResolverService, RegisteredEditorPriority } from '../../../../services/editor/common/editorResolverService.js';
-import { CellUri, NOTEBOOK_OUTPUT_EDITOR_ID } from '../../common/notebookCommon.js';
+import { NOTEBOOK_OUTPUT_EDITOR_ID } from '../../common/notebookCommon.js';
 import { INotebookService } from '../../common/notebookService.js';
 import { CellEditState, IBaseCellEditorOptions, ICellOutputViewModel, ICommonCellInfo, IGenericCellViewModel, IInsetRenderOutput, INotebookEditorCreationOptions, RenderOutputType } from '../notebookBrowser.js';
-import { getDefaultNotebookCreationOptions } from '../notebookEditorWidget.js';
+import { getDefaultNotebookCreationOptions } from '../notebookEditorWidgetImpl.js';
 import { NotebookOptions } from '../notebookOptions.js';
 import { BackLayerWebView, INotebookDelegateForWebview } from '../view/renderers/backLayerWebView.js';
 import { NotebookOutputEditorInput } from './notebookOutputEditorInput.js';
@@ -339,52 +336,3 @@ export class NotebookOutputEditor extends EditorPane implements INotebookDelegat
 		super.dispose();
 	}
 }
-
-export class NotebookOutputEditorContribution implements IWorkbenchContribution {
-
-	static readonly ID = 'workbench.contribution.notebookOutputEditorContribution';
-
-	constructor(
-		@IEditorResolverService editorResolverService: IEditorResolverService,
-		@IInstantiationService private readonly instantiationService: IInstantiationService,
-		@IUriIdentityService private readonly uriIdentityService: IUriIdentityService,) {
-		editorResolverService.registerEditor(
-			`${Schemas.vscodeNotebookCellOutput}:/**`,
-			{
-				id: 'notebookOutputEditor',
-				label: 'Notebook Output Editor',
-				priority: RegisteredEditorPriority.default
-			},
-			{
-				canSupportResource: (resource: URI) => {
-					if (resource.scheme === Schemas.vscodeNotebookCellOutput) {
-						const params = new URLSearchParams(resource.query);
-						return params.get('openIn') === 'notebookOutputEditor';
-					}
-					return false;
-				}
-			},
-			{
-				createEditorInput: async ({ resource, options }) => {
-					const outputUriData = CellUri.parseCellOutputUri(resource);
-					if (!outputUriData || !outputUriData.notebook || outputUriData.cellIndex === undefined || outputUriData.outputIndex === undefined || !outputUriData.outputId) {
-						throw new Error('Invalid output uri for notebook output editor');
-					}
-
-					const notebookUri = this.uriIdentityService.asCanonicalUri(outputUriData.notebook);
-					const cellIndex = outputUriData.cellIndex;
-					const outputId = outputUriData.outputId;
-					const outputIndex = outputUriData.outputIndex;
-
-					const editorInput = this.instantiationService.createInstance(NotebookOutputEditorInput, notebookUri, cellIndex, outputId, outputIndex);
-					return {
-						editor: editorInput,
-						options: options
-					};
-				}
-			}
-		);
-	}
-}
-
-registerWorkbenchContribution2(NotebookOutputEditorContribution.ID, NotebookOutputEditorContribution, WorkbenchPhase.BlockRestore);

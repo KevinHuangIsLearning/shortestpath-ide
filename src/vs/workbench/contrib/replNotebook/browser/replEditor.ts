@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import './media/interactive.css';
 import * as DOM from '../../../../base/browser/dom.js';
 import * as domStylesheets from '../../../../base/browser/domStylesheets.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
@@ -22,7 +21,7 @@ import { getSimpleEditorOptions } from '../../codeEditor/browser/simpleEditorOpt
 import { ICellViewModel, INotebookEditorOptions, INotebookEditorViewState, INotebookViewCellsUpdateEvent } from '../../notebook/browser/notebookBrowser.js';
 import { NotebookEditorExtensionsRegistry } from '../../notebook/browser/notebookEditorExtensions.js';
 import { IBorrowValue, INotebookEditorService } from '../../notebook/browser/services/notebookEditorService.js';
-import { getDefaultNotebookCreationOptions, NotebookEditorWidget } from '../../notebook/browser/notebookEditorWidget.js';
+import { getDefaultNotebookCreationOptions, NotebookEditorWidget, notebookWidgetFactory } from '../../notebook/browser/notebookEditorWidgetImpl.js';
 import { GroupsOrder, IEditorGroup, IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { ExecutionStateCellStatusBarContrib, TimerCellStatusBarContrib } from '../../notebook/browser/contrib/cellStatusBar/executionStatusBarItemController.js';
 import { INotebookKernelService } from '../../notebook/common/notebookKernelService.js';
@@ -50,7 +49,6 @@ import { IExtensionService } from '../../../services/extensions/common/extension
 import { isEqual } from '../../../../base/common/resources.js';
 import { NotebookFindContrib } from '../../notebook/browser/contrib/find/notebookFindWidget.js';
 import { REPL_EDITOR_ID } from '../../notebook/common/notebookCommon.js';
-import './interactiveEditor.css';
 import { IEditorOptions } from '../../../../editor/common/config/editorOptions.js';
 import { deepClone } from '../../../../base/common/objects.js';
 import { GlyphHoverController } from '../../../../editor/contrib/hover/browser/glyphHoverController.js';
@@ -58,7 +56,7 @@ import { ContentHoverController } from '../../../../editor/contrib/hover/browser
 import { ReplEditorInput } from './replEditorInput.js';
 import { ReplInputHintContentWidget } from '../../interactive/browser/replInputHintContentWidget.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
-import { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
+import type { ReplEditorControl } from './replEditorControl.js';
 import { localize } from '../../../../nls.js';
 import { NotebookViewModel } from '../../notebook/browser/viewModel/notebookViewModelImpl.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
@@ -356,7 +354,7 @@ export class ReplEditor extends EditorPane implements IEditorPaneWithScrolling {
 
 		this._widgetDisposableStore.clear();
 
-		this._notebookWidget = <IBorrowValue<NotebookEditorWidget>>this._instantiationService.invokeFunction(this._notebookWidgetService.retrieveWidget, this.group.id, input, {
+		this._notebookWidget = this._instantiationService.invokeFunction(this._notebookWidgetService.retrieveWidget, this.group.id, input, notebookWidgetFactory({
 			isReplHistory: true,
 			isReadOnly: true,
 			contributions: NotebookEditorExtensionsRegistry.getSomeEditorContributions([
@@ -382,7 +380,7 @@ export class ReplEditor extends EditorPane implements IEditorPaneWithScrolling {
 			]),
 			options: this._notebookOptions,
 			codeWindow: this.window
-		}, undefined, this.window);
+		}));
 
 		const skipContributions = [
 			'workbench.notebook.cellToolbar',
@@ -763,11 +761,4 @@ export class ReplEditor extends EditorPane implements IEditorPaneWithScrolling {
 			this._codeEditorWidget :
 			this._notebookWidget.value.activeCodeEditor;
 	}
-}
-
-export type ReplEditorControl = { activeCodeEditor: ICodeEditor | undefined; notebookEditor: NotebookEditorWidget | undefined };
-
-export function isReplEditorControl(control: unknown): control is ReplEditorControl {
-	const candidate = control as ReplEditorControl;
-	return candidate?.activeCodeEditor instanceof CodeEditorWidget && candidate?.notebookEditor instanceof NotebookEditorWidget;
 }

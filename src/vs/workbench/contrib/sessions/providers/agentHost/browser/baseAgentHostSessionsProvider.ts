@@ -114,9 +114,8 @@ import { USE_WORKTREE_SETTING, isSessionConfigComplete } from '../../../common/s
 import { linkKey } from '../../../common/sessionLinks.js';
 import { BRANCH_CHANGES_CHANGESET_ID, ChatInteractivity, ChatModelSource, ChatOriginKind, DEFAULT_CHAT_CAPABILITIES, effectiveChatInteractivity, getGitHubPullRequestRefs, getHighestPriorityPullRequestIcon, getNestedChatDefaultChangesetId, getSessionOwnedGitHubPullRequestRefs, IChat, IChatCapabilities, IGitHubInfo, IGitHubIssueRef, IGitHubPullRequestRef, isActiveSessionStatus, ISession, ISessionAgentRef, ISessionApplication, ISessionEnvironment, ISessionArtifact, ISessionCanvas, ISessionCanvasDefinition, ISessionCapabilities, ISessionChangesSummary, ISessionChatCustomization, ISessionChangeset, ISessionCreationReference, ISessionFileChange, ISessionFolder, ISessionPreparationProgress, ISessionTurnFileChange, ISessionType, ISessionWorkspace, ISessionWorkspaceBrowseAction, ISideChatSelection, SessionArtifactKind, sessionFileChangesEqual, sessionWorkspaceEqual, SessionRemoteConnectionFailureReason, SessionRemoteConnectionStatus, SessionRepositoryKind, SessionStatus, SessionTypeAuthRequirement, toSessionId, UNCOMMITTED_CHANGES_CHANGESET_ID, type SessionCanvasDefinitionSnapshot } from '../../../../../services/sessions/common/session.js';
 import { dedupeLinks, partitionSessionArtifacts, type IRecordedGitHubReference } from './agentHostSessionArtifacts.js';
-import { AgentHostArtifactIntegrations, mapArtifactModelChats } from './agentHostArtifactIntegrations.js';
+import type { AgentHostArtifactIntegrations, mapArtifactModelChats } from './agentHostArtifactIntegrations.js';
 import { AgentHostOperationSignIn } from './agentHostOperationSignIn.js';
-import { GitHubPullRequestArtifactWorkspaceConfiguration } from './githubPullRequestArtifactWorkspaceConfiguration.js';
 import { gitHubPullRequestMarkReadyIgnoredChecksSetting } from '../../../../../../platform/agentHost/common/githubPullRequestArtifact.js';
 import { IArtifactModel } from '../../../../../../platform/artifactIntegrations/common/artifactIntegration.js';
 import { IFocusedSessionHostService, ISessionHostService, SessionHostKind } from '../../../../../services/sessions/browser/sessionHost.js';
@@ -5306,6 +5305,7 @@ export abstract class BaseAgentHostSessionsProvider extends Disposable implement
 	 */
 	private readonly _sessionRefreshRetry = this._register(new MutableDisposable());
 	private readonly _artifactIntegrations = this._register(new MutableDisposable<AgentHostArtifactIntegrations>());
+	private _artifactRuntime: Promise<{ integrations: AgentHostArtifactIntegrations; mapArtifactModelChats: typeof mapArtifactModelChats }> | undefined;
 	private _operationSignIn: AgentHostOperationSignIn | undefined;
 
 	/** Current backoff delay (ms) for the session-refresh retry. */
@@ -5382,7 +5382,15 @@ export abstract class BaseAgentHostSessionsProvider extends Disposable implement
 		this._register(autorun(reader => this._syncDraftAgentFollowers(reader, readShownSessions(this._sessionHostService, reader))));
 		this._register(this._onDidChangeSessionsImmediately(() => {
 			if (this.connection?.connectionAvailable) {
-				this._getArtifactIntegrations().setConnection(this.connection);
+				if (this._artifactIntegrations.value) {
+					this._artifactIntegrations.value.setConnection(this.connection);
+				} else if (!this._artifactRuntime) {
+					void this._getArtifactRuntime().catch(error => {
+						if (!this._store.isDisposed) {
+							this._logService.error(`[${this.id}] Failed to initialize artifact integrations`, error);
+						}
+					});
+				}
 			}
 			for (const sessionId of this._observedAgentMergeSessionStates.keys()) {
 				this._keepAgentMergeSessionStateAlive(sessionId);
@@ -9385,18 +9393,34 @@ export abstract class BaseAgentHostSessionsProvider extends Disposable implement
 		await connection.removeSessionArtifact(cached.backendUri, artifactId);
 	}
 
-	private _getArtifactIntegrations(): AgentHostArtifactIntegrations {
-		if (!this._artifactIntegrations.value) {
-			const provider: IAgentHostSessionsProvider = this;
-			this._artifactIntegrations.value = this._instantiationService.createInstance(
-				AgentHostArtifactIntegrations,
-				this.id,
-				provider.remoteAddress,
-				undefined,
-				this._instantiationService.createInstance(GitHubPullRequestArtifactWorkspaceConfiguration).synchronize,
-			);
+	private _getArtifactRuntime() {
+		return this._artifactRuntime ??= this._loadArtifactRuntime().catch(error => {
+			this._artifactIntegrations.clear();
+			this._artifactRuntime = undefined;
+			throw error;
+		});
+	}
+
+	private async _loadArtifactRuntime() {
+		const [{ AgentHostArtifactIntegrations, mapArtifactModelChats }, { GitHubPullRequestArtifactWorkspaceConfiguration }] = await Promise.all([
+			import('./agentHostArtifactIntegrations.js'),
+			import('./githubPullRequestArtifactWorkspaceConfiguration.js'),
+		]);
+		if (this._store.isDisposed) {
+			throw new CancellationError();
 		}
-		return this._artifactIntegrations.value;
+		const provider: IAgentHostSessionsProvider = this;
+		const integrations = this._instantiationService.createInstance(
+			AgentHostArtifactIntegrations,
+			this.id,
+			provider.remoteAddress,
+			undefined,
+			this._instantiationService.createInstance(GitHubPullRequestArtifactWorkspaceConfiguration).synchronize,
+		);
+		this._artifactIntegrations.value = integrations;
+		// The host may have reconnected while the runtime was loading.
+		integrations.setConnection(this.connection);
+		return { integrations, mapArtifactModelChats };
 	}
 
 	/** Asks the user to sign in to resources the host requires for an operation they started, such as creating a pull request. */
@@ -9435,7 +9459,10 @@ export abstract class BaseAgentHostSessionsProvider extends Disposable implement
 		if (!session) {
 			throw new Error(localize('artifactIntegrationSessionMissing', "The artifact's session is unavailable."));
 		}
-		const integrations = this._getArtifactIntegrations();
+		const { integrations, mapArtifactModelChats } = await this._getArtifactRuntime();
+		if (this._store.isDisposed || !rawId || this._sessionCache.get(rawId) !== session) {
+			throw new CancellationError();
+		}
 		integrations.setConnection(this.connection);
 		const workspace = derived(reader => {
 			const artifact = session.artifacts.read(reader).find(artifact => artifact.id === artifactId);

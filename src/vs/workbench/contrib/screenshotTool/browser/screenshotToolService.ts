@@ -6,7 +6,7 @@
 import { $, addDisposableListener, EventType, getActiveWindow, getWindow, isHTMLElement, onDidUnregisterWindow, onWillUnregisterWindow } from '../../../../base/browser/dom.js';
 import { StandardKeyboardEvent } from '../../../../base/browser/keyboardEvent.js';
 import { CodeWindow, mainWindow } from '../../../../base/browser/window.js';
-import { DeferredPromise, isThenable, timeout } from '../../../../base/common/async.js';
+import { DeferredPromise, timeout } from '../../../../base/common/async.js';
 import { encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
@@ -31,7 +31,8 @@ import { IWorkbenchLayoutService } from '../../../services/layout/browser/layout
 import { AccessibilityVerbositySettingId } from '../../accessibility/browser/accessibilityConfiguration.js';
 import { AccessibilityCommandId } from '../../accessibility/common/accessibilityCommands.js';
 import { ImageCarouselEditorInput } from '../../imageCarousel/browser/imageCarouselEditorInput.js';
-import { ScreenshotAnnotationEditor } from './screenshotAnnotation.js';
+import type { ScreenshotAnnotationEditor } from './screenshotAnnotation.js';
+import './media/screenshotAnnotation.css';
 import { getScreenshotSelectionHint, IScreenshotRect, ScreenshotSelection, ScreenshotSelectionOverlay } from './screenshotSelection.js';
 import { getScreenshotToolImageData, IScreenshotToolCaptureEvent, IScreenshotToolEdit, IScreenshotToolEditable, IScreenshotToolImage, IScreenshotToolMarkUp, IScreenshotToolService, ScreenshotToolActiveContext, ScreenshotToolMode, ScreenshotToolResult, ScreenshotToolSurface, toImageCarouselMarkUp } from './screenshotTool.js';
 
@@ -311,7 +312,8 @@ export class ScreenshotToolService extends Disposable implements IScreenshotTool
 			this.setActive(targetWindow, false);
 		}));
 
-		const show = (loaded: IScreenshotToolEditable) => {
+		// Load the editor alongside the image. The user can cancel either while loading.
+		void Promise.all([screenshot, import('./screenshotAnnotation.js')]).then(([loaded, { ScreenshotAnnotationEditor }]) => {
 			if (result.isSettled) {
 				return;
 			}
@@ -347,15 +349,10 @@ export class ScreenshotToolService extends Disposable implements IScreenshotTool
 			if (focusRequested) {
 				annotationEditor.focus();
 			}
-		};
-		if (isThenable(screenshot)) {
-			screenshot.then(show, error => {
-				this.logService.error('[ScreenshotTool] Loading a screenshot to mark up failed:', error);
-				void result.complete(undefined);
-			});
-		} else {
-			show(screenshot);
-		}
+		}).catch(error => {
+			this.logService.error('[ScreenshotTool] Loading a screenshot to mark up failed:', error);
+			void result.complete(undefined);
+		});
 
 		void result.p.then(edit => {
 			store.dispose();

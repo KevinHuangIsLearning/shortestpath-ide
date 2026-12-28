@@ -39,6 +39,21 @@ export function extHostCustomer<T extends IDisposable, Services extends BrandedS
 
 export namespace ExtHostCustomersRegistry {
 
+	let load: (() => Promise<unknown>) | undefined;
+
+	/** Entry points that import the customers statically need no loader. */
+	export function setLoader(loader: () => Promise<unknown>): void {
+		load = loader;
+	}
+
+	export async function withCustomers<T>(data: Promise<T>): Promise<T> {
+		if (!load) {
+			return data;
+		}
+		const [result] = await Promise.all([data, load()]);
+		return result;
+	}
+
 	export function getNamedCustomers(): IExtHostNamedCustomer<IDisposable>[] {
 		return ExtHostCustomersRegistryImpl.INSTANCE.getNamedCustomers();
 	}

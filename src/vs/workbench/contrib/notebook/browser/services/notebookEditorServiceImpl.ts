@@ -3,18 +3,16 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { CodeWindow } from '../../../../../base/browser/window.js';
 import { ResourceMap } from '../../../../../base/common/map.js';
-import { getDefaultNotebookCreationOptions, NotebookEditorWidget } from '../notebookEditorWidget.js';
+import { NotebookEditorWidget } from '../notebookEditorWidget.js';
 import { DisposableStore, IDisposable } from '../../../../../base/common/lifecycle.js';
 import { IEditorGroupsService, IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
 import { IInstantiationService, ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { isCompositeNotebookEditorInput, isNotebookEditorInput, NotebookEditorInput } from '../../common/notebookEditorInput.js';
 import { IBorrowValue, INotebookEditorService } from './notebookEditorService.js';
-import { INotebookEditor, INotebookEditorCreationOptions } from '../notebookBrowser.js';
+import { INotebookEditor } from '../notebookBrowser.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { GroupIdentifier, GroupModelChangeKind } from '../../../../common/editor.js';
-import { Dimension } from '../../../../../base/browser/dom.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IContextKey, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
@@ -212,7 +210,7 @@ export class NotebookEditorWidgetService implements INotebookEditorService {
 		return ret;
 	}
 
-	retrieveWidget(accessor: ServicesAccessor, groupId: number, input: { resource: URI; typeId: string }, creationOptions?: INotebookEditorCreationOptions, initialDimension?: Dimension, codeWindow?: CodeWindow): IBorrowValue<NotebookEditorWidget> {
+	retrieveWidget(accessor: ServicesAccessor, groupId: number, input: { resource: URI; typeId: string }, createWidget: (instantiationService: IInstantiationService) => NotebookEditorWidget): IBorrowValue<NotebookEditorWidget> {
 
 		let value = this._borrowableEditors.get(groupId)?.get(input.resource)?.find(widget => widget.editorType === input.typeId);
 
@@ -221,7 +219,10 @@ export class NotebookEditorWidgetService implements INotebookEditorService {
 			const editorGroupContextKeyService = accessor.get(IContextKeyService);
 			const editorGroupEditorProgressService = accessor.get(IEditorProgressService);
 			const widgetDisposeStore = new DisposableStore();
-			const widget = this.createWidget(editorGroupContextKeyService, widgetDisposeStore, editorGroupEditorProgressService, creationOptions, codeWindow, initialDimension);
+			const notebookInstantiationService = widgetDisposeStore.add(this.instantiationService.createChild(new ServiceCollection(
+				[IContextKeyService, editorGroupContextKeyService],
+				[IEditorProgressService, editorGroupEditorProgressService])));
+			const widget = createWidget(notebookInstantiationService);
 			const token = this._tokenPool++;
 			value = { widget, editorType: input.typeId, token, disposableStore: widgetDisposeStore };
 
@@ -240,19 +241,6 @@ export class NotebookEditorWidgetService implements INotebookEditorService {
 		}
 
 		return this._createBorrowValue(value.token!, value);
-	}
-
-	// protected for unit testing overrides
-	protected createWidget(editorGroupContextKeyService: IContextKeyService, widgetDisposeStore: DisposableStore, editorGroupEditorProgressService: IEditorProgressService, creationOptions?: INotebookEditorCreationOptions, codeWindow?: CodeWindow, initialDimension?: Dimension) {
-		const notebookInstantiationService = widgetDisposeStore.add(this.instantiationService.createChild(new ServiceCollection(
-			[IContextKeyService, editorGroupContextKeyService],
-			[IEditorProgressService, editorGroupEditorProgressService])));
-		const ctorOptions = creationOptions ?? getDefaultNotebookCreationOptions();
-		const widget = notebookInstantiationService.createInstance(NotebookEditorWidget, {
-			...ctorOptions,
-			codeWindow: codeWindow ?? ctorOptions.codeWindow,
-		}, initialDimension);
-		return widget;
 	}
 
 	private _createBorrowValue(myToken: number, widget: { widget: NotebookEditorWidget; token: number | undefined }): IBorrowValue<NotebookEditorWidget> {

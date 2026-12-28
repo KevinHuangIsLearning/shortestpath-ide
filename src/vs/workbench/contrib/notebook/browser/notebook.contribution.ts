@@ -20,15 +20,16 @@ import { SyncDescriptor } from '../../../../platform/instantiation/common/descri
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
+import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../browser/editor.js';
 import { IWorkbenchContribution, WorkbenchPhase, registerWorkbenchContribution2 } from '../../../common/contributions.js';
 import { IEditorSerializer, IEditorFactoryRegistry, EditorExtensions } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
-import { NotebookEditor } from './notebookEditor.js';
+import { IEditorResolverService, RegisteredEditorPriority } from '../../../services/editor/common/editorResolverService.js';
 import { NotebookEditorInput, NotebookEditorInputOptions } from '../common/notebookEditorInput.js';
 import { INotebookService } from '../common/notebookService.js';
 import { NotebookService } from './services/notebookServiceImpl.js';
-import { CellKind, CellUri, IResolvedNotebookEditorModel, NotebookWorkingCopyTypeIdentifier, NotebookSetting, ICellOutput, ICell, NotebookCellsChangeType, NotebookMetadataUri, NOTEBOOK_DIFF_EDITOR_ID } from '../common/notebookCommon.js';
+import { CellKind, CellUri, IResolvedNotebookEditorModel, NotebookWorkingCopyTypeIdentifier, NotebookSetting, ICellOutput, ICell, NotebookCellsChangeType, NotebookMetadataUri, NOTEBOOK_DIFF_EDITOR_ID, NOTEBOOK_EDITOR_ID, NOTEBOOK_OUTPUT_EDITOR_ID } from '../common/notebookCommon.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IUndoRedoService } from '../../../../platform/undoRedo/common/undoRedo.js';
 import { INotebookEditorModelResolverService } from '../common/notebookEditorModelResolverService.js';
@@ -38,6 +39,8 @@ import { NotebookEditorWorkerServiceImpl } from './services/notebookWorkerServic
 import { INotebookCellStatusBarService } from '../common/notebookCellStatusBarService.js';
 import { NotebookCellStatusBarService } from './services/notebookCellStatusBarServiceImpl.js';
 import { INotebookEditorService } from './services/notebookEditorService.js';
+import './viewParts/notebookKernelView.js';
+import './viewParts/notebookViewZones.js';
 import { NotebookEditorWidgetService } from './services/notebookEditorServiceImpl.js';
 import { IJSONContributionRegistry, Extensions as JSONExtensions } from '../../../../platform/jsonschemas/common/jsonContributionRegistry.js';
 import { IJSONSchema, IJSONSchemaMap } from '../../../../base/common/jsonSchema.js';
@@ -130,15 +133,64 @@ import { NotebookMultiDiffEditorInput } from './diff/notebookMultiDiffEditorInpu
 import { getFormattedMetadataJSON } from '../common/model/notebookCellTextModel.js';
 import { INotebookOutlineEntryFactory, NotebookOutlineEntryFactory } from './viewModel/notebookOutlineEntryFactory.js';
 import { getFormattedNotebookMetadataJSON } from '../common/model/notebookMetadataTextModel.js';
-import { NotebookOutputEditor } from './outputEditor/notebookOutputEditor.js';
 import { NotebookOutputEditorInput } from './outputEditor/notebookOutputEditorInput.js';
+
+export class NotebookOutputEditorContribution implements IWorkbenchContribution {
+
+	static readonly ID = 'workbench.contribution.notebookOutputEditorContribution';
+
+	constructor(
+		@IEditorResolverService editorResolverService: IEditorResolverService,
+		@IInstantiationService private readonly instantiationService: IInstantiationService,
+		@IUriIdentityService private readonly uriIdentityService: IUriIdentityService,
+	) {
+		editorResolverService.registerEditor(
+			`${Schemas.vscodeNotebookCellOutput}:/**`,
+			{
+				id: 'notebookOutputEditor',
+				label: 'Notebook Output Editor',
+				priority: RegisteredEditorPriority.default
+			},
+			{
+				canSupportResource: (resource: URI) => {
+					if (resource.scheme === Schemas.vscodeNotebookCellOutput) {
+						const params = new URLSearchParams(resource.query);
+						return params.get('openIn') === 'notebookOutputEditor';
+					}
+					return false;
+				}
+			},
+			{
+				createEditorInput: async ({ resource, options }) => {
+					const outputUriData = CellUri.parseCellOutputUri(resource);
+					if (!outputUriData || !outputUriData.notebook || outputUriData.cellIndex === undefined || outputUriData.outputIndex === undefined || !outputUriData.outputId) {
+						throw new Error('Invalid output uri for notebook output editor');
+					}
+
+					const notebookUri = this.uriIdentityService.asCanonicalUri(outputUriData.notebook);
+					const cellIndex = outputUriData.cellIndex;
+					const outputId = outputUriData.outputId;
+					const outputIndex = outputUriData.outputIndex;
+
+					const editorInput = this.instantiationService.createInstance(NotebookOutputEditorInput, notebookUri, cellIndex, outputId, outputIndex);
+					return {
+						editor: editorInput,
+						options: options
+					};
+				}
+			}
+		);
+	}
+}
+
+registerWorkbenchContribution2(NotebookOutputEditorContribution.ID, NotebookOutputEditorContribution, WorkbenchPhase.BlockRestore);
 
 /*--------------------------------------------------------------------------------------------- */
 
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		NotebookEditor,
-		NotebookEditor.ID,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./notebookEditor.js')).NotebookEditor,
+		NOTEBOOK_EDITOR_ID,
 		'Notebook Editor'
 	),
 	[
@@ -158,9 +210,9 @@ Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane
 );
 
 Registry.as<IEditorPaneRegistry>(EditorExtensions.EditorPane).registerEditorPane(
-	EditorPaneDescriptor.create(
-		NotebookOutputEditor,
-		NotebookOutputEditor.ID,
+	EditorPaneDescriptor.createLazy(
+		async () => (await import('./outputEditor/notebookOutputEditor.js')).NotebookOutputEditor,
+		NOTEBOOK_OUTPUT_EDITOR_ID,
 		'Notebook Output Editor'
 	),
 	[

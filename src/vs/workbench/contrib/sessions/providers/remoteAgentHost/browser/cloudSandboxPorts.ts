@@ -20,7 +20,7 @@ import { ISessionsProvidersService } from '../../../browser/sessionsProvidersSer
 import { isAgentHostProvider } from '../../../common/agentHostSessionsProvider.js';
 import { ISessionPortItem, ISessionPorts, ISessionPortsProvider, SessionPortOperationResult, SessionPortsState } from '../../../common/sessionPorts.js';
 import { ISessionsManagementService } from '../../../common/sessionsManagement.js';
-import { CLOUD_SANDBOX_TASK_PROVIDER_ID } from './cloudSandboxTaskSessionsProvider.js';
+import { CLOUD_SANDBOX_TASK_PROVIDER_ID } from '../../copilotChatSessions/common/copilotChatSessions.js';
 
 /** Resolves the sandbox environment a session runs in, or `undefined` when it doesn't run in one whose ports can be forwarded. */
 export type CloudSandboxEnvironmentResolver = (sessionResource: URI, reader: IReader) => string | undefined;

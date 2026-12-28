@@ -11,10 +11,9 @@ import { equalSets } from '../../../../../base/common/collections.js';
 import { CancellationError, isCancellationError } from '../../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { MarkdownString } from '../../../../../base/common/htmlContent.js';
-import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ResourceMap } from '../../../../../base/common/map.js';
 import { autorun, derived, derivedOpts, IObservable, ISettableObservable, mapObservableArrayCached, observableFromEvent, observableFromPromise, observableSignalFromEvent, observableValue, waitForState } from '../../../../../base/common/observable.js';
-import { isWeb } from '../../../../../base/common/platform.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
@@ -31,14 +30,11 @@ import { ExtensionIdentifier } from '../../../../../platform/extensions/common/e
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IProductService } from '../../../../../platform/product/common/productService.js';
 import { IProgress } from '../../../../../platform/progress/common/progress.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { IWorkspaceTrustManagementService } from '../../../../../platform/workspace/common/workspaceTrust.js';
-import { IWorkbenchContribution } from '../../../../common/contributions.js';
 import { IChatEntitlementService } from '../../../../services/chat/common/chatEntitlementService.js';
-import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { GitRemote, IGitRepository, IGitService } from '../../../git/common/gitService.js';
@@ -814,26 +810,6 @@ export class EditorCloudSandboxSessionContribution extends CloudSandboxSessionCo
 			}), token);
 		} finally {
 			store.dispose();
-		}
-	}
-}
-
-export class EditorCloudSandboxContribution extends Disposable implements IWorkbenchContribution {
-	static readonly ID = 'workbench.contrib.editorCloudSandbox';
-
-	/** The cloud sandbox chats of this window, when it supports them. */
-	readonly sandboxSessions: EditorCloudSandboxSessionContribution | undefined;
-
-	constructor(
-		@IWorkbenchEnvironmentService environmentService: IWorkbenchEnvironmentService,
-		@IInstantiationService instantiationService: IInstantiationService,
-		@IProductService productService: IProductService,
-	) {
-		super();
-		// Server-web and ShortestPath do not ship the GitHub authentication provider needed by discovery.
-		const isServerWeb = isWeb && productService.embedderIdentifier === 'server-distro';
-		if (!environmentService.isSessionsWindow && !isServerWeb && !productService.shortestPathVersion) {
-			this.sandboxSessions = this._register(instantiationService.createInstance(EditorCloudSandboxSessionContribution));
 		}
 	}
 }

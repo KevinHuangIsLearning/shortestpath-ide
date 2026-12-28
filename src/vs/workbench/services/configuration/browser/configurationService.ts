@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { URI } from '../../../../base/common/uri.js';
+import { Schemas } from '../../../../base/common/network.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
 import { ResourceMap } from '../../../../base/common/map.js';
 import { equals } from '../../../../base/common/objects.js';
@@ -780,15 +781,29 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 			return result;
 		};
 
-		const [, application, [local, remote]] = await Promise.all([
+		// On first opening a local folder, its configuration files do not depend
+		// on the profile reads. Keep workspace switches and cached providers serial.
+		const parallelFolder = !previousWorkspace && !this.remoteUserConfiguration
+			&& this.getWorkbenchState() === WorkbenchState.FOLDER && this.workspace.folders[0].uri.scheme === Schemas.file;
+		const [, application, [local, remote], folderConfigurations] = await Promise.all([
 			initPolicyConfigurationPromise,
 			initApplicationConfigurationPromise,
-			initUserConfiguration()
+			initUserConfiguration(),
+			parallelFolder ? this.readInitialFolderConfigurations() : undefined,
 		]);
 
-		mark('code/willInitWorkspaceConfiguration');
-		await this.loadConfiguration(application, local, remote, trigger, preserveMemory, previousWorkspace);
+		if (!parallelFolder) {
+			mark('code/willInitWorkspaceConfiguration');
+		}
+		await this.loadConfiguration(application, local, remote, trigger, preserveMemory, previousWorkspace, folderConfigurations);
 		mark('code/didInitWorkspaceConfiguration');
+	}
+
+	private async readInitialFolderConfigurations(): Promise<ConfigurationModel[]> {
+		mark('code/willInitWorkspaceConfiguration');
+		const configurations = await this.loadFolderConfigurations(this.workspace.folders);
+		mark('code/didReadFolderConfiguration');
+		return configurations;
 	}
 
 	private reloadDefaultConfiguration(): void {
@@ -852,12 +867,12 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 		return this.onWorkspaceFolderConfigurationChanged(folder);
 	}
 
-	private async loadConfiguration(applicationConfigurationModel: ConfigurationModel, userConfigurationModel: ConfigurationModel, remoteUserConfigurationModel: ConfigurationModel, trigger: boolean, preserveMemory: boolean = false, previousWorkspace?: Workspace): Promise<void> {
-		// reset caches
-		this.cachedFolderConfigs.clearAndDisposeAll();
-
+	private async loadConfiguration(applicationConfigurationModel: ConfigurationModel, userConfigurationModel: ConfigurationModel, remoteUserConfigurationModel: ConfigurationModel, trigger: boolean, preserveMemory: boolean = false, previousWorkspace?: Workspace, folderConfigurations?: ConfigurationModel[]): Promise<void> {
 		const folders = this.workspace.folders;
-		const folderConfigurations = await this.loadFolderConfigurations(folders);
+		if (!folderConfigurations) {
+			this.cachedFolderConfigs.clearAndDisposeAll();
+			folderConfigurations = await this.loadFolderConfigurations(folders);
+		}
 
 		const workspaceConfiguration = this.getWorkspaceConfigurationModel(folderConfigurations);
 		const folderConfigurationModels = new ResourceMap<ConfigurationModel>();
@@ -1136,7 +1151,17 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
 			let folderConfiguration = this.cachedFolderConfigs.get(folder.uri);
 			if (!folderConfiguration) {
 				folderConfiguration = new FolderConfiguration(!this.initialized, folder, FOLDER_CONFIG_FOLDER_NAME, this.getWorkbenchState(), this.isWorkspaceTrusted, this.fileService, this.uriIdentityService, this.logService, this.configurationCache);
-				folderConfiguration.addRelated(folderConfiguration.onDidChange(() => this.onWorkspaceFolderConfigurationChanged(folder)));
+				folderConfiguration.addRelated(folderConfiguration.onDidChange(async () => {
+					// A file can change while the initial profile read is still pending.
+					// Apply the change after the initial snapshot, never before it.
+					if (!this.completeWorkspaceBarrier.isOpen() && this.getWorkbenchState() === WorkbenchState.FOLDER && folder.uri.scheme === Schemas.file) {
+						await this.completeWorkspaceBarrier.wait();
+						if (this.cachedFolderConfigs.get(folder.uri) !== folderConfiguration) {
+							return;
+						}
+					}
+					await this.onWorkspaceFolderConfigurationChanged(folder);
+				}));
 				this.cachedFolderConfigs.set(folder.uri, folderConfiguration);
 			}
 			return folderConfiguration.loadConfiguration();

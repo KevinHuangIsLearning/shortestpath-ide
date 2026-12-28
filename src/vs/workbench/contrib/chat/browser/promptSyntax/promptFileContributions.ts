@@ -9,12 +9,13 @@ import { PromptBodyAutocompletion } from '../../common/promptSyntax/languageProv
 import { PromptHeaderAutocompletion } from '../../common/promptSyntax/languageProviders/promptHeaderAutocompletion.js';
 import { PromptHoverProvider } from '../../common/promptSyntax/languageProviders/promptHovers.js';
 import { PromptHeaderDefinitionProvider } from '../../common/promptSyntax/languageProviders/PromptHeaderDefinitionProvider.js';
-import { MARKERS_OWNER_ID, PromptValidator } from '../../common/promptSyntax/languageProviders/promptValidator.js';
+import type { PromptValidator } from '../../common/promptSyntax/languageProviders/promptValidator.js';
 import { PromptDocumentSemanticTokensProvider } from '../../common/promptSyntax/languageProviders/promptDocumentSemanticTokensProvider.js';
 import { PromptCodeActionProvider } from '../../common/promptSyntax/languageProviders/promptCodeActions.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { ALL_PROMPTS_LANGUAGE_SELECTOR, getPromptsTypeForLanguageId, PromptsType } from '../../common/promptSyntax/promptTypes.js';
+import { ALL_PROMPTS_LANGUAGE_SELECTOR, getPromptsTypeForLanguageId, MARKERS_OWNER_ID, PromptsType } from '../../common/promptSyntax/promptTypes.js';
+import { Lazy } from '../../../../../base/common/lazy.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
@@ -57,7 +58,7 @@ export class PromptLanguageFeaturesProvider extends Disposable implements IWorkb
  */
 class PromptValidatorContribution extends Disposable {
 
-	private readonly validator: PromptValidator;
+	private readonly validator: Lazy<Promise<PromptValidator>>;
 	private readonly localDisposables = this._register(new DisposableStore());
 
 	constructor(
@@ -71,7 +72,10 @@ class PromptValidatorContribution extends Disposable {
 		@ICustomizationHarnessService private readonly customizationHarnessService: ICustomizationHarnessService,
 	) {
 		super();
-		this.validator = instantiationService.createInstance(PromptValidator);
+		this.validator = new Lazy(async () => {
+			const { PromptValidator } = await import('../../common/promptSyntax/languageProviders/promptValidator.js');
+			return instantiationService.createInstance(PromptValidator);
+		});
 
 		void this.updateRegistration();
 	}
@@ -177,7 +181,7 @@ class ModelTracker extends Disposable {
 	constructor(
 		private readonly textModel: ITextModel,
 		private readonly promptType: PromptsType,
-		private readonly validator: PromptValidator,
+		private readonly validator: Lazy<Promise<PromptValidator>>,
 		private readonly promptsService: IPromptsService,
 		private readonly markerService: IMarkerService,
 	) {
@@ -189,9 +193,13 @@ class ModelTracker extends Disposable {
 
 	public validate(): void {
 		this.delayer.trigger(async () => {
+			const validator = await this.validator.value;
+			if (this._store.isDisposed) {
+				return;
+			}
 			const markers: IMarkerData[] = [];
 			const ast = this.promptsService.getParsedPromptFile(this.textModel);
-			await this.validator.validate(ast, this.promptType, m => markers.push(m));
+			await validator.validate(ast, this.promptType, m => markers.push(m));
 			if (!this._store.isDisposed) {
 				this.markerService.changeOne(MARKERS_OWNER_ID, this.textModel.uri, markers);
 			}

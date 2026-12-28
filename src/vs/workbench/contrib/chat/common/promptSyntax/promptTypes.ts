@@ -6,6 +6,16 @@
 import { LanguageSelector } from '../../../../../editor/common/languageSelector.js';
 import { localize } from '../../../../../nls.js';
 
+export const MARKERS_OWNER_ID = 'prompts-diagnostics-provider';
+
+export const enum PromptValidatorMarkerCode {
+	MissingGithubMcpServer = 'promptValidator.missingGithubMcpServer',
+	MissingPlaywrightMcpServer = 'promptValidator.missingPlaywrightMcpServer',
+	UnknownExtensionReference = 'promptValidator.unknownExtensionReference',
+	UnknownMcpServerReference = 'promptValidator.unknownMcpServerReference',
+	UnknownExtensionOrMcpServerReference = 'promptValidator.unknownExtensionOrMcpServerReference'
+}
+
 /**
  * Documentation link for the reusable prompts feature.
  */

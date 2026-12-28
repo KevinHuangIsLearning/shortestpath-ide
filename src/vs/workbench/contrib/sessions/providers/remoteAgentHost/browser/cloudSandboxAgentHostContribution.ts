@@ -31,10 +31,10 @@ import { IAgentHostConnectionLabels, IAgentHostGroup } from '../../../common/age
 import { IAgentHostFilterService } from '../../../common/agentHostFilter.js';
 import { ISessionsProvidersService } from '../../../browser/sessionsProvidersService.js';
 import { ISession } from '../../../../../services/sessions/common/session.js';
-import { CLOUD_SANDBOX_CREATION_PROVIDER_ID, COPILOT_PROVIDER_ID } from '../../copilotChatSessions/common/copilotChatSessions.js';
+import { CLOUD_SANDBOX_CONTRIBUTION_ID, CLOUD_SANDBOX_CREATION_PROVIDER_ID, CLOUD_SANDBOX_TASK_PROVIDER_ID, COPILOT_PROVIDER_ID } from '../../copilotChatSessions/common/copilotChatSessions.js';
 import { CloudSandboxSessionsProvider } from './cloudSandboxSessionsProvider.js';
 import { IRemoteAgentHostSessionsProviderConfig } from './remoteAgentHostSessionsProvider.js';
-import { CloudSandboxTaskSessionsProvider, CLOUD_SANDBOX_TASK_PROVIDER_ID } from './cloudSandboxTaskSessionsProvider.js';
+import { CloudSandboxTaskSessionsProvider } from './cloudSandboxTaskSessionsProvider.js';
 import { CloudSandboxTaskSessionRegistration } from '../../../../chat/browser/remoteAgentHost/cloudSandboxTaskSessionRegistration.js';
 
 export const CLOUD_SANDBOX_HOST_GROUP_ID = 'githubsandbox';
@@ -66,7 +66,7 @@ export interface ICloudSandboxProvisionedSession extends ICloudSandboxCreatedSes
 }
 
 export class CloudSandboxAgentHostContribution extends CloudSandboxSessionContribution<CloudSandboxSessionsProvider> {
-	static readonly ID = 'workbench.contrib.cloudSandboxAgentHost';
+	static readonly ID = CLOUD_SANDBOX_CONTRIBUTION_ID;
 
 	protected override get supportsBackgroundConnection(): boolean { return true; }
 

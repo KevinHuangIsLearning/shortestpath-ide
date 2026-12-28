@@ -50,6 +50,7 @@ import { IExtensionManifestPropertiesService } from '../common/extensionManifest
 import { ExtensionRunningLocation, LocalProcessRunningLocation, LocalWebWorkerRunningLocation } from '../common/extensionRunningLocation.js';
 import { ExtensionRunningLocationTracker, filterExtensionDescriptions } from '../common/extensionRunningLocationTracker.js';
 import { ExtensionHostExtensions, ExtensionHostStartup, IExtensionHost, IExtensionService, WebWorkerExtHostConfigValue, toExtension, webWorkerExtHostConfig } from '../common/extensions.js';
+import { ExtHostCustomersRegistry } from '../common/extHostCustomers.js';
 import { ExtensionsProposedApi } from '../common/extensionsProposedApi.js';
 import { IRemoteExtensionHostDataProvider, IRemoteExtensionHostInitData, RemoteExtensionHost } from '../common/remoteExtensionHost.js';
 import { CachedExtensionScanner } from './cachedExtensionScanner.js';
@@ -94,7 +95,8 @@ export class NativeExtensionService extends AbstractExtensionService implements 
 		const extensionHostFactory = new NativeExtensionHostFactory(
 			extensionsProposedApi,
 			extensionScanner,
-			() => this._getExtensionRegistrySnapshotWhenReady(),
+			// Restarts, workers and remote hosts all await this snapshot before sending init data.
+			() => ExtHostCustomersRegistry.withCustomers(this._getExtensionRegistrySnapshotWhenReady()),
 			instantiationService,
 			environmentService,
 			extensionEnablementService,
@@ -603,7 +605,7 @@ class NativeExtensionHostFactory implements IExtensionHostFactory {
 			getInitData: async (): Promise<ILocalProcessExtensionHostInitData> => {
 				if (isInitialStart) {
 					// Here we load even extensions that would be disabled by workspace trust
-					const scannedExtensions = await this._extensionScanner.scannedExtensions;
+					const scannedExtensions = await ExtHostCustomersRegistry.withCustomers(this._extensionScanner.scannedExtensions);
 					if (isCI) {
 						this._logService.info(`NativeExtensionHostFactory._createLocalProcessExtensionHostDataProvider.scannedExtensions: ${scannedExtensions.map(ext => ext.identifier.value).join(',')}`);
 					}

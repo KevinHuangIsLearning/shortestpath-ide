@@ -10,8 +10,6 @@ import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { mock } from '../../../../../base/test/common/mock.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
-import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { TestInstantiationService } from '../../../../../platform/instantiation/test/common/instantiationServiceMock.js';
 import { GroupIdentifier, IEditorCloseEvent, IEditorWillMoveEvent } from '../../../../common/editor.js';
 import { NotebookEditorWidget } from '../../browser/notebookEditorWidget.js';
@@ -21,23 +19,12 @@ import { setupInstantiationService } from './testNotebookEditor.js';
 import { IEditorGroup, IEditorGroupsService, IEditorPart } from '../../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 
-class TestNotebookEditorWidgetService extends NotebookEditorWidgetService {
-	constructor(
-		@IEditorGroupsService editorGroupService: IEditorGroupsService,
-		@IEditorService editorService: IEditorService,
-		@IContextKeyService contextKeyService: IContextKeyService,
-		@IInstantiationService instantiationService: IInstantiationService
-	) {
-		super(editorGroupService, editorService, contextKeyService, instantiationService);
-	}
-
-	protected override createWidget(): NotebookEditorWidget {
-		return new class extends mock<NotebookEditorWidget>() {
-			override onWillHide = () => { };
-			override getDomNode = () => { return { remove: () => { } } as HTMLElement; };
-			override dispose = () => { };
-		};
-	}
+function createWidget(): NotebookEditorWidget {
+	return new class extends mock<NotebookEditorWidget>() {
+		override onWillHide = () => { };
+		override getDomNode = () => { return { remove: () => { } } as HTMLElement; };
+		override dispose = () => { };
+	};
 }
 
 function createNotebookInput(path: string, editorType: string) {
@@ -97,10 +84,10 @@ suite('NotebookEditorWidgetService', () => {
 
 	test('Retrieve widget within group', async function () {
 		const notebookEditorInput = createNotebookInput('/test.np', 'type1');
-		const notebookEditorService = disposables.add(instantiationService.createInstance(TestNotebookEditorWidgetService));
-		const widget = notebookEditorService.retrieveWidget(instantiationService, 1, notebookEditorInput);
+		const notebookEditorService = disposables.add(instantiationService.createInstance(NotebookEditorWidgetService));
+		const widget = notebookEditorService.retrieveWidget(instantiationService, 1, notebookEditorInput, createWidget);
 		const value = widget.value;
-		const widget2 = notebookEditorService.retrieveWidget(instantiationService, 1, notebookEditorInput);
+		const widget2 = notebookEditorService.retrieveWidget(instantiationService, 1, notebookEditorInput, createWidget);
 
 		assert.notStrictEqual(widget2.value, undefined, 'should create a widget');
 		assert.strictEqual(value, widget2.value, 'should return the same widget');
@@ -110,10 +97,10 @@ suite('NotebookEditorWidgetService', () => {
 	test('Retrieve independent widgets', async function () {
 		const inputType1 = createNotebookInput('/test.np', 'type1');
 		const inputType2 = createNotebookInput('/test.np', 'type2');
-		const notebookEditorService = disposables.add(instantiationService.createInstance(TestNotebookEditorWidgetService));
-		const widget = notebookEditorService.retrieveWidget(instantiationService, 1, inputType1);
-		const widgetDiffGroup = notebookEditorService.retrieveWidget(instantiationService, 2, inputType1);
-		const widgetDiffType = notebookEditorService.retrieveWidget(instantiationService, 1, inputType2);
+		const notebookEditorService = disposables.add(instantiationService.createInstance(NotebookEditorWidgetService));
+		const widget = notebookEditorService.retrieveWidget(instantiationService, 1, inputType1, createWidget);
+		const widgetDiffGroup = notebookEditorService.retrieveWidget(instantiationService, 2, inputType1, createWidget);
+		const widgetDiffType = notebookEditorService.retrieveWidget(instantiationService, 1, inputType2, createWidget);
 
 		assert.notStrictEqual(widget.value, undefined, 'should create a widget');
 		assert.notStrictEqual(widgetDiffGroup.value, undefined, 'should create a widget');
@@ -125,10 +112,10 @@ suite('NotebookEditorWidgetService', () => {
 	test('Only relevant widgets get disposed', async function () {
 		const inputType1 = createNotebookInput('/test.np', 'type1');
 		const inputType2 = createNotebookInput('/test.np', 'type2');
-		const notebookEditorService = disposables.add(instantiationService.createInstance(TestNotebookEditorWidgetService));
-		const widget = notebookEditorService.retrieveWidget(instantiationService, 1, inputType1);
-		const widgetDiffType = notebookEditorService.retrieveWidget(instantiationService, 1, inputType2);
-		const widgetDiffGroup = notebookEditorService.retrieveWidget(instantiationService, 2, inputType1);
+		const notebookEditorService = disposables.add(instantiationService.createInstance(NotebookEditorWidgetService));
+		const widget = notebookEditorService.retrieveWidget(instantiationService, 1, inputType1, createWidget);
+		const widgetDiffType = notebookEditorService.retrieveWidget(instantiationService, 1, inputType2, createWidget);
+		const widgetDiffGroup = notebookEditorService.retrieveWidget(instantiationService, 2, inputType1, createWidget);
 
 		ondidRemoveGroup.fire(editorGroup1);
 
@@ -141,8 +128,8 @@ suite('NotebookEditorWidgetService', () => {
 
 	test('Widget should move between groups when editor is moved', async function () {
 		const inputType1 = createNotebookInput('/test.np', NotebookEditorInput.ID);
-		const notebookEditorService = disposables.add(instantiationService.createInstance(TestNotebookEditorWidgetService));
-		const initialValue = notebookEditorService.retrieveWidget(instantiationService, 1, inputType1).value;
+		const notebookEditorService = disposables.add(instantiationService.createInstance(NotebookEditorWidgetService));
+		const initialValue = notebookEditorService.retrieveWidget(instantiationService, 1, inputType1, createWidget).value;
 
 		await new Promise(resolve => setTimeout(resolve, 0));
 
@@ -152,8 +139,8 @@ suite('NotebookEditorWidgetService', () => {
 			target: 2,
 		});
 
-		const widgetDiffGroup = notebookEditorService.retrieveWidget(instantiationService, 2, inputType1);
-		const widgetFirstGroup = notebookEditorService.retrieveWidget(instantiationService, 1, inputType1);
+		const widgetDiffGroup = notebookEditorService.retrieveWidget(instantiationService, 2, inputType1, createWidget);
+		const widgetFirstGroup = notebookEditorService.retrieveWidget(instantiationService, 1, inputType1, createWidget);
 
 		assert.notStrictEqual(initialValue, undefined, 'valid widget');
 		assert.strictEqual(widgetDiffGroup.value, initialValue, 'widget should be reused in new group');

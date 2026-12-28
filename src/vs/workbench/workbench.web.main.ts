@@ -14,6 +14,7 @@
 //#region --- workbench common
 
 import './workbench.common.main.js';
+import './api/browser/extensionHost.contribution.js';
 
 //#endregion
 

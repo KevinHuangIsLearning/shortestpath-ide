@@ -1096,9 +1096,9 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 				this.commandService.executeCommand<DraftEntry[]>('shortestpath.draw.entries'),
 				this.commandService.executeCommand<string[]>('judger.problemNotePresence'),
 			]);
-			this.loadDrafts(entries);
+			this.loadDrafts(entries ?? []);
 			this.noteSources.clear();
-			for (const path of sources) { this.noteSources.add(path); }
+			for (const path of sources ?? []) { this.noteSources.add(path); }
 			this.rebuildNotePaths(false);
 		}
 		const roots = this.explorerService.roots;

@@ -14,7 +14,7 @@ import { NotebookDiffEditorInput } from '../../../common/notebookDiffEditorInput
 import { NotebookInlineDiffDecorationContribution } from './notebookInlineDiff.js';
 import { INotebookEditorOptions } from '../../notebookBrowser.js';
 import { NotebookEditorExtensionsRegistry } from '../../notebookEditorExtensions.js';
-import { NotebookEditorWidget } from '../../notebookEditorWidget.js';
+import { NotebookEditorWidget, notebookWidgetFactory } from '../../notebookEditorWidgetImpl.js';
 import { NotebookOptions } from '../../notebookOptions.js';
 import { IBorrowValue, INotebookEditorService } from '../../services/notebookEditorService.js';
 
@@ -90,8 +90,8 @@ export class NotebookInlineDiffWidget extends Disposable {
 		];
 		const cellEditorContributions = EditorExtensionsRegistry.getEditorContributions().filter(c => skipContributions.indexOf(c.id) === -1);
 
-		this.widget = <IBorrowValue<NotebookEditorWidget>>this.instantiationService.invokeFunction(this.widgetService.retrieveWidget,
-			groupId, input, { contributions, menuIds, cellEditorContributions, options: this.options }, this.dimension, this.window);
+		this.widget = this.instantiationService.invokeFunction(this.widgetService.retrieveWidget,
+			groupId, input, notebookWidgetFactory({ contributions, menuIds, cellEditorContributions, options: this.options }, this.dimension, this.window));
 		if (this.rootElement && this.widget.value!.getDomNode()) {
 			this.rootElement.setAttribute('aria-flowto', this.widget.value!.getDomNode().id || '');
 			DOM.setParentFlowTo(this.widget.value!.getDomNode(), this.rootElement);

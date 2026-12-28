@@ -62,8 +62,8 @@ import { IUriIdentityService } from '../../../../../../platform/uriIdentity/comm
 import { ICloudSandboxDraftPreparationService, isCloudSandboxEnabled } from '../../../../../../platform/agentHost/common/cloudSandboxAgentHost.js';
 import { RemoteAgentHostsEnabledSettingId } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { getWorkbenchContribution } from '../../../../../common/contributions.js';
-import { CloudSandboxAgentHostContribution, type ICloudSandboxProvisionedSession } from '../../remoteAgentHost/browser/cloudSandboxAgentHostContribution.js';
-import { CLOUD_SANDBOX_CREATION_PROVIDER_ID, COPILOT_PROVIDER_ID } from '../common/copilotChatSessions.js';
+import type { CloudSandboxAgentHostContribution, ICloudSandboxProvisionedSession } from '../../remoteAgentHost/browser/cloudSandboxAgentHostContribution.js';
+import { CLOUD_SANDBOX_CONTRIBUTION_ID, CLOUD_SANDBOX_CREATION_PROVIDER_ID, COPILOT_PROVIDER_ID } from '../common/copilotChatSessions.js';
 import { IFileService } from '../../../../../../platform/files/common/files.js';
 import { resolveGitRepositoryFromGitConfig } from '../../../browser/gitHubRepositoryResolver.js';
 import { cloneRepository } from '../../../browser/cloneRepository.js';
@@ -2163,7 +2163,7 @@ export class CopilotChatSessionsProvider extends Disposable implements ISessions
 
 	/** Test seam: the contribution registry is global, so tests override this with a stub. */
 	protected _getCloudSandboxContribution(): Pick<CloudSandboxAgentHostContribution, 'provisionSession' | 'prepareSession' | 'trackSessionCreationProgress'> {
-		return getWorkbenchContribution<CloudSandboxAgentHostContribution>(CloudSandboxAgentHostContribution.ID);
+		return getWorkbenchContribution<CloudSandboxAgentHostContribution>(CLOUD_SANDBOX_CONTRIBUTION_ID);
 	}
 
 	/** Test seam: overridden so a test can reach the timeout without waiting out the real budget. */
