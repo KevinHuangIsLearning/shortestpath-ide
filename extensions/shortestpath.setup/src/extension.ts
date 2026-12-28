@@ -42,8 +42,6 @@ type PresetControl = {
 
 type LocalizedValue = string | { readonly [locale: string]: string };
 
-type CphDefaultSettings = Record<string, unknown>;
-
 type DownloadSource = { id: string; unavailable?: boolean; label?: LocalizedValue };
 
 type PlatformInstaller = {
@@ -265,7 +263,7 @@ async function removeLegacyWindowsCompilerLocale(context: vscode.ExtensionContex
 		return;
 	}
 	const localePath = path.join(getToolchainRoot(context), 'winlibs', 'mingw64-ucrt-15', 'share', 'locale');
-	if (fs.existsSync(localePath)) {
+	if (await pathExists(localePath)) {
 		await fs.promises.rm(localePath, { recursive: true, force: true });
 	}
 }
@@ -364,7 +362,11 @@ async function configure(context: vscode.ExtensionContext, firstRunSelection?: F
 		'files.exclude': addMissingShortestPathFileExcludes(getGlobalFileExcludes())
 	};
 	if (firstRunSelection?.mode === 'recommended') {
-		Object.assign(settings, loadCphDefaultSettings(context), loadRecommendedSettings(context));
+		const [cph, recommended] = await Promise.all([
+			loadDefaultSettings(context, 'cph-defaults.json'),
+			loadDefaultSettings(context, 'recommended-settings.json'),
+		]);
+		Object.assign(settings, cph, withPlatformSettings(recommended));
 	}
 	const cppStandard = firstRunSelection?.cppStandard ?? 'c++23';
 	if (compiler) {
@@ -400,8 +402,8 @@ async function configure(context: vscode.ExtensionContext, firstRunSelection?: F
 	if (clangd) {
 		settings['clangd.path'] = clangd;
 	}
-	const compilerReady = !!compiler && (!path.isAbsolute(compiler) || fs.existsSync(compiler));
-	const clangdReady = !!clangd && (!path.isAbsolute(clangd) || fs.existsSync(clangd));
+	const ready = async (file: string | undefined) => !!file && (!path.isAbsolute(file) || await pathExists(file));
+	const [compilerReady, clangdReady] = await Promise.all([ready(compiler), ready(clangd)]);
 	await updateGlobalSettings(settings);
 	await rebasePortableToolchain(context);
 	if (compiler) { configureCompilerRuntime(context, compiler); }
@@ -454,8 +456,7 @@ async function rebasePortableToolchain(context: vscode.ExtensionContext): Promis
 	const preset = await loadPreset(context, toolchainRoot);
 	const installedCompiler = preset.compilerCandidates[0];
 	const clangd = preset.clangdCandidates[0];
-	const exists = (file: string) => fs.promises.stat(file).then(() => true, () => false);
-	const [compilerExists, clangdExists] = await Promise.all([exists(installedCompiler), exists(clangd)]);
+	const [compilerExists, clangdExists] = await Promise.all([pathExists(installedCompiler), pathExists(clangd)]);
 	const compiler = compilerExists ? portableToolchain.getSafeCompilerPath(installedCompiler, toolchainRoot) : installedCompiler;
 	const configuration = vscode.workspace.getConfiguration(undefined, null);
 	const settings: Record<string, unknown> = {};
@@ -614,16 +615,9 @@ async function loadPreset(context: vscode.ExtensionContext, toolchainRoot = getT
 	};
 }
 
-function loadCphDefaultSettings(context: vscode.ExtensionContext): CphDefaultSettings {
-	const defaultsPath = path.join(context.extensionPath, 'resources', 'cph-defaults.json');
-	return JSON.parse(fs.readFileSync(defaultsPath, 'utf8')) as CphDefaultSettings;
-}
-
-function loadRecommendedSettings(context: vscode.ExtensionContext): Record<string, unknown> {
-	const defaultsPath = path.join(context.extensionPath, 'resources', 'recommended-settings.json');
-	// `window.systemColorTheme` is not a registered configuration on Linux,
-	// where native UI colors always follow the system color scheme.
-	return withPlatformSettings(JSON.parse(fs.readFileSync(defaultsPath, 'utf8')) as Record<string, unknown>);
+async function loadDefaultSettings(context: vscode.ExtensionContext, name: string): Promise<Record<string, unknown>> {
+	const defaultsPath = path.join(context.extensionPath, 'resources', name);
+	return JSON.parse(await fs.promises.readFile(defaultsPath, 'utf8')) as Record<string, unknown>;
 }
 
 function getPlatformName(): 'windows' | 'mac' | 'linux' {
@@ -633,7 +627,7 @@ function getPlatformName(): 'windows' | 'mac' | 'linux' {
 function loadPlatformInstaller(context: vscode.ExtensionContext): PlatformInstaller {
 	// Platform installers are plain CommonJS resources so the main-process first-run
 	// window and this extension command execute the exact same platform logic.
-	// eslint-disable-next-line no-restricted-syntax -- These shared CommonJS resources are selected by platform at runtime.
+	// eslint-disable-next-line eslint-js/no-restricted-syntax -- These shared CommonJS resources are selected by platform at runtime.
 	return require(path.join(context.extensionPath, 'resources', `${getPlatformName()}.js`)) as PlatformInstaller;
 }
 
@@ -805,6 +799,12 @@ async function updateGlobalSettings(settings: Record<string, unknown>): Promise<
 
 async function updateScopedSettings(configuration: vscode.WorkspaceConfiguration, settings: Record<string, unknown>, target: vscode.ConfigurationTarget): Promise<void> {
 	for (const [key, value] of Object.entries(settings)) {
+		// Compare only explicit user settings. An inherited default still needs
+		// writing, and a remote window may combine local and remote user values.
+		if (target === vscode.ConfigurationTarget.Global && !vscode.env.remoteName && value !== undefined &&
+			JSON.stringify(configuration.inspect(key)?.globalValue) === JSON.stringify(value)) {
+			continue;
+		}
 		await configuration.update(key, value, target);
 	}
 }
@@ -849,9 +849,13 @@ async function toggleHiddenFiles(): Promise<void> {
 	await vscode.workspace.getConfiguration('files', null).update('exclude', excludes, vscode.ConfigurationTarget.Global);
 }
 
+function pathExists(file: string): Promise<boolean> {
+	return fs.promises.stat(file).then(() => true, () => false);
+}
+
 async function findFirstExecutable(candidates: readonly string[]): Promise<string | undefined> {
 	for (const candidate of candidates) {
-		if (path.isAbsolute(candidate) && fs.existsSync(candidate)) {
+		if (path.isAbsolute(candidate) && await pathExists(candidate)) {
 			return candidate;
 		}
 		const located = await locateOnPath(candidate);
@@ -879,20 +883,22 @@ async function findPreferredCompiler(candidates: readonly string[]): Promise<str
 		}
 	}
 
-	const matches = directories.flatMap(directory => {
+	const matches = await Promise.all(directories.map(async directory => {
 		try {
-			return fs.readdirSync(directory)
+			return (await fs.promises.readdir(directory))
 				.filter(name => /^g\+\+-\d+$/.test(name))
-				.map(name => path.join(directory, name))
-				.filter(candidate => fs.existsSync(candidate));
+				.map(name => path.join(directory, name));
 		} catch {
 			return [];
 		}
-	});
-	const homebrewGcc = matches.sort((left, right) => getGccVersion(right) - getGccVersion(left))[0];
+	}));
+	// Check candidates in preference order, stopping at the first intact symlink.
+	for (const candidate of matches.flat().sort((left, right) => getGccVersion(right) - getGccVersion(left))) {
+		if (await pathExists(candidate)) { return candidate; }
+	}
 	// macOS ships /usr/bin/g++ as an Apple Clang compatibility wrapper. It is a
 	// usable fallback, but diagnostics and the setup warning make that explicit.
-	return homebrewGcc ?? await findFirstExecutable(['/usr/bin/g++', '/usr/bin/clang++', 'g++', 'clang++']);
+	return findFirstExecutable(['/usr/bin/g++', '/usr/bin/clang++', 'g++', 'clang++']);
 }
 
 function getHomebrewGccPrefix(brew: string): Promise<string | undefined> {

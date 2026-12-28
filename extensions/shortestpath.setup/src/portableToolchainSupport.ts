@@ -10,7 +10,6 @@ import { homedir } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { createZstdDecompress } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import * as tar from 'tar';
 
 export { withCompilerPathFlags } from './compilerRuntime';
 
@@ -43,6 +42,7 @@ const completionFile = '.shortestpath-complete';
 export function getRoot(defaultRoot: string, platform: NodeJS.Platform = process.platform): string {
 	if (platform !== 'win32') { return defaultRoot; }
 	try {
+		// eslint-disable-next-line local/code-no-sync-fs -- Synchronous path helper also runs in the main process before startup completes.
 		const root = JSON.parse(fs.readFileSync(path.join(defaultRoot, 'location.json'), 'utf8')).root;
 		return typeof root === 'string' && path.win32.isAbsolute(root) && /\\ShortestPath-Toolchains\\[a-f0-9]{12}\\User\\globalStorage\\shortestpath\.shortestpath-setup\\toolchains$/i.test(root) ? root : defaultRoot;
 	} catch {
@@ -59,7 +59,9 @@ export async function saveRoot(defaultRoot: string, root: string): Promise<void>
 }
 
 export function isComplete(target: string, asset: { readonly requiredFile: string; readonly archiveName: string }): boolean {
+	// eslint-disable-next-line local/code-no-sync-fs -- The installed toolchain path is validated synchronously by callers.
 	return fs.existsSync(path.join(target, asset.requiredFile))
+		// eslint-disable-next-line local/code-no-sync-fs -- The installed toolchain path is validated synchronously by callers.
 		&& (!asset.archiveName.endsWith('.tar.zst') || fs.existsSync(path.join(target, completionFile)));
 }
 
@@ -75,6 +77,7 @@ export async function prepare(target: string, requiredFile: string, extract: (st
 			throw new Error(`Archive did not contain ${requiredFile}.`);
 		}
 		await fs.promises.writeFile(path.join(staging, completionFile), '1');
+		// eslint-disable-next-line local/code-no-sync-fs -- Installation completes before the target swap proceeds.
 		if (fs.existsSync(target)) {
 			backup = `${staging}.previous`;
 			await fs.promises.rename(target, backup);
@@ -130,6 +133,9 @@ async function checkParents(root: string, filename: string, create = false): Pro
 }
 
 export async function extractTar(archive: string, target: string, onProgress: (percent: number, detail?: string) => void, options: ExtractionOptions = {}): Promise<void> {
+	// Both the main process and Setup use the path helpers on ordinary launches.
+	// Only toolchain installation needs the archive reader.
+	const tar = await import('tar');
 	const links: { target: string; source: string }[] = [];
 	let pathError: unknown;
 	const total = (await fs.promises.stat(archive)).size;
@@ -249,6 +255,7 @@ export function getSafeCompilerPath(compiler: string, toolchainRoot: string, fil
 	const alias = path.win32.join(path.win32.parse(managedRoot).root, `.shortestpath-toolchain-${hash}`);
 	try {
 		try {
+			// eslint-disable-next-line local/code-no-sync-fs -- Windows junction resolution stays synchronous for the toolchain path helper.
 			if (fileSystem.realpathSync(alias).replaceAll('\\', '/').toLowerCase() !== managedRoot.replaceAll('\\', '/').toLowerCase()) {
 				return compiler;
 			}
@@ -256,6 +263,7 @@ export function getSafeCompilerPath(compiler: string, toolchainRoot: string, fil
 			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
 				return compiler;
 			}
+			// eslint-disable-next-line local/code-no-sync-fs -- Windows junction creation stays synchronous for the toolchain path helper.
 			fileSystem.symlinkSync(managedRoot, alias, 'junction');
 		}
 		return path.win32.join(alias, relative);

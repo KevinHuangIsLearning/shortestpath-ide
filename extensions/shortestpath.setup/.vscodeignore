@@ -1,3 +1,6 @@
 out/test/**
-src/test/**
+src/**
+tsconfig.json
+tsconfig.tsbuildinfo
+.gitignore
 homepage/*.test.cjs
