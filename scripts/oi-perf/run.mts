@@ -94,9 +94,9 @@ async function prepare(target) {
 	}
 	const version = product.shortestPathVersion;
 	command('sqlite3', path.join(storage, 'state.vscdb'),
-		"CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB);" +
-		"INSERT INTO ItemTable VALUES ('shortestpath.mode', 'solve');" +
-		"INSERT INTO ItemTable VALUES ('shortestpath.releaseNotes.shownVersion', '" + version.replaceAll("'", "''") + "');");
+		`CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB);` +
+		`INSERT INTO ItemTable VALUES ('shortestpath.mode', 'solve');` +
+		`INSERT INTO ItemTable VALUES ('shortestpath.releaseNotes.shownVersion', '${version.replaceAll(`'`, `''`)}');`);
 	await writeFile(path.join(profile, 'User/settings.json'), JSON.stringify({
 		'shortestpath.setup.completed': true, 'window.restoreWindows': 'none',
 		'workbench.startupEditor': 'none', 'update.mode': 'none', 'files.autoSave': 'off',
@@ -300,15 +300,18 @@ async function measure(target) {
 	await page.waitForFunction(selector => {
 		const line = document.querySelector(selector);
 		if (!line?.textContent.includes('benchmark')) { return false; }
+		performance.mark('probe/focusedLineObserved');
 		// Observe the first key inside the renderer, independently of when the
 		// automation client gets control back from keyboard.press().
 		window.addEventListener('keydown', event => {
 			if (event.key !== 'x') { return; }
 			performance.mark('probe/firstKeyDown');
+			requestAnimationFrame(() => performance.mark('probe/frameAfterKeyDown'));
 			const observer = new MutationObserver(() => {
 				if (document.querySelector(selector)?.textContent.includes('x')) {
 					observer.disconnect();
 					performance.mark('probe/firstCharacterInDom');
+					requestAnimationFrame(() => performance.mark('probe/frameAfterCharacter'));
 				}
 			});
 			// Monaco can replace the view lines between readiness and the key event.
@@ -348,20 +351,45 @@ async function measure(target) {
 	if (!startupOnly) {
 		await sleep(3000);
 	}
-	const { startupMarksMs, language, messageCount, inputMarks, textModelMarks } = await page.evaluate(({ origin, startupMs }) => {
+	const { startupMarksMs, language, messageCount, inputMarks, textModelMarks, startupFrames } = await page.evaluate(({ origin, startupMs }) => {
 		const { perfMarks, nls } = window.vscode.context.configuration();
 		const entries = performance.getEntriesByType('mark');
 		const elapsed = entry => Math.round(performance.timeOrigin + entry.startTime - origin);
 		const startup = entries.filter(entry => elapsed(entry) <= startupMs);
+		// Read the browser's existing frame buffer only after the first key.
+		// A frame can extend past the probe deadline. Keep its actual duration.
+		let startupFrames;
+		if (PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')) {
+			const observer = new PerformanceObserver(() => {});
+			observer.observe({ type: 'long-animation-frame', buffered: true });
+			const frames = observer.takeRecords();
+			observer.disconnect();
+			startupFrames = frames.filter(frame => elapsed(frame) <= startupMs).map(frame => ({
+				startMs: elapsed(frame),
+				durationMs: Math.round(frame.duration),
+				blockingMs: Math.round(frame.blockingDuration),
+				layoutStartMs: frame.styleAndLayoutStart ? elapsed({ startTime: frame.styleAndLayoutStart }) : undefined,
+				scripts: frame.scripts.map(script => ({
+					startMs: elapsed(script),
+					durationMs: Math.round(script.duration),
+					forcedLayoutMs: Math.round(script.forcedStyleAndLayoutDuration),
+					source: script.sourceURL.split(/[?#]/)[0].match(/([\w.-]+\.m?js)$/)?.[1],
+					function: script.sourceFunctionName,
+					invoker: script.invokerType,
+				})),
+			}));
+		}
 		const layout = startup.filter(entry =>
 			/^code\/(will|did)(CreatePart\/workbench\.parts\.\w+|Restore(Editors|Viewlet|Panel|AuxiliaryBar)|OpenDefaultViews)$/.test(entry.name) ||
 			entry.name.startsWith('code/restoreEditors/'));
 		const marks = entries.filter(entry =>
 			/^code\/(will|did)Init(Storage|WorkspaceService|UserConfiguration|WorkspaceConfiguration)$/.test(entry.name) ||
+			entry.name === 'code/didReadFolderConfiguration' ||
 			/^code\/(didStartRenderer|didWaitForWindowConfig|willLoadWorkbenchMain|willAddCssLoader|didAddCssLoader|didLoadWorkbenchMain|willStartWorkbench|didStartWorkbench|willScanInstalledExtensions|didScanInstalledExtensions|willLoadExtensions|didLoadExtensions|willHandleExtensionPoints|didHandleExtensionPoints|willPrepareLocalExtensionHost|didPrepareLocalExtensionHost|didResolveLocalShellEnv|willStartLocalExtensionHost|didConnectLocalExtensionHost)$/.test(entry.name));
 		return {
 			language: nls.language ?? 'en',
 			messageCount: nls.messages?.length,
+			startupFrames,
 			inputMarks: Object.fromEntries(startup.filter(entry => entry.name.startsWith('probe/')).map(entry => [entry.name.slice(6), elapsed(entry)])),
 			// Resolving multiple files can produce duplicate names. Keep every observation.
 			textModelMarks: startup.filter(entry => /^code\/(will|did)ResolveTextFileEditorModel$/.test(entry.name))
@@ -382,6 +410,8 @@ async function measure(target) {
 		prepareMs: duration(marks.willGenerateNls, marks.didGenerateNls),
 		waitAfterReadyMs: duration(marks.willResolveNlsConfiguration, marks.didResolveNlsConfiguration),
 	};
+	// Keep the original automation endpoint. Renderer frame callbacks can run
+	// before Playwright has even returned from keyboard.press().
 	const startupPhasesMs = {
 		requestToMain: marks.timeOrigin,
 		mainToRenderer: duration(marks.timeOrigin, marks.didStartRenderer),
@@ -391,6 +421,23 @@ async function measure(target) {
 		restoreEditors: duration(marks.willStartWorkbench, marks.didRestoreEditors),
 		restoreToFirstCharacter: duration(marks.didRestoreEditors, startupMs),
 	};
+	const mainPhasesMs = {
+		originToEntry: duration(marks.timeOrigin, marks.didEnterMain),
+		compileCacheSetup: duration(marks.didEnterMain, marks.willImportMainImpl),
+		mainImplImport: duration(marks.willImportMainImpl, marks.didLoadMainBundle),
+		mainLoadedToReady: duration(marks.didLoadMainBundle, marks.mainAppReady),
+		readyToWindow: duration(marks.mainAppReady, marks.willCreateCodeBrowserWindow),
+		createWindow: duration(marks.willCreateCodeBrowserWindow, marks.didCreateCodeBrowserWindow),
+		windowToRenderer: duration(marks.didCreateCodeBrowserWindow, marks.didStartRenderer),
+	};
+	const inputPhasesMs = {
+		restoreToFocusedLine: duration(marks.didRestoreEditors, inputMarks.focusedLineObserved),
+		focusedLineToClient: duration(inputMarks.focusedLineObserved, probeMarksMs.editorObserved),
+		clientToKeyDown: duration(probeMarksMs.editorObserved, inputMarks.firstKeyDown),
+		keyDownToDom: duration(inputMarks.firstKeyDown, inputMarks.firstCharacterInDom),
+		domToFrame: duration(inputMarks.firstCharacterInDom, inputMarks.frameAfterCharacter),
+		frameToConfirmation: duration(inputMarks.frameAfterCharacter, startupMs),
+	};
 	if (startupOnly) {
 		// Collect after timing so the DOM queries never delay the first key.
 		const surfaces = await page.evaluate(() => ({
@@ -398,7 +445,7 @@ async function measure(target) {
 			browserGrids: document.querySelectorAll('.shortestpath-browser-space .embedded-editor-part').length,
 			browserGroups: document.querySelectorAll('.shortestpath-browser-space .editor-group-container').length,
 		}));
-		return { startupOnly, startupMs, clangd, probeMarksMs, startupMarksMs, textModelMarks, startupPhasesMs, localization, surfaces };
+		return { startupOnly, startupMs, clangd, probeMarksMs, startupMarksMs, textModelMarks, startupPhasesMs, mainPhasesMs, inputPhasesMs, startupFrames, localization, surfaces };
 	}
 	const hostPid = Number(readFileSync(path.join(root, 'ready'), 'utf8'));
 	const idle = memory(hostPid);
@@ -453,7 +500,7 @@ async function measure(target) {
 			settings.editorVisible = true;
 		}
 	}
-	return { startupMs, clangd, traced: Boolean(traceFile), probeMarksMs, startupMarksMs, textModelMarks, startupPhasesMs, localization, extensionMarksMs, mainCacheEnabled, textMate, idle, refocused, editMs, editP50: sorted[14], editP95: sorted[28], ...judge, afterJudge, backgroundActivity, settings };
+	return { startupMs, clangd, traced: Boolean(traceFile), probeMarksMs, startupMarksMs, textModelMarks, startupPhasesMs, mainPhasesMs, inputPhasesMs, startupFrames, localization, extensionMarksMs, mainCacheEnabled, textMate, idle, refocused, editMs, editP50: sorted[14], editP95: sorted[28], ...judge, afterJudge, backgroundActivity, settings };
 }
 
 try {

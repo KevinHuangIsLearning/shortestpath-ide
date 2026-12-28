@@ -17,9 +17,7 @@ try {
 	const page = await browser.newPage({ viewport: { width: 480, height: 800 } });
 	await page.route('**/*', route => route.abort());
 	await page.setContent('<div id="oj-shared-judger"><div id="oj-judger-app" class="judger-embedded"></div></div>');
-	// The about:blank test page cannot resolve the relative tokens.css import.
-	const styles = readFileSync(path.join(assets, 'app.css'), 'utf8');
-	const css = styles.replace("@import url('./tokens.css');", readFileSync(path.join(assets, 'tokens.css'), 'utf8'));
+	const css = readFileSync(path.join(assets, 'app.css'), 'utf8');
 	await page.addStyleTag({ content: `@scope (#oj-shared-judger) {\n${css}\n}` });
 	await page.addScriptTag({ path: path.join(assets, 'frontend.module.js') });
 	const session = await page.context().newCDPSession(page);
