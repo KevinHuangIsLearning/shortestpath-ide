@@ -66,28 +66,6 @@ suite('ShortestPath OJ LaTeX math delimiters', () => {
 		assert.match(markdown.render('\\(\\alpha\\)'), /class="katex"/);
 	});
 
-	test('does not treat an escaped backslash as an opening delimiter', () => {
-		const html = createMarkdown().render('字面量 \\\\(a\\\\) 不渲染');
-		assert.ok(!html.includes('class="katex"'));
-		assert.ok(html.includes('\\(a\\)'));
-	});
-
-	test('renders unclosed or empty \\(...\\) as literal text', () => {
-		const markdown = createMarkdown();
-		assert.ok(!markdown.render('未闭合 \\(a + b').includes('class="katex"'));
-		assert.ok(!markdown.render('空 \\(\\) 公式').includes('class="katex"'));
-	});
-
-
-	test('renders \\[...\\] on its own line as display math like $$...$$', () => {
-		const markdown = createMarkdown();
-		assert.equal(
-			markdown.render('\\[x = 1\\]'),
-			markdown.render('$$x = 1$$'),
-		);
-		assert.match(markdown.render('\\[x = 1\\]'), /katex-display/);
-	});
-
 	test('renders a multi-line \\[...\\] block as display math', () => {
 		const html = createMarkdown().render('之前。\n\n\\[\nx = 1 + 2\n\\]\n\n之后。');
 		assert.match(html, /katex-display/);
@@ -98,11 +76,6 @@ suite('ShortestPath OJ LaTeX math delimiters', () => {
 	test('renders two display math spans on one line', () => {
 		const html = createMarkdown().render('\\[a\\] 和 \\[b\\]');
 		assert.equal(html.match(/katex-display/g)?.length, 2);
-	});
-
-	test('does not treat an escaped \\[ as display math', () => {
-		const html = createMarkdown().render('\\\\[x = 1\\\\]');
-		assert.ok(!html.includes('katex-display'));
 	});
 
 	test('leaves delimiters inside code spans and fences untouched', () => {

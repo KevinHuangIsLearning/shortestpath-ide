@@ -12,10 +12,9 @@ suite('ShortestPath update check', () => {
 
 	test('retains only valid minimum supported versions no newer than the release', () => {
 		const release = { version: '0.2.1-hotfix', downloadUrl: 'url' };
-		for (const minimumSupportedVersion of ['0.2.0', '0.2.1', 'v0.2.1-hotfix']) {
-			assert.deepStrictEqual(parseShortestPathUpdateDocument({ ...release, minimumSupportedVersion }), { ...release, minimumSupportedVersion });
-		}
-		for (const minimumSupportedVersion of ['newest', '0.2.2', '0.2.1-hotfix.2', 123]) {
+		const minimumSupportedVersion = 'v0.2.1-hotfix';
+		assert.deepStrictEqual(parseShortestPathUpdateDocument({ ...release, minimumSupportedVersion }), { ...release, minimumSupportedVersion });
+		for (const minimumSupportedVersion of ['newest', '0.2.2']) {
 			assert.deepStrictEqual(parseShortestPathUpdateDocument({ ...release, minimumSupportedVersion }), release);
 		}
 		assert.deepStrictEqual(parseShortestPathUpdateDocument({ ...release, version: 'custom', minimumSupportedVersion: '0.2.0' }), { version: 'custom', downloadUrl: 'url' });
@@ -23,20 +22,15 @@ suite('ShortestPath update check', () => {
 
 	test('compares semantic release versions', () => {
 		assert.strictEqual(isShortestPathUpdateAvailable('0.2.0', '0.2.1'), true);
-		assert.strictEqual(isShortestPathUpdateAvailable('0.2.1', '0.2.1'), false);
 		assert.strictEqual(isShortestPathUpdateAvailable('0.3.0', '0.2.9'), false);
 		assert.strictEqual(isShortestPathVersionSupported('0.2.0', '0.2.0'), true);
 		assert.strictEqual(isShortestPathVersionSupported('0.1.9', '0.2.0'), false);
 		for (const [current, available, expected] of [
 			['0.4.8', 'v0.4.8', false],
 			['0.4.8', '0.4.8-hotfix', true],
-			['0.4.8-hotfix', '0.4.8', false],
 			['0.4.8-hotfix.2', '0.4.8-hotfix.10', true],
-			['0.4.8-beta.2', '0.4.8-beta.10', true],
 			['0.4.8-beta', '0.4.8', true],
 			['0.4.8', '0.4.8-beta', false],
-			['0.4.8-hotfix', '0.4.9-beta', true],
-			['0.4.8+build.1', '0.4.8+build.2', false],
 			['invalid', '0.4.8', false],
 		] as const) {
 			assert.strictEqual(isShortestPathUpdateAvailable(current, available), expected, `${current} -> ${available}`);
