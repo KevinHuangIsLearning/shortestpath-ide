@@ -15,7 +15,6 @@ export function dashboardContains(root: string, file: string): boolean {
 	return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-const IGNORED = new Set(['.git', 'node_modules', 'dist', 'out', '.vscode-test', '.build']);
 /** Judger storage roots, plus the pre-`.shortestpath` CPH layout. */
 const STORAGE_NAMES = new Set([STORAGE_DIRECTORY, '.cph']);
 const METADATA_KEYS = ['name', 'url', 'srcPath', 'workspaceRelativeSourcePath', 'timeAcceptedAtUnixMs', 'timePartialAcceptedAtUnixMs', 'timePausedAtUnixMs', 'timeSpentMs', 'timeStartedAtUnixMs', 'local', 'group', 'importedFrom', 'importedUrl', 'tests'];
@@ -113,21 +112,17 @@ export async function readDashboard(roots: string[], saveLocation?: string, incl
 		});
 		const storageRoots: string[] = [];
 		const stray: Manifest[] = [];
-		const findStorage = async (directory: string): Promise<void> => {
-			for (const entry of await readEntries(directory)) {
-				if (entry.isSymbolicLink()) { continue; }
-				const file = path.join(directory, entry.name);
-				if (entry.isDirectory()) {
-					if (STORAGE_NAMES.has(entry.name)) { storageRoots.push(file); }
-					else if (entry.name.endsWith('.prob.judger')) { stray.push({ file: path.join(file, MANIFEST_FILE), versioned: false, storage: file }); }
-					else if (!IGNORED.has(entry.name)) { await findStorage(file); }
-				} else if (entry.isFile() && entry.name.endsWith('.prob')) {
-					// Records of earlier releases could sit next to the source.
-					stray.push({ file, versioned: false, storage: root });
-				}
+		for (const entry of await readEntries(root)) {
+			if (entry.isSymbolicLink()) { continue; }
+			const file = path.join(root, entry.name);
+			if (entry.isDirectory()) {
+				if (STORAGE_NAMES.has(entry.name)) { storageRoots.push(file); }
+				else if (entry.name.endsWith('.prob.judger')) { stray.push({ file: path.join(file, MANIFEST_FILE), versioned: false, storage: file }); }
+			} else if (entry.isFile() && entry.name.endsWith('.prob')) {
+				// Records of earlier releases could sit next to the source.
+				stray.push({ file, versioned: false, storage: root });
 			}
-		};
-		await findStorage(root);
+		}
 		const external = saveLocation ? path.resolve(saveLocation) : undefined;
 		if (external) { storageRoots.push(external); }
 		const manifests: Manifest[] = [...stray];

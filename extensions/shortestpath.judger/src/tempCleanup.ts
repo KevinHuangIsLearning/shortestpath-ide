@@ -8,7 +8,6 @@ import path from 'path';
 import { MANIFEST_FILE, STORAGE_DIRECTORY, TEMP_DIRECTORY } from './storageLayout';
 import { readDirectory, walkProblemStorage } from './directoryReader';
 
-const IGNORED = new Set(['.git', 'node_modules', 'dist', 'out', '.vscode-test', '.build']);
 /** System temporary directories earlier sessions may have left behind. */
 const SYSTEM_TEMP = /^judger-(run|interactive|checker|tools)-/;
 
@@ -16,20 +15,12 @@ const remove = (target: string) => fs.rm(target, { recursive: true, force: true 
 
 async function findStorageRoots(roots: readonly string[], listDirectory: typeof readDirectory): Promise<Set<string>> {
 	const found = new Set<string>();
-	const visited = roots.length > 1 ? new Set<string>() : undefined;
-	const walk = async (directory: string): Promise<void> => {
-		if (visited?.has(directory)) { return; }
-		let entries;
-		try { entries = await listDirectory(directory); } catch { return; }
-		visited?.add(directory);
-		for (const entry of entries) {
-			if (!entry.isDirectory() || entry.isSymbolicLink()) { continue; }
-			const file = path.join(directory, entry.name);
-			if (entry.name === STORAGE_DIRECTORY) { found.add(file); }
-			else if (!IGNORED.has(entry.name)) { await walk(file); }
+	for (const root of new Set(roots)) {
+		const entries = await listDirectory(root).catch(() => []);
+		if (entries.some(entry => entry.name === STORAGE_DIRECTORY && entry.isDirectory() && !entry.isSymbolicLink())) {
+			found.add(path.join(root, STORAGE_DIRECTORY));
 		}
-	};
-	for (const root of roots) { await walk(root); }
+	}
 	return found;
 }
 

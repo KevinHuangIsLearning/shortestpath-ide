@@ -9,7 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { readStoredProblem, readStoredProblemMetadata, writeStoredProblem, removeStoredProblem, readLegacyProblem } from './problemStorage';
 import { Problem } from './types';
-import { getSaveLocationPref, getCollectProblemsInRoot } from './preferences';
+import { getSaveLocationPref } from './preferences';
 import { DRAWING_DIRECTORY, MANIFEST_FILE, NOTES_FILE, SAMPLES_DIRECTORY, STORAGE_DIRECTORY, TEMP_DIRECTORY, TESTCASES_DIRECTORY, isInside, moveDirectoryInto, problemPaths } from './storageLayout';
 import crypto from 'crypto';
 import * as vscode from 'vscode';
@@ -38,15 +38,13 @@ function getSourceWorkspaceRoot(srcPath: string): string | undefined {
 
 /** Storage locations written by earlier Judger releases, newest first. */
 function legacyProblemBases(srcPath: string): string[] {
-	const firstRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-	const preference = getSaveLocationPref();
-	const keys = [srcPath, ...(firstRoot ? [path.relative(firstRoot, srcPath)] : [])];
+	const root = getSourceWorkspaceRoot(srcPath);
+	const storageRoot = root ?? path.dirname(srcPath);
+	const storage = getSaveLocationPref() || path.join(storageRoot, STORAGE_DIRECTORY);
+	const keys = [srcPath, ...(root ? [path.relative(root, srcPath)] : [])];
 	const names = keys.map(key => `.${path.basename(srcPath)}_${crypto.createHash('md5').update(key).digest('hex')}.prob`);
-	const bases = preference
-		? names.map(name => path.join(preference, name))
-		: names.flatMap(name => [path.join(path.dirname(srcPath), STORAGE_DIRECTORY, name), ...(firstRoot ? [path.join(firstRoot, STORAGE_DIRECTORY, name)] : [])]);
-	const legacyRoot = getCollectProblemsInRoot() ? firstRoot : path.dirname(srcPath);
-	if (legacyRoot) { bases.push(path.join(legacyRoot, '.cph', names[0])); }
+	const bases = names.map(name => path.join(storage, name));
+	bases.push(path.join(storageRoot, '.cph', names[0]));
 	return [...new Set(bases)].filter(base => fs.existsSync(`${base}.judger`) || fs.existsSync(base));
 }
 
@@ -140,46 +138,18 @@ function migrateLegacyBase(legacyBase: string, srcPath: string): Problem | null 
 	return readStoredProblem(directory) ?? migrated;
 }
 
-/** Storage locations the current layout may have used before the workspace settled. */
-function previousProblemDirectories(srcPath: string): string[] {
-	const directories = new Set<string>([path.join(path.dirname(srcPath), STORAGE_DIRECTORY, path.basename(srcPath))]);
-	const preference = getSaveLocationPref();
-	for (const folder of vscode.workspace.workspaceFolders ?? []) {
-		const root = folder.uri.fsPath;
-		if (!isInside(root, srcPath)) { continue; }
-		const relative = path.relative(root, srcPath);
-		directories.add(path.join(preference || path.join(root, STORAGE_DIRECTORY), relative));
+function migrateLegacyProblem(srcPath: string): Problem | null {
+	for (const base of legacyProblemBases(srcPath)) {
+		const migrated = migrateLegacyBase(base, srcPath);
+		if (migrated) { return migrated; }
 	}
-	return [...directories].filter(directory => directory !== getProblemDirectory(srcPath));
-}
-
-/** A problem saved before its workspace opened moves into the mirrored location on first use. */
-function adoptStoredProblem(srcPath: string): boolean {
-	const directory = getProblemDirectory(srcPath);
-	if (fs.existsSync(path.join(directory, MANIFEST_FILE))) { return false; }
-	for (const candidate of previousProblemDirectories(srcPath)) {
-		const manifest = path.join(candidate, MANIFEST_FILE);
-		if (!fs.existsSync(manifest)) { continue; }
-		const stored = JSON.parse(fs.readFileSync(manifest, 'utf8')) as { version?: number; problem?: Problem };
-		if (stored.version !== 2 || !stored.problem) { continue; }
-		moveDirectoryInto(candidate, directory);
-		return true;
-	}
-	return false;
+	return null;
 }
 
 /** Read a problem, migrating storage written by an earlier release on first use. */
 export const getProblem = (srcPath: string): Problem | null => {
-	adoptStoredProblem(srcPath);
-	let stored = readStoredProblem(getProblemDirectory(srcPath));
-	if (!stored) {
-		for (const base of legacyProblemBases(srcPath)) {
-			stored = migrateLegacyBase(base, srcPath);
-			if (stored) { break; }
-		}
-		if (!stored) { return null; }
-		return stored;
-	}
+	const stored = readStoredProblem(getProblemDirectory(srcPath));
+	if (!stored) { return migrateLegacyProblem(srcPath); }
 	const problem = initializeProblemTimer(stored);
 	if (problem.srcPath === srcPath) { return problem; }
 	// The workspace moved: follow references to files stored outside the problem.
@@ -230,11 +200,12 @@ export const saveProblem = (srcPath: string, problem: Problem, preserveRevision 
 };
 
 /** Reject autosaves queued before a host-side mutation. Ordinary autosaves retain the token. */
-export const saveProblemFromWebview = (problem: Problem): boolean => {
-	const current = readStoredProblem(getProblemDirectory(problem.srcPath));
-	if (!current || current.storageRevision !== problem.storageRevision) { return false; }
+export const saveProblemFromWebview = (problem: Problem): 'missing' | 'stale' | 'saved' => {
+	const current = readStoredProblem(getProblemDirectory(problem.srcPath)) ?? migrateLegacyProblem(problem.srcPath);
+	if (!current) { return 'missing'; }
+	if (current.storageRevision !== problem.storageRevision) { return 'stale'; }
 	saveProblem(problem.srcPath, preserveOfficialTestContents(problem, current), true);
-	return true;
+	return 'saved';
 };
 
 /** Migrate a known legacy record after its source was renamed. */
@@ -252,10 +223,10 @@ function recordedSource(record: Pick<Problem, 'srcPath' | 'workspaceRelativeSour
 	const relative = record.workspaceRelativeSourcePath;
 	if (relative && !path.isAbsolute(relative)) {
 		const candidate = path.resolve(root, relative);
-		if (isInside(root, candidate)) { return candidate; }
+		if (isInside(root, candidate) && getSourceWorkspaceRoot(candidate) === root) { return candidate; }
 	}
 	const srcPath = record.srcPath;
-	return srcPath && path.isAbsolute(srcPath) && getSourceWorkspaceRoot(srcPath) ? srcPath : undefined;
+	return srcPath && path.isAbsolute(srcPath) && getSourceWorkspaceRoot(srcPath) === root ? srcPath : undefined;
 }
 
 /** Remove an old copy whose problem already lives in the current layout. */
@@ -402,9 +373,11 @@ export async function migrateAllLegacyStorage(roots: string[], saveLocation?: st
 				else { pending.push({ adopt: false, path: file.slice(0, -'.judger'.length), root }); }
 				continue;
 			}
-			const nested = entry.name === STORAGE_DIRECTORY || entry.name === '.cph';
-			if (!nested && MIGRATION_SKIPPED.has(entry.name)) { continue; }
-			walk(file, root, storage || nested);
+			if (entry.name === STORAGE_DIRECTORY || entry.name === '.cph') {
+				if (!storage) { walk(file, root, true); }
+			} else if (storage && !MIGRATION_SKIPPED.has(entry.name)) {
+				walk(file, root, true);
+			}
 		}
 	};
 	for (const root of roots) { walk(root, root, false); }
