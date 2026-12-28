@@ -272,6 +272,18 @@ function fromLocalEsbuild(extensionPath: string, esbuildConfigFileName: string, 
 		// After esbuild completes, collect all files using vsce
 		return vsce.listFiles({ cwd: extensionPath, packageManager: vsce.PackageManager.None });
 	}).then(fileNames => {
+		// buildExtensionMedia writes these generated directories directly into the package.
+		// Copying local builds first leaves obsolete hashed chunks alongside the fresh ones.
+		// Keep markdown-language-features/media: it also contains checked-in styles and icons.
+		const generatedMedia: Record<string, string[]> = {
+			'mermaid-markdown-features': ['webview-out'],
+			'markdown-language-features': ['markdown-editor-out', 'notebook-out'],
+			'markdown-math': ['notebook-out'],
+		};
+		const mediaDirs = generatedMedia[extensionName];
+		if (mediaDirs) {
+			fileNames = fileNames.filter(fileName => !mediaDirs.includes(fileName.split(/[\\/]/, 1)[0]));
+		}
 		const entries = new Map<string, IExtensionFile>(fileNames.map(fileName => [fileName, { path: fileName, localPath: path.join(extensionPath, fileName) }]));
 		// Like `vsce package`, which packages the files of the dependencies that the `.vscodeignore` selects.
 		const isPackaged = createVscodeignoreFilter(extensionPath);

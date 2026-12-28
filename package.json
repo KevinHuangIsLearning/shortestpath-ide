@@ -20,7 +20,6 @@
   "private": true,
   "scripts": {
     "test": "node -e \"console.error('Run a test script from the scripts folder, for example: ./scripts/test.sh --run <file>.'); process.exit(1)\"",
-    "test-browser-dark-reader": "node build/next/testDarkReader.ts",
     "test-browser": "npx playwright install && node test/unit/browser/index.js",
     "test-browser-no-install": "node test/unit/browser/index.js",
     "test-node": "mocha test/unit/node/index.ts --delay --ui=tdd --exit",
