@@ -13,6 +13,8 @@ export interface IAnnotation<T> {
 }
 
 export interface IAnnotatedString<T> {
+	readonly isEmpty: boolean;
+
 	/**
 	 * Set annotations for a specific line.
 	 * Annotations should be sorted and non-overlapping.
@@ -46,6 +48,10 @@ export class AnnotatedString<T> implements IAnnotatedString<T> {
 
 	constructor(annotations: IAnnotation<T>[] = []) {
 		this._annotations = annotations;
+	}
+
+	public get isEmpty(): boolean {
+		return this._annotations.length === 0;
 	}
 
 	/**
@@ -136,6 +142,9 @@ export class AnnotatedString<T> implements IAnnotatedString<T> {
 	 */
 	public applyEdit(edit: StringEdit): IAnnotation<T>[] {
 		const annotations = this._annotations.slice();
+		// Advance through the snapshot without shifting the remaining array.
+		// Overlapping ranges stay at the cursor for the next replacement.
+		let next = 0;
 
 		// treat edits as deletion of the replace range and then as insertion that extends the first range
 		const finalAnnotations: IAnnotation<T>[] = [];
@@ -146,7 +155,7 @@ export class AnnotatedString<T> implements IAnnotatedString<T> {
 		for (const e of edit.replacements) {
 			while (true) {
 				// ranges before the current edit
-				const annotation = annotations[0];
+				const annotation = annotations[next];
 				if (!annotation) {
 					break;
 				}
@@ -154,7 +163,7 @@ export class AnnotatedString<T> implements IAnnotatedString<T> {
 				if (range.endExclusive >= e.replaceRange.start) {
 					break;
 				}
-				annotations.shift();
+				next++;
 				const newAnnotation = { range: range.delta(offset), annotation: annotation.annotation };
 				if (!newAnnotation.range.isEmpty) {
 					finalAnnotations.push(newAnnotation);
@@ -163,26 +172,15 @@ export class AnnotatedString<T> implements IAnnotatedString<T> {
 				}
 			}
 
-			const intersecting: IAnnotation<T>[] = [];
-			while (true) {
-				const annotation = annotations[0];
-				if (!annotation) {
-					break;
-				}
-				const range = annotation.range;
-				if (!range.intersectsOrTouches(e.replaceRange)) {
-					break;
-				}
-				annotations.shift();
-				intersecting.push(annotation);
-			}
-
-			for (let i = intersecting.length - 1; i >= 0; i--) {
-				const annotation = intersecting[i];
+			for (let i = next; i < annotations.length; i++) {
+				const annotation = annotations[i];
 				let r = annotation.range;
+				if (!r.intersectsOrTouches(e.replaceRange)) {
+					break;
+				}
 
 				// Inserted text will extend the first intersecting annotation, if the edit truly overlaps it
-				const shouldExtend = i === 0 && (e.replaceRange.endExclusive > r.start) && (e.replaceRange.start < r.endExclusive);
+				const shouldExtend = i === next && (e.replaceRange.endExclusive > r.start) && (e.replaceRange.start < r.endExclusive);
 				// Annotation shrinks by the overlap then grows with the new text length
 				const overlap = r.intersect(e.replaceRange)!.length;
 				r = r.deltaEnd(-overlap + (shouldExtend ? e.newText.length : 0));
@@ -198,23 +196,17 @@ export class AnnotatedString<T> implements IAnnotatedString<T> {
 					r = r.delta(e.newText.length);
 				}
 
-				// We already took our offset into account.
-				// Because we add r back to the queue (which then adds offset again),
-				// we have to remove it here so as to not double count it.
+				// The accumulated offset is applied when the cursor passes this range.
 				r = r.delta(-(e.newText.length - e.replaceRange.length));
 
-				annotations.unshift({ annotation: annotation.annotation, range: r });
+				annotations[i] = { annotation: annotation.annotation, range: r };
 			}
 
 			offset += e.newText.length - e.replaceRange.length;
 		}
 
-		while (true) {
-			const annotation = annotations[0];
-			if (!annotation) {
-				break;
-			}
-			annotations.shift();
+		for (; next < annotations.length; next++) {
+			const annotation = annotations[next];
 			const newAnnotation = { annotation: annotation.annotation, range: annotation.range.delta(offset) };
 			if (!newAnnotation.range.isEmpty) {
 				finalAnnotations.push(newAnnotation);

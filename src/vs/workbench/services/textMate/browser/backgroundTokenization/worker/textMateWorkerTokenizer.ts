@@ -18,18 +18,23 @@ import { TokenizationSupportWithLineLimit } from '../../tokenizationSupport/toke
 import type { StackDiff, StateStack, diffStateStacksRefEq } from 'vscode-textmate';
 import { ICreateGrammarResult } from '../../../common/TMGrammarFactory.js';
 import { StateDeltas } from './textMateTokenizationWorker.worker.js';
+import { FontTokenUpdate, packFontTokens } from './textMateWorkerHost.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import { IFontTokenOption, serializeFontTokenOptions } from '../../../../../../editor/common/textModelEvents.js';
-import { AnnotationsUpdate, IAnnotationUpdate, ISerializedAnnotation } from '../../../../../../editor/common/model/tokens/annotations.js';
-import { OffsetRange } from '../../../../../../editor/common/core/ranges/offsetRange.js';
+import { ISerializedAnnotation } from '../../../../../../editor/common/model/tokens/annotations.js';
 import { EncodedTokenizationResult } from '../../../../../../editor/common/languages.js';
 
 export interface TextMateModelTokenizerHost {
 	getOrCreateGrammar(languageId: string, encodedLanguageId: LanguageId): Promise<ICreateGrammarResult | null>;
-	setTokensAndStates(versionId: number, tokens: Uint8Array, fontTokens: ISerializedAnnotation<IFontTokenOption>[], stateDeltas: StateDeltas[]): void;
+	setTokensAndStates(versionId: number, tokens: ArrayBuffer, fontTokens: FontTokenUpdate, stateDeltas: StateDeltas[]): void;
 	reportTokenizationTime(timeMs: number, languageId: string, sourceExtensionId: string | undefined, lineLength: number, isRandomSample: boolean): void;
 	getTextMateLib(): Promise<typeof import('vscode-textmate')>;
 }
+
+// The line inherits its starting state. A null delta instead keeps the
+// previously stored end state for this line, which can be different after edits.
+const inheritedState: StackDiff = { pops: 0, newFrames: [] };
+const serializeFont = serializeFontTokenOptions();
 
 export class TextMateWorkerTokenizer extends MirrorTextModel {
 	private _tokenizerWithStateStore: TokenizerWithStateStore<StateStack> | null = null;
@@ -130,7 +135,7 @@ export class TextMateWorkerTokenizer extends MirrorTextModel {
 			let tokenizedLines = 0;
 			const tokenBuilder = new ContiguousMultilineTokensBuilder();
 			const stateDeltaBuilder = new StateDeltaBuilder();
-			const fontTokensUpdate: IAnnotationUpdate<IFontTokenOption>[] = [];
+			const fontTokensUpdate: ISerializedAnnotation<IFontTokenOption>[] = [];
 
 			while (true) {
 				const lineToTokenize = this._tokenizerWithStateStore.getFirstInvalidLine();
@@ -143,7 +148,9 @@ export class TextMateWorkerTokenizer extends MirrorTextModel {
 				const text = this._lines[lineToTokenize.lineNumber - 1];
 				const r = this._tokenizerWithStateStore.tokenizationSupport.tokenizeEncoded(text, true, lineToTokenize.startState);
 				if (this._tokenizerWithStateStore.store.setEndState(lineToTokenize.lineNumber, r.endState as StateStack)) {
-					const delta = this._diffStateStacksRefEqFn(lineToTokenize.startState, r.endState as StateStack);
+					const delta = lineToTokenize.startState === r.endState
+						? inheritedState
+						: this._diffStateStacksRefEqFn(lineToTokenize.startState, r.endState as StateStack);
 					stateDeltaBuilder.setState(lineToTokenize.lineNumber, delta);
 				} else {
 					stateDeltaBuilder.setState(lineToTokenize.lineNumber, null);
@@ -151,7 +158,7 @@ export class TextMateWorkerTokenizer extends MirrorTextModel {
 
 				LineTokens.convertToEndOffset(r.tokens, text.length);
 				tokenBuilder.add(lineToTokenize.lineNumber, r.tokens);
-				fontTokensUpdate.push(...this._getFontTokensUpdate(lineToTokenize.lineNumber, r));
+				this._appendFontTokensUpdate(fontTokensUpdate, lineToTokenize.lineNumber, r);
 
 				const deltaMs = new Date().getTime() - startTime;
 				if (deltaMs > 20) {
@@ -164,13 +171,12 @@ export class TextMateWorkerTokenizer extends MirrorTextModel {
 				break;
 			}
 
-			const fontUpdate = AnnotationsUpdate.create<IFontTokenOption>(fontTokensUpdate);
-			const serializedFontUpdate = fontUpdate.serialize<IFontTokenOption>(serializeFontTokenOptions());
 			const stateDeltas = stateDeltaBuilder.getStateDeltas();
 			this._host.setTokensAndStates(
 				this._versionId,
-				tokenBuilder.serialize(),
-				serializedFontUpdate,
+				// Worker RPC transfers a standalone ArrayBuffer, but clones typed arrays.
+				tokenBuilder.serialize().buffer,
+				packFontTokens(fontTokensUpdate),
 				stateDeltas
 			);
 
@@ -183,29 +189,24 @@ export class TextMateWorkerTokenizer extends MirrorTextModel {
 		}
 	}
 
-	private _getFontTokensUpdate(lineNumber: number, r: EncodedTokenizationResult): IAnnotationUpdate<IFontTokenOption>[] {
-		const fontTokens: IAnnotationUpdate<IFontTokenOption>[] = [];
+	private _appendFontTokensUpdate(fontTokens: ISerializedAnnotation<IFontTokenOption>[], lineNumber: number, r: EncodedTokenizationResult): void {
 		const offsetAtLineStart = this._getOffsetAtLineStart(lineNumber);
 		const offsetAtNextLineStart = this._getOffsetAtLineStart(lineNumber + 1);
 		const offsetAtLineEnd = offsetAtNextLineStart > 0 ? offsetAtNextLineStart - 1 : 0;
 		fontTokens.push({
-			range: new OffsetRange(offsetAtLineStart, offsetAtLineEnd),
+			range: { start: offsetAtLineStart, endExclusive: offsetAtLineEnd },
 			annotation: undefined
 		});
-		if (r.fontInfo.length) {
-			for (const fontInfo of r.fontInfo) {
-				const offsetAtLineStart = this._getOffsetAtLineStart(lineNumber);
-				fontTokens.push({
-					range: new OffsetRange(offsetAtLineStart + fontInfo.startIndex, offsetAtLineStart + fontInfo.endIndex),
-					annotation: {
-						fontFamily: fontInfo.fontFamily ?? undefined,
-						fontSizeMultiplier: fontInfo.fontSizeMultiplier ?? undefined,
-						lineHeightMultiplier: fontInfo.lineHeightMultiplier ?? undefined
-					}
-				});
-			}
+		for (const fontInfo of r.fontInfo) {
+			fontTokens.push({
+				range: { start: offsetAtLineStart + fontInfo.startIndex, endExclusive: offsetAtLineStart + fontInfo.endIndex },
+				annotation: serializeFont({
+					fontFamily: fontInfo.fontFamily ?? undefined,
+					fontSizeMultiplier: fontInfo.fontSizeMultiplier ?? undefined,
+					lineHeightMultiplier: fontInfo.lineHeightMultiplier ?? undefined
+				})
+			});
 		}
-		return fontTokens;
 	}
 
 	private _getOffsetAtLineStart(lineNumber: number): number {

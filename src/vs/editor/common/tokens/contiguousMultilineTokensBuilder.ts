@@ -40,7 +40,7 @@ export class ContiguousMultilineTokensBuilder {
 		return this._tokens;
 	}
 
-	public serialize(): Uint8Array {
+	public serialize(): Uint8Array<ArrayBuffer> {
 		const size = this._serializeSize();
 		const result = new Uint8Array(size);
 		this._serialize(result);

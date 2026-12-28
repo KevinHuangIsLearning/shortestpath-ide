@@ -12,7 +12,7 @@ import { Range } from '../../../../../editor/common/core/range.js';
 import { IBackgroundTokenizationStore, ILanguageIdCodec } from '../../../../../editor/common/languages.js';
 import { ITextModel } from '../../../../../editor/common/model.js';
 import { TokenizationStateStore } from '../../../../../editor/common/model/textModelTokens.js';
-import { deserializeFontTokenOptions, IFontTokenOption, IModelContentChangedEvent } from '../../../../../editor/common/textModelEvents.js';
+import { IModelContentChangedEvent } from '../../../../../editor/common/textModelEvents.js';
 import { IModelContentChange } from '../../../../../editor/common/model/mirrorTextModel.js';
 import { ContiguousMultilineTokensBuilder } from '../../../../../editor/common/tokens/contiguousMultilineTokensBuilder.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -23,7 +23,7 @@ import type { applyStateStackDiff, StateStack } from 'vscode-textmate';
 import { linesLengthEditFromModelContentChange } from '../../../../../editor/common/model/textModelStringEdit.js';
 import { StringEdit } from '../../../../../editor/common/core/edits/stringEdit.js';
 import { OffsetRange } from '../../../../../editor/common/core/ranges/offsetRange.js';
-import { AnnotationsUpdate, ISerializedAnnotation } from '../../../../../editor/common/model/tokens/annotations.js';
+import { FontTokenUpdate, unpackFontTokens } from './worker/textMateWorkerHost.js';
 
 export class TextMateWorkerTokenizerController extends Disposable {
 	private static _id = 0;
@@ -113,7 +113,7 @@ export class TextMateWorkerTokenizerController extends Disposable {
 	/**
 	 * This method is called from the worker through the worker host.
 	 */
-	public async setTokensAndStates(controllerId: number, versionId: number, rawTokens: Uint8Array, fontTokens: ISerializedAnnotation<IFontTokenOption>[], stateDeltas: StateDeltas[]): Promise<void> {
+	public async setTokensAndStates(controllerId: number, versionId: number, rawTokens: ArrayBuffer, fontTokens: FontTokenUpdate, stateDeltas: StateDeltas[]): Promise<void> {
 		if (this.controllerId !== controllerId) {
 			// This event is for an outdated controller (the worker didn't receive the delete/create messages yet), ignore the event.
 			return;
@@ -123,10 +123,8 @@ export class TextMateWorkerTokenizerController extends Disposable {
 		//                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                                ^^^^^^^^^^^^^^^^^^^^^^^^^
 		//                | past changes                                                   | future states
 
-		let tokens = ContiguousMultilineTokensBuilder.deserialize(
-			new Uint8Array(rawTokens)
-		);
-		const fontTokensUpdate = AnnotationsUpdate.deserialize(fontTokens, deserializeFontTokenOptions());
+		let tokens = ContiguousMultilineTokensBuilder.deserialize(new Uint8Array(rawTokens));
+		const fontTokensUpdate = unpackFontTokens(fontTokens);
 
 		if (this._shouldLog) {
 			console.log('received background tokenization result', {
@@ -204,7 +202,9 @@ export class TextMateWorkerTokenizerController extends Disposable {
 				const delta = d.stateDeltas[i];
 				let state: StateStack;
 				if (delta) {
-					state = this._applyStateStackDiffFn(prevState, delta)!;
+					state = prevState && delta.pops === 0 && delta.newFrames.length === 0
+						? prevState
+						: this._applyStateStackDiffFn(prevState, delta)!;
 					this._states.setEndState(d.startLineNumber + i, state);
 				} else {
 					state = this._states.getEndState(d.startLineNumber + i)!;

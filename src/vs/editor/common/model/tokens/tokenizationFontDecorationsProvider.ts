@@ -39,6 +39,13 @@ export class TokenizationFontDecorationProvider extends Disposable implements De
 	) {
 		super();
 		this._register(this.tokenizationTextModelPart.onDidChangeFontTokens(fontChanges => {
+			// A theme with no font overrides sends only resets. Preserve both
+			// notifications without looking up every line of an empty store.
+			if (this._fontAnnotatedString.isEmpty && fontChanges.changes.annotations.every(update => update.annotation === undefined)) {
+				this._onDidChangeLineHeight.fire(new Set());
+				this._onDidChangeFont.fire(new Set());
+				return;
+			}
 
 			const linesChanged = new Set<number>();
 			const fontTokenAnnotations: IAnnotationUpdate<IFontTokenAnnotation>[] = [];
@@ -98,6 +105,9 @@ export class TokenizationFontDecorationProvider extends Disposable implements De
 	}
 
 	public handleDidChangeContent(change: IModelContentChangedEvent) {
+		if (this._fontAnnotatedString.isEmpty) {
+			return;
+		}
 		const edits = offsetEditFromContentChanges(change.changes);
 		const deletedAnnotations = this._fontAnnotatedString.applyEdit(edits);
 		if (deletedAnnotations.length === 0) {
@@ -119,6 +129,9 @@ export class TokenizationFontDecorationProvider extends Disposable implements De
 	}
 
 	public getDecorationsInRange(range: Range, ownerId?: number, filterOutValidation?: boolean, filterFontDecorations?: boolean, onlyMinimapDecorations?: boolean): IModelDecoration[] {
+		if (this._fontAnnotatedString.isEmpty) {
+			return [];
+		}
 		const startOffsetOfRange = this.textModel.getOffsetAt(range.getStartPosition());
 		const endOffsetOfRange = this.textModel.getOffsetAt(range.getEndPosition());
 		const annotations = this._fontAnnotatedString.getAnnotationsIntersecting(new OffsetRange(startOffsetOfRange, endOffsetOfRange));

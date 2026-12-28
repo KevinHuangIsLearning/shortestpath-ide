@@ -10,20 +10,25 @@ type MessageEvent = {
 };
 
 declare const globalThis: {
-	postMessage: (message: any) => void;
+	postMessage: (message: any, transfer?: ArrayBuffer[]) => void;
 	onmessage: (event: MessageEvent) => void;
 };
 
 let initialized = false;
 
-export function initialize<T extends IWebWorkerServerRequestHandler>(factory: IWebWorkerServerRequestHandlerFactory<T>) {
+// Only opt in when the worker gives up ownership of every ArrayBuffer it sends.
+interface WorkerOptions {
+	readonly transferBuffers?: boolean;
+}
+
+export function initialize<T extends IWebWorkerServerRequestHandler>(factory: IWebWorkerServerRequestHandlerFactory<T>, options?: WorkerOptions) {
 	if (initialized) {
 		throw new Error('WebWorker already initialized!');
 	}
 	initialized = true;
 
 	const webWorkerServer = new WebWorkerServer<T>(
-		msg => globalThis.postMessage(msg),
+		(msg, transfer) => globalThis.postMessage(msg, options?.transferBuffers ? transfer : undefined),
 		(workerServer) => factory(workerServer)
 	);
 
@@ -34,11 +39,11 @@ export function initialize<T extends IWebWorkerServerRequestHandler>(factory: IW
 	return webWorkerServer;
 }
 
-export function bootstrapWebWorker(factory: IWebWorkerServerRequestHandlerFactory<any>) {
+export function bootstrapWebWorker(factory: IWebWorkerServerRequestHandlerFactory<any>, options?: WorkerOptions) {
 	globalThis.onmessage = (_e: MessageEvent) => {
 		// Ignore first message in this case and initialize if not yet initialized
 		if (!initialized) {
-			initialize(factory);
+			initialize(factory, options);
 		}
 	};
 }
