@@ -1803,6 +1803,7 @@ with open(sys.argv[2], "r") as f:
 					problem={problem}
 					name={problem.name}
 					href={getHref()}
+					onOpenUrl={url => sendMessageToVSCode({ command: 'url', url })}
 					partialAccepted={problem.timePartialAcceptedAtUnixMs !== undefined}
 					onMarkAccepted={() => sendMessageToVSCode({ command: 'mark-accepted', srcPath: problem.srcPath })}
 					onSetCompletion={completion => sendMessageToVSCode({ command: 'set-completion', srcPath: problem.srcPath, completion })}

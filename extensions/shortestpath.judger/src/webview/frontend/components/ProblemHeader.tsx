@@ -12,6 +12,7 @@ import { menuLayout } from '../caseMenuLayout';
 export default function ProblemHeader(props: {
     name: string;
     href?: string;
+    onOpenUrl?: (url: string) => void;
     timeSpentMs?: number;
     canMarkAccepted?: boolean;
     accepted: boolean;
@@ -52,7 +53,15 @@ export default function ProblemHeader(props: {
                 <span className="problem-name">
                     <span className="problem-name-text">
                         {props.href ? (
-                            <a href={props.href}>{props.name}</a>
+                            <a href={props.href} onClick={event => {
+                                event.preventDefault();
+                                props.onOpenUrl?.(event.currentTarget.href);
+                            }} onAuxClick={event => {
+                                if (event.button === 1) {
+                                    event.preventDefault();
+                                    props.onOpenUrl?.(event.currentTarget.href);
+                                }
+                            }}>{props.name}</a>
                         ) : (
                             props.name
                         )}

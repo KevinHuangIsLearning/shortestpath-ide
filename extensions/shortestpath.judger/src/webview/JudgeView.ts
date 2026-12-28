@@ -584,7 +584,9 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
 			}
 
 			case 'url': {
-				vscode.env.openExternal(vscode.Uri.parse(message.url));
+				if (typeof message.url === 'string' && /^https?:\/\//i.test(message.url) && URL.canParse(message.url)) {
+					await vscode.commands.executeCommand('workbench.action.browser.open', { url: message.url, openInEditor: true });
+				}
 				break;
 			}
 
