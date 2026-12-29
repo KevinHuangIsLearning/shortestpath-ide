@@ -1319,7 +1319,6 @@ body {
 	min-height: 0;
 	overflow: hidden;
 	padding: 8px 12px 12px;
-	position: relative;
 	display: flex;
 	flex-direction: column;
 }
@@ -1331,33 +1330,6 @@ body {
 	overflow: hidden;
 	--editorial-code-width: 45%;
 	--editorial-section-gap: 24px;
-}
-
-.editorial-close-button {
-	align-items: center;
-	background: transparent;
-	color: var(--vscode-descriptionForeground);
-	display: inline-flex;
-	justify-content: center;
-	padding: 6px;
-	position: absolute;
-	right: 12px;
-	top: 10px;
-	z-index: 1;
-}
-
-.editorial-close-button:hover:not(:disabled) {
-	background: var(--vscode-toolbar-hoverBackground);
-	color: var(--vscode-foreground);
-}
-
-.editorial-close-button:focus-visible {
-	outline: 1px solid var(--vscode-focusBorder);
-	outline-offset: 2px;
-}
-
-.editorial-body .editorial-collapsible > summary {
-	padding-right: 32px;
 }
 
 .editorial-text {

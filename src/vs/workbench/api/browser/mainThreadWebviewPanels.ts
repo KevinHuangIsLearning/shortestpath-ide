@@ -406,8 +406,6 @@ function reviveWebviewIcon(value: extHostProtocol.IWebviewIconPath | undefined):
 function reviveWebviewOptions(panelOptions: extHostProtocol.IWebviewPanelOptions): WebviewOptions {
 	return {
 		requiresModal: panelOptions.modal,
-		modalCloseOnly: panelOptions.modal && panelOptions.modalCloseOnly,
-		modalHideHeader: panelOptions.modal && panelOptions.modalHideHeader,
 		enableFindWidget: panelOptions.enableFindWidget,
 		retainContextWhenHidden: panelOptions.retainContextWhenHidden,
 	};

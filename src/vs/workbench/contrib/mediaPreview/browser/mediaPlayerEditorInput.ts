@@ -280,7 +280,7 @@ export class MediaPlayerEditorInput extends WebviewInput implements ICustomEdito
 		disposables.add(addDisposableListener(after, EventType.FOCUS, focusHeader));
 	}
 
-	override getModalEditorOptions(): IModalEditorOptions | undefined {
+	getModalEditorOptions(): IModalEditorOptions | undefined {
 		return this._openingFullscreen || this._fullscreenGroup ? { canMoveToEditorArea: false } : undefined;
 	}
 

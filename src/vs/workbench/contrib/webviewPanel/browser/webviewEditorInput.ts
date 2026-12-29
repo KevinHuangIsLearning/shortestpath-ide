@@ -10,7 +10,7 @@ import { ThemeIcon } from '../../../../base/common/themables.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { IEditorOptions, IModalEditorOptions, IModalEditorOptionsProvider } from '../../../../platform/editor/common/editor.js';
+import { IEditorOptions } from '../../../../platform/editor/common/editor.js';
 import { isDark } from '../../../../platform/theme/common/theme.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { EditorInputCapabilities, GroupIdentifier, IEditorPaneSelection, IUntypedEditorInput, Verbosity } from '../../../common/editor.js';
@@ -24,12 +24,7 @@ export interface WebviewInputInitInfo {
 	readonly iconPath: WebviewIconPath | undefined;
 }
 
-export class WebviewInput extends EditorInput implements IModalEditorOptionsProvider {
-
-	getModalEditorOptions(): IModalEditorOptions | undefined {
-		const { modalCloseOnly, modalHideHeader } = this._webview.options;
-		return modalCloseOnly || modalHideHeader ? { closeOnly: modalCloseOnly, hideHeader: modalHideHeader } : undefined;
-	}
+export class WebviewInput extends EditorInput {
 
 	public async applyOptions(_options: IEditorOptions, _token: CancellationToken): Promise<void> { }
 

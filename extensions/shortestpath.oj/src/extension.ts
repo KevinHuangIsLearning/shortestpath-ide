@@ -753,8 +753,6 @@ class ShortestPathOjProblemPanel {
 			{
 				enableScripts: true,
 				modal: true,
-				modalCloseOnly: true,
-				modalHideHeader: true,
 				localResourceRoots: [this.extensionUri],
 				retainContextWhenHidden: true,
 			},
@@ -767,10 +765,6 @@ class ShortestPathOjProblemPanel {
 			const value = message as { command?: unknown; hintId?: unknown; target?: unknown; liked?: unknown };
 			if (value.command === 'protectedReaderReady') {
 				void panel.webview.postMessage({ type: 'protectedReaderKey', theme: getReaderCodeTheme(), ...getReaderKeys(new URL(problem.url).origin, problem.accountId ?? '', problem.ref) }); return;
-			}
-			if (value.command === 'close') {
-				panel.dispose();
-				return;
 			}
 			if (this.state && value.command === 'like') {
 				await this.handleMessage({ ...value, command: 'editorialLike' });
@@ -3116,7 +3110,6 @@ function getEditorialPanelHtml(editorial: EditorialResult, problem: ImportedProb
 <link id="oj-main-styles" rel="stylesheet" href="${styles}">
 </head>
 <body class="editorial-body">
-<button type="button" class="editorial-close-button" data-command="close" title="${escapeAttribute(localize('关闭'))}" aria-label="${escapeAttribute(localize('关闭'))}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
 ${renderEditorialContents(editorial, problem, canLike)}
 <script>
 const vscode = acquireVsCodeApi();
@@ -3243,10 +3236,6 @@ window.addEventListener('message', (event) => {
 	});
 });
 document.addEventListener('click', (event) => {
-	if (event.target instanceof Element && event.target.closest('[data-command="close"]')) {
-		vscode.postMessage({ command: 'close' });
-		return;
-	}
 	const button = event.target.closest('[data-command="like"]');
 	if (!(button instanceof HTMLButtonElement) || button.disabled || pendingEditorialLikes.has(button)) {
 		return;

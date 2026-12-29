@@ -328,8 +328,6 @@ export class ExtHostWebviewPanels extends Disposable implements extHostProtocol.
 function serializeWebviewPanelOptions(options: vscode.WebviewPanelOptions): extHostProtocol.IWebviewPanelOptions {
 	return {
 		modal: options.modal,
-		modalCloseOnly: options.modalCloseOnly,
-		modalHideHeader: options.modalHideHeader,
 		sourceEditor: options.sourceEditor,
 		sourceEditorRatio: options.sourceEditorRatio,
 		sourceEditorAttachmentOnly: options.sourceEditorAttachmentOnly,
