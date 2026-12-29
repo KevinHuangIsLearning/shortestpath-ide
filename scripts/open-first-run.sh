@@ -37,7 +37,7 @@ read -r CDP_PORT EXT_HOST_PORT MAIN_PORT AGENT_HOST_PORT <<< "$PORTS"
 
 # Preserve the ordinary first-run UI, including native dialogs and workspace
 # trust. Do not seed settings, initialization markers, or authenticated profiles.
-unset ELECTRON_RUN_AS_NODE VSCODE_PORTABLE SP_USE_LEGACY_FIRST_RUN
+unset ELECTRON_RUN_AS_NODE VSCODE_PORTABLE
 export VSCODE_SKIP_PRELAUNCH=1
 IDE_PID="$(node - "$RUN_DIR" "$CDP_PORT" "$EXT_HOST_PORT" "$MAIN_PORT" "$AGENT_HOST_PORT" <<'NODE'
 const fs = require('node:fs');

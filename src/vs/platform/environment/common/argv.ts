@@ -124,7 +124,6 @@ export interface NativeParsedArgs {
 	'use-inmemory-secretstorage'?: boolean;
 	'password-store'?: string;
 	'disable-workspace-trust'?: boolean;
-	'shortestpath-trust-workspace'?: string;
 	'disable-crash-reporter'?: boolean;
 	'crash-reporter-directory'?: string;
 	'crash-reporter-id'?: string;

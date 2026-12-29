@@ -3,25 +3,21 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { app, BrowserWindow, desktopCapturer, globalShortcut, powerMonitor, protocol, screen as electronScreen, session, Session, systemPreferences, WebFrameMain, dialog, net } from 'electron';
+import { app, BrowserWindow, desktopCapturer, globalShortcut, powerMonitor, protocol, screen as electronScreen, session, Session, systemPreferences, WebFrameMain } from 'electron';
 import { addUNCHostToAllowlist, disableUNCAccessRestrictions } from '../../base/node/unc.js';
 import { validatedIpcMain } from '../../base/parts/ipc/electron-main/ipcMain.js';
 import { hostname, release } from 'os';
-import { spawn } from 'child_process';
-import { createRequire } from 'module';
-import { Readable } from 'stream';
 import { initWindowsVersionInfo } from '../../base/node/windowsVersion.js';
 import { VSBuffer } from '../../base/common/buffer.js';
-import { CancellationToken } from '../../base/common/cancellation.js';
 import { toErrorMessage } from '../../base/common/errorMessage.js';
 import { Event } from '../../base/common/event.js';
 import { parse } from '../../base/common/jsonc.js';
 import { getPathLabel } from '../../base/common/labels.js';
 import { Disposable, DisposableStore, toDisposable } from '../../base/common/lifecycle.js';
-import { Schemas, VSCODE_AUTHORITY, FileAccess } from '../../base/common/network.js';
-import { join, posix, dirname } from '../../base/common/path.js';
+import { Schemas, VSCODE_AUTHORITY } from '../../base/common/network.js';
+import { join, posix } from '../../base/common/path.js';
 import { mark } from '../../base/common/performance.js';
-import { IProcessEnvironment, isLinux, isLinuxSnap, isMacintosh, isWindows, locale, OS } from '../../base/common/platform.js';
+import { IProcessEnvironment, isLinux, isLinuxSnap, isMacintosh, isWindows, OS } from '../../base/common/platform.js';
 import { assertType } from '../../base/common/types.js';
 import { URI } from '../../base/common/uri.js';
 import { generateUuid } from '../../base/common/uuid.js';
@@ -34,7 +30,7 @@ import { IProxyAuthService, ProxyAuthService } from '../../platform/native/elect
 import { localize } from '../../nls.js';
 import { IBackupMainService } from '../../platform/backup/electron-main/backup.js';
 import { BackupMainService } from '../../platform/backup/electron-main/backupMainService.js';
-import { ConfigurationTarget, IConfigurationService } from '../../platform/configuration/common/configuration.js';
+import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { ElectronExtensionHostDebugBroadcastChannel } from '../../platform/debug/electron-main/extensionHostDebugIpc.js';
 import { IDiagnosticsService, IGPULogMessage } from '../../platform/diagnostics/common/diagnostics.js';
 import { DiagnosticsMainService, IDiagnosticsMainService } from '../../platform/diagnostics/electron-main/diagnosticsMainService.js';
@@ -146,7 +142,6 @@ import { Lazy } from '../../base/common/lazy.js';
 import { IAuxiliaryWindowsMainService } from '../../platform/auxiliaryWindow/electron-main/auxiliaryWindows.js';
 import { AuxiliaryWindowsMainService } from '../../platform/auxiliaryWindow/electron-main/auxiliaryWindowsMainService.js';
 import { normalizeNFC } from '../../base/common/normalization.js';
-import { extract as extractZip } from '../../base/node/zip.js';
 import { ICSSDevelopmentService, CSSDevelopmentService } from '../../platform/cssDev/node/cssDevService.js';
 import { INativeMcpDiscoveryHelperService, NativeMcpDiscoveryHelperChannelName } from '../../platform/mcp/common/nativeMcpDiscoveryHelper.js';
 import { NativeMcpDiscoveryHelperService } from '../../platform/mcp/node/nativeMcpDiscoveryHelperService.js';
@@ -158,90 +153,6 @@ import ErrorTelemetry from '../../platform/telemetry/electron-main/errorTelemetr
 import { IProtocolMainService } from '../../platform/protocol/electron-main/protocol.js';
 import { createRemoteResourceRequestHandler } from '../../platform/protocol/electron-main/remoteResourceProtocol.js';
 import { logNodeCompileCacheStatus, markNodeCompileCacheReady, waitForNodeCompileCacheReady } from '../../base/node/nodeCompileCache.js';
-
-const shortestPathManagedClangdConfigMarker = '# Managed by ShortestPath IDE setup.';
-
-interface IShortestPathSetupRequest {
-	readonly mode: 'recommended' | 'repair';
-	readonly installToolchain: boolean;
-	readonly cppStandard: 'c++11' | 'c++14' | 'c++17' | 'c++20' | 'c++23';
-	readonly workspaceFolder: string;
-}
-
-interface IShortestPathOnboardingResult {
-	readonly workspaceFolder: string | undefined;
-	dispose(): void;
-}
-
-interface IShortestPathToolchainPreset {
-	readonly pages: readonly IShortestPathOnboardingPage[];
-	readonly downloadSources?: readonly IShortestPathDownloadSource[];
-}
-
-interface IShortestPathOnboardingPage {
-	readonly commands?: string;
-	readonly controls?: readonly IShortestPathOnboardingControl[];
-	readonly [key: string]: unknown;
-}
-
-interface IShortestPathOnboardingControl {
-	readonly key?: string;
-	readonly default?: unknown;
-	readonly [key: string]: unknown;
-}
-
-interface IShortestPathDownloadSource {
-	readonly id: string;
-	readonly unavailable?: boolean;
-	readonly label?: unknown;
-}
-
-interface IShortestPathPlatformInstaller {
-	createProcess?(input: { readonly toolchainRoot: string; readonly source?: IShortestPathDownloadSource; readonly stage?: string; readonly locale?: string }): { readonly executable: string; readonly args: readonly string[]; readonly displayName: string };
-	getPortableAssets?(input: { readonly toolchainRoot: string; readonly source?: IShortestPathDownloadSource; readonly stage?: string }): readonly IShortestPathPortableAsset[];
-}
-
-interface IShortestPathPortableAsset {
-	readonly id: string;
-	readonly urls: readonly string[];
-	readonly archiveName: string;
-	readonly bundledArchivePath?: string;
-	readonly targetDirectory: string;
-	readonly requiredFile: string;
-	readonly directoryToRemove?: string;
-}
-
-interface IShortestPathPortableSupport {
-	getSafeCompilerPath(compiler: string, toolchainRoot: string): string;
-	withCompilerPathFlags(flags: string, compiler: string): string;
-	getRelocationRoot(error: unknown): string | undefined;
-	getRoot(defaultRoot: string): string;
-	saveRoot(defaultRoot: string, root: string): Promise<void>;
-	getRelocatedRoot(defaultRoot: string): string;
-	getRecoveryMessages(locale: string, defaults?: Record<'message' | 'detail' | 'relocate' | 'copy' | 'cancel', string>): Record<'message' | 'detail' | 'relocate' | 'copy' | 'cancel', string>;
-	isComplete(target: string, asset: IShortestPathPortableAsset): boolean;
-	prepare(target: string, requiredFile: string, extract: (staging: string) => Promise<void>): Promise<void>;
-	extractTar(archive: string, target: string, onProgress: (percent: number, detail?: string) => void, options: {
-		onHardlinkError?: (error: Error) => Promise<string | undefined>;
-	}): Promise<void>;
-}
-
-const nodeRequire = createRequire(import.meta.url);
-const fs: typeof import('fs') = nodeRequire('original-fs');
-const { isAbsolute } = nodeRequire('path') as typeof import('path');
-const { finished } = nodeRequire('stream/promises') as typeof import('stream/promises');
-
-function isShortestPathSetupRequest(candidate: unknown): candidate is IShortestPathSetupRequest {
-	if (!candidate || typeof candidate !== 'object') {
-		return false;
-	}
-	const value = candidate as Partial<IShortestPathSetupRequest>;
-	return (value.mode === 'recommended' || value.mode === 'repair')
-		&& typeof value.installToolchain === 'boolean'
-		&& (value.cppStandard === 'c++11' || value.cppStandard === 'c++14' || value.cppStandard === 'c++17' || value.cppStandard === 'c++20' || value.cppStandard === 'c++23')
-		&& typeof value.workspaceFolder === 'string'
-		&& isAbsolute(value.workspaceFolder);
-}
 
 type OSProxyConfigEvent = {
 	readonly success: boolean;
@@ -884,15 +795,10 @@ export class CodeApplication extends Disposable {
 		// Signal phase: ready - before opening first window
 		this.lifecycleMainService.phase = LifecycleMainPhase.Ready;
 
-		// First-run setup is an editor tab owned by shortestpath.setup, matching
-		// the Get Started Guide. The workbench must exist before that tab can open.
-		const onboarding = await this.showShortestPathFirstRun();
-
 		mark('code/willOpenFirstWindow');
 		try {
-			await appInstantiationService.invokeFunction(accessor => this.openFirstWindow(accessor, initialProtocolUrls, onboarding?.workspaceFolder));
+			await appInstantiationService.invokeFunction(accessor => this.openFirstWindow(accessor, initialProtocolUrls));
 		} finally {
-			onboarding?.dispose();
 			mark('code/didOpenFirstWindow');
 		}
 
@@ -941,447 +847,6 @@ export class CodeApplication extends Disposable {
 			]);
 			await this.lifecycleMainService.quit();
 		}
-	}
-
-	private async showShortestPathFirstRun(): Promise<IShortestPathOnboardingResult | undefined> {
-		// First-run setup now belongs to the workbench editor tab provided by the
-		// shortestpath.setup extension. Keep the old implementation below as a
-		// migration reference; it is disabled unless explicitly requested by a
-		// developer while diagnosing the legacy flow.
-		if (process.env['SP_USE_LEGACY_FIRST_RUN'] !== '1') {
-			return undefined;
-		}
-
-		if (this.configurationService.getValue<boolean>('shortestpath.setup.completed')) {
-			return undefined;
-		}
-		const repairMode = this.configurationService.getValue<boolean>('shortestpath.setup.repair') === true;
-
-		const preloadPath = join(this.environmentMainService.appRoot, 'resources', 'oi-defaults', 'first-run-preload.js');
-		const onboardingUrl = FileAccess.asBrowserUri('vs/../../resources/oi-defaults/first-run.html').toString(true);
-		const onboardingWindow = new BrowserWindow({
-			show: false,
-			frame: false,
-			width: 980,
-			height: 720,
-			minWidth: 760,
-			minHeight: 560,
-			resizable: true,
-			center: true,
-			backgroundColor: '#0f1117',
-			webPreferences: {
-				preload: preloadPath,
-				contextIsolation: true,
-				nodeIntegration: false,
-				devTools: false
-			}
-		});
-
-		return new Promise<IShortestPathOnboardingResult | undefined>(resolve => {
-			const channel = 'vscode:shortestpath:onboarding-complete';
-			const installChannel = 'vscode:shortestpath:onboarding-install-toolchain';
-			const scriptChannel = 'vscode:shortestpath:onboarding-script';
-			const localeChannel = 'vscode:shortestpath:onboarding-locale';
-			const workspaceChannel = 'vscode:shortestpath:onboarding-pick-workspace';
-			let finished = false;
-			const cleanup = () => {
-				validatedIpcMain.removeListener(channel, listener);
-				validatedIpcMain.removeHandler(installChannel);
-				validatedIpcMain.removeHandler(scriptChannel);
-				validatedIpcMain.removeHandler(localeChannel);
-				validatedIpcMain.removeHandler(workspaceChannel);
-			};
-			const dispose = () => {
-				cleanup();
-				if (!onboardingWindow.isDestroyed()) {
-					onboardingWindow.destroy();
-				}
-			};
-			const finish = async (request: IShortestPathSetupRequest | undefined) => {
-				if (finished) { return; }
-				finished = true;
-				cleanup();
-				if (request) {
-					if (isWindows) { await this.applyShortestPathWindowsSetup(request); }
-					else { await this.configurationService.updateValue('shortestpath.setup.pending', request, ConfigurationTarget.USER); }
-				}
-				onboardingWindow.hide();
-				resolve({ workspaceFolder: request?.workspaceFolder, dispose });
-			};
-			const listener = (event: Electron.IpcMainEvent, candidate: unknown) => {
-				if (event.sender !== onboardingWindow.webContents) { return; }
-				void finish(isShortestPathSetupRequest(candidate)
-					? { ...candidate, mode: repairMode ? 'repair' : candidate.mode }
-					: undefined);
-			};
-			validatedIpcMain.on(channel, listener);
-			validatedIpcMain.handle(installChannel, async (event, sourceId: unknown, stage: unknown) => {
-				if (event.sender !== onboardingWindow.webContents) { throw new Error('Unexpected sender for ShortestPath toolchain installation.'); }
-				return this.installShortestPathToolchain(sourceId, typeof stage === 'string' ? stage : undefined, message => onboardingWindow.webContents.send('vscode:shortestpath:onboarding-progress', message));
-			});
-			validatedIpcMain.handle(scriptChannel, async event => {
-				if (event.sender !== onboardingWindow.webContents) { throw new Error('Unexpected sender for ShortestPath onboarding script.'); }
-				return this.getShortestPathOnboardingScript();
-			});
-			validatedIpcMain.handle(localeChannel, async event => {
-				if (event.sender !== onboardingWindow.webContents) { throw new Error('Unexpected sender for ShortestPath onboarding locale.'); }
-				return locale ?? 'en';
-			});
-			validatedIpcMain.handle(workspaceChannel, async event => {
-				if (event.sender !== onboardingWindow.webContents) { throw new Error('Unexpected sender for ShortestPath workspace selection.'); }
-				const result = await dialog.showOpenDialog(onboardingWindow, { properties: ['openDirectory', 'createDirectory'] });
-				return result.canceled ? undefined : result.filePaths[0];
-			});
-			onboardingWindow.once('closed', () => {
-				cleanup();
-				if (!finished) { finished = true; resolve(undefined); }
-			});
-			onboardingWindow.once('ready-to-show', () => onboardingWindow.show());
-			void onboardingWindow.loadURL(onboardingUrl);
-		});
-	}
-
-	private async applyShortestPathWindowsSetup(request: IShortestPathSetupRequest): Promise<void> {
-		const toolchainRoot = this.getShortestPathToolchainRoot();
-		const portableSupport = this.getShortestPathPortableSupport();
-		const compiler = portableSupport.getSafeCompilerPath(join(toolchainRoot, 'winlibs', 'mingw64-ucrt-15', 'bin', 'g++.exe'), toolchainRoot);
-		const clangd = join(toolchainRoot, 'clangd', 'clangd_22.1.6', 'bin', 'clangd.exe');
-		const existingFileExcludes = this.configurationService.getValue<Record<string, boolean>>('files.exclude') ?? {};
-		const fileExcludes: Record<string, boolean> = { ...existingFileExcludes };
-		for (const pattern of ['**/.cph', '**/.clang-format', '**/.clangd', '**/*.exe', '**/*.bin', '**/*.bin.dSYM', '**/*.dSYM', '**/.*']) {
-			if (fileExcludes[pattern] !== true) {
-				fileExcludes[pattern] = true;
-			}
-		}
-		const preservedCompilerFlags = request.mode === 'repair'
-			? this.configurationService.inspect<string>('cph.language.cpp.Args').userValue
-			?? this.configurationService.inspect<string>('c-cpp-compile-run.cpp-flags').userValue
-			: undefined;
-		const recommendedSettings = request.mode === 'recommended'
-			? await Promise.all([
-				this.readShortestPathSetupSettings('cph-defaults.json'),
-				this.readShortestPathSetupSettings('recommended-settings.json'),
-			])
-			: [];
-		const settings: Record<string, unknown> = {
-			...recommendedSettings[0],
-			...recommendedSettings[1],
-			'files.exclude': fileExcludes,
-			'cph.language.cpp.Command': compiler,
-			'c-cpp-compile-run.output-location': '.',
-			'c-cpp-compile-run.cpp-compiler': compiler,
-			'clangd.path': clangd,
-			'clangd.arguments': ['--background-index', `--query-driver=${compiler}`]
-		};
-		if (request.mode === 'recommended' || preservedCompilerFlags !== undefined) {
-			const compilerFlags = portableSupport.withCompilerPathFlags(preservedCompilerFlags ?? `-std=${request.cppStandard} -O2 -g -Wall -Wextra -D_GLIBCXX_DEBUG -static`, compiler);
-			settings['cph.language.cpp.Args'] = compilerFlags;
-			settings['c-cpp-compile-run.cpp-flags'] = compilerFlags;
-		} else {
-			for (const key of ['cph.language.cpp.Args', 'c-cpp-compile-run.cpp-flags']) {
-				const flags = this.configurationService.inspect<string>(key).defaultValue ?? '';
-				const updatedFlags = portableSupport.withCompilerPathFlags(flags, compiler);
-				if (updatedFlags !== flags) { settings[key] = updatedFlags; }
-			}
-		}
-
-		for (const [key, value] of Object.entries(settings)) {
-			await this.configurationService.updateValue(key, value, ConfigurationTarget.USER);
-		}
-		if (!this.environmentMainService.isPortable) {
-			const localAppData = process.env['LOCALAPPDATA'] ?? join(dirname(dirname(this.environmentMainService.userDataPath)), 'Local');
-			await this.createShortestPathClangdConfig(join(localAppData, 'clangd', 'config.yaml'), compiler, request.cppStandard);
-		}
-		await this.createShortestPathClangdConfig(join(request.workspaceFolder, '.clangd'), compiler, request.cppStandard);
-		await this.configurationService.updateValue('shortestpath.setup.pending', undefined, ConfigurationTarget.USER);
-		await this.configurationService.updateValue('shortestpath.setup.repair', false, ConfigurationTarget.USER);
-		await this.configurationService.updateValue('shortestpath.setup.completed', true, ConfigurationTarget.USER);
-	}
-
-	private async readShortestPathSetupSettings(fileName: string): Promise<Record<string, unknown>> {
-		const defaultsPath = join(this.environmentMainService.appRoot, 'extensions', 'shortestpath.setup', 'resources', fileName);
-		return JSON.parse(await fs.promises.readFile(defaultsPath, 'utf8')) as Record<string, unknown>;
-	}
-
-	private async createShortestPathClangdConfig(configPath: string, compiler: string, cppStandard: IShortestPathSetupRequest['cppStandard']): Promise<void> {
-		if (await fs.promises.access(configPath).then(() => true, () => false)) {
-			return;
-		}
-		const config = `${shortestPathManagedClangdConfigMarker}\nCompileFlags:\n  Add:\n    - -std=${cppStandard}\n    - -Wall\n    - -Wextra\n    - "-Drsize_t=size_t"\n    - "-D__STDC_WANT_LIB_EXT1__=1"\n    - "-D__float128=long double"\n    - -U__SIZEOF_FLOAT128__\n  BuiltinHeaders: QueryDriver\n  Compiler: ${JSON.stringify(compiler.replaceAll('\\', '/'))}\n\nCompletion:\n  HeaderInsertion: Never\n\nIndex:\n  Background: Build\n`;
-		await fs.promises.mkdir(dirname(configPath), { recursive: true });
-		try {
-			await fs.promises.writeFile(configPath, config, { encoding: 'utf8', flag: 'wx' });
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-				throw error;
-			}
-		}
-	}
-
-	private async getShortestPathOnboardingScript(): Promise<IShortestPathToolchainPreset> {
-		const presetName = this.getShortestPathPlatformName() + '.json';
-		const presetPath = join(this.environmentMainService.appRoot, 'extensions', 'shortestpath.setup', 'resources', presetName);
-		return JSON.parse(await fs.promises.readFile(presetPath, 'utf8')) as IShortestPathToolchainPreset;
-	}
-
-	private getShortestPathPlatformName(): 'windows' | 'mac' | 'linux' {
-		return isWindows ? 'windows' : isMacintosh ? 'mac' : 'linux';
-	}
-
-	private getShortestPathPlatformInstaller(): IShortestPathPlatformInstaller {
-		const installerPath = join(this.environmentMainService.appRoot, 'extensions', 'shortestpath.setup', 'resources', `${this.getShortestPathPlatformName()}.js`);
-		return nodeRequire(installerPath) as IShortestPathPlatformInstaller;
-	}
-
-	private async installShortestPathToolchain(sourceId: unknown, stage: string | undefined, reportProgress: (message: string) => void): Promise<{ readonly success: boolean; readonly message: string }> {
-		const presetName = this.getShortestPathPlatformName() + '.json';
-		const preset = await this.getShortestPathOnboardingScript();
-		const source = typeof sourceId === 'string'
-			? preset.downloadSources?.find(candidate => candidate.id === sourceId && !candidate.unavailable)
-			: undefined;
-		const toolchainRoot = this.getShortestPathToolchainRoot();
-		const installer = this.getShortestPathPlatformInstaller();
-		const assets = stage === 'toolchain' || !stage ? installer.getPortableAssets?.({ toolchainRoot, source, stage }) : undefined;
-		if (assets?.length) {
-			const result = await this.installShortestPathPortableAssets(toolchainRoot, assets, reportProgress);
-			if (!result.success) {
-				return result;
-			}
-			if (!installer.createProcess) {
-				return { success: true, message: 'Toolchain download completed.' };
-			}
-		}
-
-		let processDefinition: NonNullable<ReturnType<NonNullable<IShortestPathPlatformInstaller['createProcess']>>>;
-		try {
-			if (!installer.createProcess) {
-				throw new Error('No installer is available for this platform.');
-			}
-			processDefinition = installer.createProcess({
-				toolchainRoot,
-				source,
-				stage,
-				locale: locale ?? 'en'
-			});
-		} catch (error) {
-			return Promise.resolve({ success: false, message: `Unable to load ${presetName} installer: ${toErrorMessage(error)}` });
-		}
-
-		reportProgress(`Preparing ${processDefinition.displayName}${source ? ` via ${source.id}` : ''}…`);
-		return new Promise(resolve => {
-			const process = spawn(processDefinition.executable, processDefinition.args, { windowsHide: true });
-			const onData = (data: Buffer) => {
-				for (const line of data.toString().split(/\r?\n/)) {
-					if (line.trim()) {
-						reportProgress(line.trim());
-					}
-				}
-			};
-			process.stdout.on('data', onData);
-			process.stderr.on('data', onData);
-			process.on('error', error => resolve({ success: false, message: error.message }));
-			process.on('close', code => {
-				resolve(code === 0
-					? { success: true, message: 'Toolchain download completed.' }
-					: { success: false, message: `Toolchain installer exited with code ${code ?? 'unknown'}.` });
-			});
-		});
-	}
-
-	private getShortestPathPortableSupport(): IShortestPathPortableSupport {
-		return nodeRequire(join(this.environmentMainService.appRoot, 'extensions', 'shortestpath.setup', 'out', 'portableToolchainSupport.js')) as IShortestPathPortableSupport;
-	}
-
-	private getShortestPathDefaultToolchainRoot(): string {
-		return join(this.environmentMainService.userDataPath, 'User', 'globalStorage', 'shortestpath.shortestpath-setup', 'toolchains');
-	}
-
-	private getShortestPathToolchainRoot(): string {
-		return this.getShortestPathPortableSupport().getRoot(this.getShortestPathDefaultToolchainRoot());
-	}
-
-	private async chooseShortestPathHardlinkRecovery(): Promise<string | undefined> {
-		const support = this.getShortestPathPortableSupport();
-		const messages = support.getRecoveryMessages(locale ?? 'en', {
-			message: localize('shortestpath.hardlink.message', "Unable to create the hard links required by the compiler toolchain at this location."),
-			detail: localize('shortestpath.hardlink.detail', "Install in AppData: Automatically install the toolchain under %LOCALAPPDATA%\\ShortestPath-Toolchains; the IDE stays in place. Copy Both Files: Stay here and store hard links as separate files, using more disk space."),
-			relocate: localize('shortestpath.hardlink.relocate', "Install in AppData"),
-			copy: localize('shortestpath.hardlink.copy', "Copy Both Files"),
-			cancel: localize('shortestpath.hardlink.cancel', "Cancel")
-		});
-		const result = await dialog.showMessageBox({
-			type: 'warning',
-			message: messages.message,
-			detail: messages.detail,
-			buttons: [messages.relocate, messages.copy, messages.cancel],
-			defaultId: 1,
-			cancelId: 2,
-			noLink: true
-		});
-		if (result.response === 1) {
-			return 'copy';
-		}
-		if (result.response !== 0) {
-			return undefined;
-		}
-		return support.getRelocatedRoot(this.getShortestPathDefaultToolchainRoot());
-	}
-
-	private async installShortestPathPortableAssets(toolchainRoot: string, assets: readonly IShortestPathPortableAsset[], reportProgress: (message: string) => void): Promise<{ readonly success: boolean; readonly message: string }> {
-		while (true) {
-			try {
-				await fs.promises.mkdir(toolchainRoot, { recursive: true });
-				for (const asset of assets) {
-					const targetPath = join(toolchainRoot, asset.targetDirectory);
-					const bundledArchivePath = asset.bundledArchivePath
-						? join(this.environmentMainService.appRoot, asset.bundledArchivePath)
-						: undefined;
-					const useBundledArchive = !!bundledArchivePath && await fs.promises.access(bundledArchivePath).then(() => true, () => false);
-					const archivePath = useBundledArchive ? bundledArchivePath : join(toolchainRoot, asset.archiveName);
-					if (this.getShortestPathPortableSupport().isComplete(targetPath, asset)) {
-						reportProgress(`${asset.id} is already installed; skipping extraction.`);
-						await this.removeShortestPathAssetDirectory(targetPath, asset, reportProgress);
-						continue;
-					}
-					if (useBundledArchive) {
-						reportProgress(`Installing bundled ${asset.id}…`);
-					} else {
-						reportProgress(`Downloading ${asset.id}… 0%`);
-						await this.downloadShortestPathAsset(asset.urls, archivePath, asset.id, reportProgress);
-					}
-					let lastReportedPercent = -1;
-					reportProgress(`Extracting ${asset.id}… 0%`);
-					await this.getShortestPathPortableSupport().prepare(targetPath, asset.requiredFile, staging => this.extractShortestPathAsset(archivePath, staging, (percent, detail) => {
-						if (percent === 100 || percent - lastReportedPercent >= 2) {
-							lastReportedPercent = percent;
-							reportProgress(`Extracting ${asset.id}… ${percent}%${detail ? ` (${detail})` : ''}`);
-						}
-					}));
-					if (!await fs.promises.access(join(targetPath, asset.requiredFile)).then(() => true, () => false)) {
-						throw new Error(`${asset.id} archive did not contain ${asset.requiredFile}.`);
-					}
-					await this.removeShortestPathAssetDirectory(targetPath, asset, reportProgress);
-					if (!useBundledArchive) {
-						await fs.promises.unlink(archivePath);
-					}
-				}
-				if (toolchainRoot !== this.getShortestPathToolchainRoot()) {
-					await this.getShortestPathPortableSupport().saveRoot(this.getShortestPathDefaultToolchainRoot(), toolchainRoot);
-				}
-				reportProgress('Portable toolchain installation complete.');
-				return { success: true, message: 'Toolchain download completed.' };
-			} catch (error) {
-				const relocatedRoot = this.getShortestPathPortableSupport().getRelocationRoot(error);
-				if (relocatedRoot) {
-					toolchainRoot = relocatedRoot;
-					continue;
-				}
-				return { success: false, message: toErrorMessage(error) };
-			}
-		}
-	}
-
-	private async removeShortestPathAssetDirectory(targetPath: string, asset: IShortestPathPortableAsset, reportProgress: (message: string) => void): Promise<void> {
-		if (asset.directoryToRemove) {
-			const directoryPath = join(targetPath, asset.directoryToRemove);
-			if (!await fs.promises.access(directoryPath).then(() => true, () => false)) {
-				return;
-			}
-			reportProgress(`Removing locale data from ${asset.id}…`);
-			await fs.promises.rm(directoryPath, { recursive: true, force: true });
-		}
-	}
-
-	private async extractShortestPathAsset(archivePath: string, targetPath: string, onProgress: (percent: number, detail?: string) => void): Promise<void> {
-		await fs.promises.mkdir(targetPath, { recursive: true });
-		if (archivePath.endsWith('.tar.zst')) {
-			await this.getShortestPathPortableSupport().extractTar(archivePath, targetPath, onProgress, {
-				onHardlinkError: isWindows ? () => this.chooseShortestPathHardlinkRecovery() : undefined
-			});
-			return;
-		}
-		return extractZip(archivePath, targetPath, {
-			overwrite: true,
-			onProgress: (extractedEntries, totalEntries) => onProgress(
-				totalEntries > 0 ? Math.floor(extractedEntries * 100 / totalEntries) : 0,
-				`${extractedEntries}/${totalEntries} files`
-			)
-		}, CancellationToken.None);
-	}
-
-	private async downloadShortestPathAsset(urls: readonly string[], targetPath: string, label: string, reportProgress: (message: string) => void): Promise<void> {
-		let lastError: unknown;
-		for (const [index, url] of urls.entries()) {
-			try {
-				if (index > 0) {
-					reportProgress(`Mirror unavailable for ${label}; retrying with the official source…`);
-				}
-				await this.downloadShortestPathAssetFromUrl(url, targetPath, label, reportProgress);
-				return;
-			} catch (error) {
-				lastError = error;
-				await fs.promises.rm(targetPath, { force: true });
-			}
-		}
-		throw lastError ?? new Error('No download source is configured.');
-	}
-
-	private async downloadShortestPathAssetFromUrl(url: string, targetPath: string, label: string, reportProgress: (message: string) => void): Promise<void> {
-		const controller = new AbortController();
-		let timeoutMessage = 'Download connection timed out.';
-		let timeout: ReturnType<typeof setTimeout> | undefined;
-		const resetTimeout = (message: string, delay: number) => {
-			clearTimeout(timeout);
-			timeoutMessage = message;
-			timeout = setTimeout(() => controller.abort(), delay);
-		};
-		try {
-			reportProgress(`Connecting to download source for ${label}…`);
-			resetTimeout('Download connection timed out.', 45_000);
-			const response = await net.fetch(url, { signal: controller.signal });
-			if (!response.ok || !response.body) {
-				throw new Error(`Download failed with HTTP ${response.status}.`);
-			}
-			resetTimeout('Download stalled while waiting for data.', 60_000);
-			const totalBytes = Number(response.headers.get('content-length') ?? 0);
-			let receivedBytes = 0;
-			let lastReportedPercent = -1;
-			let lastProgressReport = 0;
-			const input = Readable.fromWeb(response.body as never);
-			input.on('data', (chunk: Buffer) => {
-				receivedBytes += chunk.length;
-				resetTimeout('Download stalled while receiving data.', 60_000);
-				if (totalBytes > 0) {
-					const percent = Math.floor(receivedBytes * 100 / totalBytes);
-					if (percent !== lastReportedPercent && (percent === 100 || percent - lastReportedPercent >= 5)) {
-						lastReportedPercent = percent;
-						reportProgress(`Downloading ${label}… ${percent}% (${this.formatShortestPathBytes(receivedBytes)} / ${this.formatShortestPathBytes(totalBytes)})`);
-					}
-				} else if (Date.now() - lastProgressReport >= 1_000) {
-					lastProgressReport = Date.now();
-					reportProgress(`Downloading ${label}… ${(receivedBytes / 1024 / 1024).toFixed(1)} MB`);
-				}
-			});
-			try {
-				await finished(input.pipe(fs.createWriteStream(targetPath)));
-			} catch (error) {
-				if (controller.signal.aborted) {
-					throw new Error(timeoutMessage);
-				}
-				throw error;
-			}
-		} catch (error) {
-			if (controller.signal.aborted) {
-				throw new Error(timeoutMessage);
-			}
-			throw error;
-		} finally {
-			clearTimeout(timeout);
-		}
-	}
-
-	private formatShortestPathBytes(bytes: number): string {
-		return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 	}
 
 	private async setupProtocolUrlHandlers(accessor: ServicesAccessor, mainProcessElectronServer: ElectronIPCServer): Promise<IInitialProtocolUrls | undefined> {
@@ -2071,21 +1536,12 @@ export class CodeApplication extends Disposable {
 		mainProcessElectronServer.registerChannel(ipcUtilityProcessWorkerChannelName, utilityProcessWorkerChannel);
 	}
 
-	private async openFirstWindow(accessor: ServicesAccessor, initialProtocolUrls: IInitialProtocolUrls | undefined, onboardingWorkspaceFolder?: string): Promise<ICodeWindow[]> {
+	private async openFirstWindow(accessor: ServicesAccessor, initialProtocolUrls: IInitialProtocolUrls | undefined): Promise<ICodeWindow[]> {
 		const windowsMainService = this.windowsMainService = accessor.get(IWindowsMainService);
 		this.auxiliaryWindowsMainService = accessor.get(IAuxiliaryWindowsMainService);
 
 		const context = isLaunchedFromCli(process.env) ? OpenContext.CLI : OpenContext.DESKTOP;
 		const args = this.environmentMainService.args;
-
-		if (onboardingWorkspaceFolder) {
-			return windowsMainService.open({
-				context,
-				cli: { ...args, 'shortestpath-trust-workspace': onboardingWorkspaceFolder },
-				urisToOpen: [{ folderUri: URI.file(onboardingWorkspaceFolder) }],
-				initialStartup: true
-			});
-		}
 
 		// Then check for windows from protocol links to open
 		if (initialProtocolUrls) {

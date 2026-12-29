@@ -161,7 +161,6 @@ export default [
 			'extensions/shortestpath.oj/.esbuild.mts',
 			'extensions/shortestpath.oj/.reader-build.mts',
 			'test/ide-bridge/host.cjs',
-			'resources/oi-defaults/first-run-preload.js',
 			'extensions/shortestpath.ojbetter/src/**/*.ts',
 			'build/lib/darwinBundleVersion.ts',
 			'build/lib/electronLocales.ts',
