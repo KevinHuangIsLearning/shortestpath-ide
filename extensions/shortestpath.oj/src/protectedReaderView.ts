@@ -141,14 +141,16 @@ async function rasterizeNative(stage: HTMLElement, width: number, height: number
 		return `${selector}{${properties.map(property => `${property}:${computed.getPropertyValue(property)};`).join('')}}`;
 	}).join('');
 	if (!codeOnly) {
-		// Preserve the surrounding Markdown's resolved layout, but leave KaTeX's
-		// entire subtree to its original CSS (including pseudo elements and em
-		// units). Chromium lays out and paints formulas without glyph simulation.
+		// Preserve the surrounding Markdown's resolved layout, including the
+		// measured boxes of KaTeX's inline-block fragments; in the SVG image
+		// KaTeX's embedded fonts can settle differently than in the live webview
+		// and change line wrapping, pushing following content into images.
+		// Pseudo elements and em-based rules still come from READER_KATEX_CSS.
 		stylesheet.textContent = stage.querySelector('.katex') ? READER_KATEX_CSS : '';
 		const sources = [stage, ...stage.querySelectorAll<HTMLElement>('*')];
 		const copies = [clone, ...clone.querySelectorAll<HTMLElement>('*')];
 		sources.forEach((source, index) => {
-			if (source.closest('.katex') || (source.matches('span') && source.closest('pre code') && !source.matches('.line, .protected-reader-line-number'))) { return; }
+			if (source.matches('span') && source.closest('pre code') && !source.matches('.line, .protected-reader-line-number')) { return; }
 			const computed = getComputedStyle(source);
 			copies[index].style.cssText = properties.map(property => `${property}:${computed.getPropertyValue(property)};`).join('');
 		});

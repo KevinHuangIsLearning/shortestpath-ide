@@ -12,3 +12,5 @@
 - [ ] 默认不补全函数参数，如 <https://github.com/KevinHuangIsLearning/shortestpath-ide/issues/97> ，但是允许在设置中打开。
 
 # Solved / Verifying / Optimizing
+
+- [ ] 2026-12-29 · SPOJ 题面换行时图片位置计算错误：带 KaTeX 公式的段落在画布排版中换行偏宽，溢出到后面的图片上；已把 KaTeX 子树的实测盒模型样式一并写入画布副本。
