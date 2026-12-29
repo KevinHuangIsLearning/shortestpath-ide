@@ -194,6 +194,11 @@
           "default": true,
           "description": "%shortestpath.010%"
         },
+        "clangd.completeFunctionParameters": {
+          "type": "boolean",
+          "default": false,
+          "description": "%shortestpath.030%"
+        },
         "clangd.enableHover": {
           "type": "boolean",
           "default": true,

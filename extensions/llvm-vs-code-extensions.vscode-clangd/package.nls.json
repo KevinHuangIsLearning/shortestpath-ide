@@ -27,5 +27,6 @@
   "shortestpath.026": "Close AST view",
   "shortestpath.027": "Open project configuration file",
   "shortestpath.028": "Open user configuration file",
-  "shortestpath.029": "Toggle inlay hints"
+  "shortestpath.029": "Toggle inlay hints",
+  "shortestpath.030": "Insert parameter placeholders when completing function calls"
 }

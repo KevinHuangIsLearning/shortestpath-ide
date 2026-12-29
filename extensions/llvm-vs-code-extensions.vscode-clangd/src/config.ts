@@ -11,8 +11,15 @@ export async function get<T>(key: string): Promise<T> {
 export async function getArguments(): Promise<string[]> {
   const configuration = vscode.workspace.getConfiguration('clangd');
   const args = configuration.get<string[]>('arguments') ?? [];
+  const completeFunctionParameters =
+      configuration.get<boolean>('completeFunctionParameters') ?? false;
+  const withPlaceholders = (value: string[]) =>
+      value.some(arg => arg === '--function-arg-placeholders' ||
+                        arg.startsWith('--function-arg-placeholders='))
+          ? value
+          : [...value, `--function-arg-placeholders=${completeFunctionParameters}`];
   if (totalmem() > 16 * 1024 ** 3) {
-    return substitute(args);
+    return substitute(withPlaceholders(args));
   }
 
   const configured = configuration.inspect<string[]>('arguments');
@@ -29,9 +36,9 @@ export async function getArguments(): Promise<string[]> {
 
   // Recognize the built-in and old Setup presets without rewriting settings.
   // Explicitly customized arguments still take precedence on low-memory hosts.
-  return substitute(usesManagedDefaults
-                        ? ['--background-index=false', ...args.slice(1)]
-                        : args);
+  return substitute(withPlaceholders(usesManagedDefaults
+                                         ? ['--background-index=false', ...args.slice(1)]
+                                         : args));
 }
 
 // Sets the config value `clangd.<key>`. Does not apply substitutions.
