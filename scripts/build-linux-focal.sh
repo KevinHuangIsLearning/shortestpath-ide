@@ -87,7 +87,6 @@ export CXX=clang++-15
 export HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"
 export PATH=/opt/node/bin:$PATH
 export npm_config_cache=/npm-cache
-export npm_config_devdir="$PWD/.build/node-gyp"
 
 clang-15 --version
 clang++-15 --version
