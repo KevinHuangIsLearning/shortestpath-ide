@@ -93,6 +93,8 @@ clang-15 --version
 clang++-15 --version
 node --version
 
+export NPM_CONFIG_PREFIX="$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
 npm install -g pnpm@12.16.0
 pnpm install --frozen-lockfile
 npm run install-oi-extensions
