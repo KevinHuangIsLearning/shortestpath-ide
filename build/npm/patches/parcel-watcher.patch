@@ -1,0 +1,17 @@
+diff --git a/src/unix/legacy.cc b/src/unix/legacy.cc
+--- a/src/unix/legacy.cc
++++ b/src/unix/legacy.cc
+@@ -4,6 +4,13 @@
+ #ifdef __THROW
+ #undef __THROW
+ #endif
+ #define __THROW
++// glibc 2.31 declares the same functions with __NTH, whose exception
++// specification is fixed when glibc's headers define it, so redefine it too.
++#ifdef __NTH
++#undef __NTH
++#endif
++#define __NTH(fct) fct
+ 
+ #ifdef _LIBC
+ # include <include/sys/stat.h>

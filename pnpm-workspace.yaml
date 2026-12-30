@@ -120,3 +120,4 @@ packageExtensions:
       '@microsoft/applicationinsights-common': ^3.3.4
 patchedDependencies:
   foundry-local-sdk: build/npm/patches/foundry-local-sdk.patch
+  '@parcel/watcher@2.5.6': build/npm/patches/parcel-watcher.patch
