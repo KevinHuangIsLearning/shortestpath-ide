@@ -1,7 +1,7 @@
 diff --git a/src/unix/legacy.cc b/src/unix/legacy.cc
 --- a/src/unix/legacy.cc
 +++ b/src/unix/legacy.cc
-@@ -4,6 +4,13 @@
+@@ -4,6 +4,12 @@
  #ifdef __THROW
  #undef __THROW
  #endif
